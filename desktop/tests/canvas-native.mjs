@@ -1,0 +1,295 @@
+import { chromium } from "playwright-core";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, mkdir, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import { canvasFixture } from "./fixtures/canvas.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
+  profile = await mkdtemp(join(tmpdir(), "gc-canvas-native-"));
+const out = process.env.GC_SCREENSHOT_DIR || profile;
+await mkdir(out, { recursive: true });
+let logged = false,
+  origin,
+  fixture;
+const calls = [];
+const mock = createServer((req, res) => {
+  const u = new URL(req.url, origin || "http://127.0.0.1");
+  calls.push([req.method, u.pathname]);
+  res.setHeader("Content-Type", "application/json");
+  if (u.pathname === "/fixture/login") {
+    logged = true;
+    res.setHeader(
+      "Set-Cookie",
+      "campus-session=fixture; HttpOnly; Path=/; Max-Age=3600",
+    );
+    res.end("{}");
+    return;
+  }
+  if (u.pathname === "/fixture/logout") {
+    logged = false;
+    res.end("{}");
+    return;
+  }
+  if (u.pathname.endsWith("/profile")) {
+    if (!logged) {
+      res.writeHead(401);
+      res.end("{}");
+    } else
+      res.end(
+        JSON.stringify({
+          id: fixture.user_id,
+          short_name: fixture.name,
+          calendar: { ics: fixture.feed_url },
+        }),
+      );
+    return;
+  }
+  if (u.pathname.endsWith(".ics")) {
+    res.setHeader("Content-Type", "text/calendar");
+    res.end(fixture.ics);
+    return;
+  }
+  if (u.pathname === "/api/v1/planner/items") {
+    res.end(JSON.stringify(fixture.planner));
+    return;
+  }
+  if (u.pathname === "/api/v1/courses") {
+    res.end(JSON.stringify(fixture.courses));
+    return;
+  }
+  if (u.pathname.endsWith("/graded_submissions")) {
+    res.end(JSON.stringify(fixture.feedback));
+    return;
+  }
+  if (u.pathname === "/api/v1/announcements") {
+    res.end(JSON.stringify(fixture.announcements));
+    return;
+  }
+  if (u.pathname.endsWith("/todo")) {
+    res.end("[]");
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(
+    "<!doctype html><title>Offline Canvas fixture</title><h1>本机 Canvas 模拟站点</h1><button id=\"login\" onclick=\"fetch('/fixture/login',{method:'POST'}).then(()=>location.reload())\">模拟用户登录</button>",
+  );
+});
+await new Promise((r) => mock.listen(0, "127.0.0.1", r));
+origin = "http://127.0.0.1:" + mock.address().port;
+fixture = canvasFixture(origin);
+const listener = createServer();
+await new Promise((r) => listener.listen(0, "127.0.0.1", r));
+const port = listener.address().port;
+await new Promise((r) => listener.close(r));
+const bin = process.env.GC_BROWSER_BINARY || join(root, "target/debug/gesus");
+let proc, browser, control;
+const errors = [];
+async function until(fn, label) {
+  for (let i = 0; i < 220; i++) {
+    const v = await fn();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw Error("Timeout: " + label);
+}
+async function api(method, params = {}, external = false) {
+  const r = await fetch(control.url + "/api", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + control.token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ method, params, external }),
+  });
+  return r.json();
+}
+async function launch() {
+  proc = spawn(
+    bin,
+    [
+      "--remote-debugging-port=" + port,
+      "--disable-gpu",
+      "--force-device-scale-factor=1",
+      ...(process.platform === "linux" ? ["--ozone-platform=x11"] : []),
+    ],
+    {
+      cwd: dirname(bin),
+      env: {
+        ...process.env,
+        GESUS_PROFILE: profile,
+        GC_CANVAS_TEST_ORIGIN: origin,
+        LD_LIBRARY_PATH: dirname(bin),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  proc.stderr.on("data", (b) => {
+    if (/panicked|FATAL|assertion failed/i.test(b.toString()))
+      errors.push(b.toString());
+  });
+  await until(async () => {
+    try {
+      control = JSON.parse(
+        await readFile(join(profile, "control.json"), "utf8"),
+      );
+      browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "launch");
+}
+async function stop() {
+  await api("window.close");
+  await until(() => proc.exitCode !== null, "clean exit");
+  assert.equal(proc.exitCode, 0);
+  await browser?.close().catch(() => {});
+  browser = null;
+}
+try {
+  await launch();
+  let ctx = browser.contexts()[0],
+    shell = ctx.pages().find((p) => p.url().includes("/session/"));
+  await shell.clock.install({ time: new Date("2026-12-24T04:00:00Z") });
+  await shell.reload();
+  shell.on("pageerror", (e) => errors.push(e.message));
+  await shell.locator('[data-widget="assignments"]').waitFor();
+  const tab = (
+    await api("browser.tabs", { action: "create", url: origin + "/" })
+  ).tab_id;
+  const web = await until(
+    () => ctx.pages().find((p) => p.url() === origin + "/"),
+    "mock Canvas",
+  );
+  await until(
+    async () =>
+      ["needs_login", "not_connected"].includes(
+        (await api("state")).canvas.status,
+      ),
+    "detect unauthenticated session",
+  );
+  assert.equal((await api("state")).canvas.subscribed, false);
+  await web.locator("#login").click();
+  // No refresh click and no import: login navigation must trigger collection.
+  await until(async () => {
+    const s = await api("state");
+    return (
+      s.canvas.subscribed && s.campus.canvas?.data.assignments?.length === 8
+    );
+  }, "automatic ICS and Planner after login");
+  let state = await api("state");
+  assert(!JSON.stringify(state).includes("OFFLINE_SECRET"));
+  assert(!JSON.stringify(state).includes("BEGIN:VCALENDAR"));
+  assert.equal(state.campus.canvas.data.feedback[0].score, 16);
+  const prefs = state.prefs;
+  prefs.mcp_enabled = true;
+  await api("preferences.save", prefs);
+  const denied = await api("canvas.source", {}, true);
+  assert(denied.error);
+  const query = await api("campus.query", { service: "canvas" }, true);
+  assert(!JSON.stringify(query).includes("OFFLINE_SECRET"));
+  const cached = await readFile(join(profile, "canvas-cache.json"), "utf8");
+  assert(cached.includes("OFFLINE_SECRET"));
+  if (process.platform !== "win32")
+    assert.equal(
+      (await stat(join(profile, "canvas-cache.json"))).mode & 0o777,
+      0o600,
+    );
+  await api("browser.tabs", { action: "activate", tab_id: 1 });
+  await api("browser.navigate", { tab_id: 1, url: "gc://home" });
+  await shell.locator(".todo-rings strong").waitFor();
+  assert.equal(await shell.locator(".todo-rings strong").textContent(), "100%");
+  assert.equal(
+    await shell.locator(".todo-rings > div > span").textContent(),
+    "8/8",
+  );
+  await api("debug.resize", { width: 760, height: 1800 });
+  await shell.waitForTimeout(300);
+  await shell
+    .locator(".better-todo")
+    .screenshot({ path: join(out, "canvas-todo-ring.png") });
+  await api("debug.resize", { width: 1380, height: 900 });
+  await shell.locator('[data-action="canvas-add"]').click();
+  await shell.locator('#canvas-add-task [name="title"]').fill("本机复习任务");
+  await shell.locator('#canvas-add-task button[type="submit"]').click();
+  assert.equal(
+    await shell.locator(".todo-rings > div > span").textContent(),
+    "8/9",
+  );
+  await shell.locator('.bc-task input[type="checkbox"]').click();
+  assert.equal(await shell.locator(".todo-rings strong").textContent(), "100%");
+  await shell.locator('[data-canvas-tab="done"]').click();
+  assert.equal(await shell.locator(".bc-task").count(), 9);
+  await shell.locator('[data-canvas-tab="announcements"]').click();
+  await shell.locator("[data-dismiss]").click();
+  assert.equal(await shell.locator(".bc-announcement").count(), 0);
+  await until(
+    async () => (await api("state")).prefs.dismissed_announcements.length === 1,
+    "local dismissal saved",
+  );
+  await shell.locator('[data-action="restore-announcements"]').click();
+  assert.equal(await shell.locator(".bc-announcement").count(), 1);
+  await shell.locator("#canvas-period").selectOption("day");
+  assert((await shell.locator(".bc-period").innerText()).includes("12 / 24"));
+  await shell.locator('[data-canvas-step="1"]').click();
+  assert((await shell.locator(".bc-period").innerText()).includes("12 / 25"));
+  await api("browser.navigate", { url: "gc://calendar" });
+  await shell.locator(".calendar-month").waitFor();
+  await shell
+    .locator('.calendar-month [data-calendar-day="2026-12-24"]')
+    .click();
+  assert((await shell.locator(".day-detail").innerText()).includes("两天活动"));
+  await shell.screenshot({ path: join(out, "canvas-personal-calendar.png") });
+  // Subscription refresh still works after the Canvas tab closes, without cookies.
+  await api("browser.tabs", { action: "close", tab_id: tab });
+  fixture.ics = fixture.ics.replace("两天活动", "更新后的活动");
+  await api("campus.refresh", { service: "canvas" });
+  await until(
+    async () =>
+      JSON.stringify((await api("state")).campus.canvas?.data.events).includes(
+        "更新后的活动",
+      ),
+    "private subscription refresh without open tab",
+  );
+  assert(
+    calls
+      .filter(([method]) => method !== "GET")
+      .every(([, path]) => path === "/fixture/login"),
+  );
+  fixture.user_id = "offline-different-user";
+  fixture.planner = fixture.planner.slice(0, 2);
+  fixture.ics = fixture.ics.replace(/BEGIN:VEVENT[\s\S]*?END:VEVENT\r\n/g, "");
+  fixture.feedback = [];
+  // Reopen a logged-in page as another synthetic user and ensure prior data clears.
+  const switched = (
+    await api("browser.tabs", { action: "create", url: origin + "/" })
+  ).tab_id;
+  await api("campus.refresh", { service: "canvas" });
+  await until(async () => {
+    const value = await api("state");
+    return (
+      value.campus.canvas?.data.user_id === "offline-different-user" &&
+      value.campus.canvas.data.assignments.length === 2
+    );
+  }, "account switch clears previous personal cache");
+  await api("browser.tabs", { action: "close", tab_id: switched });
+  await stop();
+  await launch();
+  state = await api("state");
+  assert.equal(state.campus.canvas.data.assignments.length, 2);
+  assert(state.prefs.todos.some((t) => t.text === "本机复习任务" && t.done));
+  await stop();
+  assert.deepEqual(errors, []);
+  console.log(
+    "Canvas native login detection, automatic private ICS, worker parsing, true completion rings, task actions, calendar merge, feed refresh and offline persistence passed. Screenshots: " +
+      out,
+  );
+} finally {
+  await browser?.close().catch(() => {});
+  if (proc && proc.exitCode === null) proc.kill();
+  mock.close();
+}

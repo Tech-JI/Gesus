@@ -1,0 +1,101 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  normalizeCanvas,
+  eventOnDay,
+  progress,
+  periodRange,
+  canvasUrl,
+} from "../src/canvas-data.ts";
+import { canvasFixture, fixtureDay } from "./fixtures/canvas.mjs";
+
+test("Canvas ICS merges assignments without duplicates and shows true 8/8 completion", () => {
+  const data = normalizeCanvas(canvasFixture(), fixtureDay);
+  assert.equal(data.assignments.length, 8);
+  assert.deepEqual(progress(data.assignments), {
+    done: 8,
+    total: 8,
+    unknown: 0,
+    percent: 100,
+  });
+  assert.equal(data.feedback[0].score, 16);
+  assert.equal(data.feedback[0].possible, 130);
+  assert(!JSON.stringify(data).includes("OFFLINE_SECRET"));
+});
+test("ICS UTC, IANA timezone, recurrence exclusions and exclusive all-day ends are retained", () => {
+  const data = normalizeCanvas(canvasFixture(), fixtureDay);
+  const repeat = data.events.filter((e) => e.title === "讨论");
+  assert.deepEqual(
+    repeat.map((e) => e.start),
+    ["2026-12-21T01:00:00.000Z", "2026-12-23T01:00:00.000Z"],
+  );
+  const allDay = data.events.find((e) => e.title === "两天活动");
+  assert(eventOnDay(allDay, "2026-12-24"));
+  assert(eventOnDay(allDay, "2026-12-25"));
+  assert(!eventOnDay(allDay, "2026-12-26"));
+  assert.equal(
+    data.events.find((e) => e.assignment_id === "1").start,
+    "2026-12-21T08:00:00.000Z",
+  );
+});
+test("missing Planner statuses stay unknown; empty range never claims 100%", () => {
+  const raw = canvasFixture();
+  raw.planner = null;
+  const data = normalizeCanvas(raw, fixtureDay);
+  assert.equal(progress(data.assignments).percent, null);
+  assert.equal(progress(data.assignments).unknown, 8);
+  assert.equal(progress([]).percent, null);
+  assert.equal(canvasUrl("javascript:alert(1)"), "");
+  assert.equal(canvasUrl("https://evil.invalid/task"), "");
+  assert.equal(canvasUrl(raw.feed_url), "");
+  assert.deepEqual(periodRange(fixtureDay, "week"), {
+    start: "2026-12-21",
+    end: "2026-12-28",
+  });
+});
+test("embedded timezones and detached recurrence exceptions are applied", () => {
+  const raw = canvasFixture();
+  raw.ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VTIMEZONE",
+    "TZID:Campus/Clock",
+    "BEGIN:STANDARD",
+    "DTSTART:19700101T000000",
+    "TZOFFSETFROM:+0800",
+    "TZOFFSETTO:+0800",
+    "END:STANDARD",
+    "END:VTIMEZONE",
+    "BEGIN:VEVENT",
+    "UID:custom-clock",
+    "DTSTART;TZID=Campus/Clock:20261224T090000",
+    "DTEND;TZID=Campus/Clock:20261224T100000",
+    "SUMMARY:时区测试",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:moved-event",
+    "DTSTART:20261221T010000Z",
+    "DTEND:20261221T020000Z",
+    "RRULE:FREQ=DAILY;COUNT=2",
+    "SUMMARY:原定讨论",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:moved-event",
+    "RECURRENCE-ID:20261222T010000Z",
+    "DTSTART:20261222T030000Z",
+    "DTEND:20261222T040000Z",
+    "SUMMARY:调整后讨论",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const data = normalizeCanvas(raw, fixtureDay);
+  assert.equal(
+    data.events.find((e) => e.title === "时区测试").start,
+    "2026-12-24T01:00:00.000Z",
+  );
+  assert.equal(
+    data.events.find((e) => e.title === "调整后讨论").start,
+    "2026-12-22T03:00:00.000Z",
+  );
+  assert.equal(data.events.filter((e) => e.title === "原定讨论").length, 1);
+});

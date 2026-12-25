@@ -1,0 +1,189 @@
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+pub type Reply = mpsc::Sender<Value>;
+pub struct CanvasAdapter {
+    pub source: Value,
+    pub data: Value,
+    pub status: String,
+    pub message: String,
+    pub revision: u64,
+    pub receiver: Option<mpsc::Receiver<crate::campus_http::FetchOutcome>>,
+    pub reply: Option<Reply>,
+    pub attempted: Option<Instant>,
+    path: PathBuf,
+}
+pub fn origin() -> String {
+    if cfg!(debug_assertions) {
+        if let Ok(value) = std::env::var("GC_CANVAS_TEST_ORIGIN") {
+            if value.starts_with("http://127.0.0.1:") && reqwest::Url::parse(&value).is_ok() {
+                return value;
+            }
+        }
+    }
+    "https://oc.sjtu.edu.cn".into()
+}
+pub fn login_url() -> String {
+    let origin = origin();
+    if origin == "https://oc.sjtu.edu.cn" {
+        format!("{origin}/login/openid_connect")
+    } else {
+        format!("{origin}/")
+    }
+}
+impl CanvasAdapter {
+    pub fn load(profile: &std::path::Path) -> Self {
+        let path = profile.join("canvas-cache.json");
+        let saved: Value = fs::read(&path)
+            .ok()
+            .and_then(|v| serde_json::from_slice(&v).ok())
+            .unwrap_or(json!({}));
+        Self {
+            source: saved["source"].clone(),
+            data: saved["data"].clone(),
+            status: if saved["data"].is_null() {
+                "not_connected"
+            } else {
+                "cached"
+            }
+            .into(),
+            message: String::new(),
+            revision: 1,
+            receiver: None,
+            reply: None,
+            attempted: None,
+            path,
+        }
+    }
+    pub fn meta(&self) -> Value {
+        json!({"status":self.status,"message":self.message,"revision":self.revision,"subscribed":self.source["feed_url"].is_string(),"ics_updated_at":self.source["ics_updated_at"],"api_updated_at":self.source["api_updated_at"],"warnings":self.source["warnings"],"range":self.source["range"]})
+    }
+    pub fn public_source(&self) -> Value {
+        let mut source = self.source.clone();
+        if let Some(object) = source.as_object_mut() {
+            object.remove("feed_url");
+        }
+        json!({"revision":self.revision,"source":source})
+    }
+    pub fn save(&self) -> Result<(), String> {
+        let temporary = self.path.with_extension("json.tmp");
+        let bytes = serde_json::to_vec(&json!({"source":self.source,"data":self.data}))
+            .map_err(|_| "无法编码 Canvas 缓存")?;
+        #[cfg(unix)]
+        {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut file = fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .mode(0o600)
+                .open(&temporary)
+                .map_err(|_| "无法写入 Canvas 缓存")?;
+            file.write_all(&bytes).map_err(|_| "无法写入 Canvas 缓存")?;
+        }
+        #[cfg(not(unix))]
+        fs::write(&temporary, bytes).map_err(|_| "无法写入 Canvas 缓存")?;
+        fs::rename(temporary, &self.path).map_err(|_| "无法保存 Canvas 缓存".into())
+    }
+    pub fn finish(&mut self, response: Value) {
+        self.receiver = None;
+        if response["result"]["status"] == "ready" {
+            let mut source = response["result"].clone();
+            if self.source["user_id"] != source["user_id"] {
+                self.data = Value::Null;
+            } else if source["ics"].as_str().is_none_or(str::is_empty)
+                && self.source["ics"].is_string()
+            {
+                for field in ["ics", "feed_url", "ics_updated_at"] {
+                    source[field] = self.source[field].clone();
+                }
+                if let Some(warnings) = source["warnings"].as_array_mut() {
+                    warnings.push(json!("ICS 暂时无法刷新，日历沿用上次本机缓存。"));
+                }
+            }
+            self.source = source;
+            self.status = "ready".into();
+            self.message.clear();
+            self.revision += 1;
+            if let Err(message) = self.save() {
+                self.message = message;
+            }
+        } else {
+            self.status = if response["result"]["status"] == "offline" {
+                "offline"
+            } else {
+                "needs_login"
+            }
+            .into();
+            self.message = if self.status == "offline" {
+                "当前无法连接学校，正在显示本机缓存。"
+            } else {
+                "校园登录已过期，点按组件即可重新登录。"
+            }
+            .into();
+            self.revision += 1;
+        }
+        if let Some(reply) = self.reply.take() {
+            let _ = reply.send(json!({"ok":self.status=="ready","canvas":self.meta()}));
+        }
+    }
+    pub fn due(&self) -> bool {
+        self.receiver.is_none()
+            && self.attempted.is_none_or(|t| {
+                t.elapsed()
+                    >= Duration::from_secs(if self.status == "needs_login" {
+                        15
+                    } else {
+                        300
+                    })
+            })
+    }
+    pub fn start_http(&mut self, cookies: Vec<crate::credentials::CampusCookie>, params: Value) {
+        let previous = self.source.clone();
+        let (tx, rx) = mpsc::channel();
+        self.receiver = Some(rx);
+        self.status = "syncing".into();
+        self.attempted = Some(Instant::now());
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::campus_http::collect(cookies, previous, params));
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn private_feed_is_redacted_and_account_switch_clears_previous_data() {
+        let folder = std::env::temp_dir().join(format!("gc-canvas-cache-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&folder).unwrap();
+        let mut adapter = CanvasAdapter::load(&folder);
+        adapter.source = json!({"user_id":"one","feed_url":"https://oc.sjtu.edu.cn/feeds/calendars/PRIVATE.ics","ics":"BEGIN:VCALENDAR"});
+        adapter.data = json!({"user_id":"one","assignments":[{"title":"Private old task"}]});
+        assert!(!adapter.public_source().to_string().contains("PRIVATE"));
+        assert!(!adapter.meta().to_string().contains("PRIVATE"));
+        adapter
+            .finish(json!({"result":{"status":"ready","user_id":"two","ics":"","feed_url":null}}));
+        assert!(adapter.data.is_null());
+        let stored = fs::read_to_string(folder.join("canvas-cache.json")).unwrap();
+        assert!(!stored.contains("Private old task"));
+        fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn transient_feed_failure_keeps_same_users_offline_calendar() {
+        let folder = std::env::temp_dir().join(format!("gc-canvas-cache-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&folder).unwrap();
+        let mut adapter = CanvasAdapter::load(&folder);
+        adapter.source = json!({"user_id":"one","feed_url":"https://oc.sjtu.edu.cn/feeds/calendars/PRIVATE.ics","ics":"BEGIN:VCALENDAR","ics_updated_at":23});
+        adapter.finish(json!({"result":{"status":"ready","user_id":"one","ics":"","feed_url":null,"warnings":[]}}));
+        assert_eq!(adapter.source["ics"], "BEGIN:VCALENDAR");
+        assert_eq!(adapter.source["ics_updated_at"], 23);
+        fs::remove_dir_all(folder).unwrap();
+    }
+}

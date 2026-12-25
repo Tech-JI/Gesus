@@ -1,0 +1,91 @@
+# Build output and development tools
+/target/
+/artifacts/
+/desktop/dist/
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+.ruff_cache/
+.pytest_cache/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Local references and test output
+/.local/
+/docs/archive/
+playwright-report/
+test-results/
+coverage/
+
+# Credentials, private keys and calendar subscriptions
+.env
+.env.*
+!.env.example
+secrets.json
+token.json
+cookies.json
+*.key
+*.pem
+*.p12
+*.pfx
+*.ics
+
+# Gesus profiles, migration backups and interrupted writes
+/profiles/
+/profile/
+/user-data/
+gesus-private-*/
+browser.lock
+control.json
+campus-credentials.json
+canvas-cache.json
+preferences.json
+preferences.before-ui-migration-*.json
+downloads.json
+*.json.tmp
+*.json.new
+*.json.bak
+
+# Chromium profiles and browsing data
+Default/
+Shell/
+Profile [0-9]*/
+Local State
+Preferences
+Secure Preferences
+Cookies
+Cookies-journal
+Login Data
+Login Data-journal
+Web Data
+Web Data-journal
+History
+History-journal
+Network/
+Local Storage/
+Session Storage/
+IndexedDB/
+Service Worker/
+Cache/
+Code Cache/
+GPUCache/
+SingletonCookie
+SingletonLock
+SingletonSocket
+DevToolsActivePort
+
+# Network and crash diagnostics
+*.har
+*.dmp
+*.crash
+Crashpad/
+Crash Reports/
+/core
+core.[0-9]*

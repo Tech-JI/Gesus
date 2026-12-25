@@ -1,0 +1,462 @@
+// Real native browser operations against a local website and temporary profile.
+import { chromium } from "playwright-core";
+import { spawn, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+const profile = await mkdtemp(join(tmpdir(), "gesus-chrome-"));
+const downloads = join(profile, "test-downloads");
+await mkdir(downloads);
+let origin;
+const mock = createServer((req, res) => {
+  if (req.url.startsWith("/file")) {
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Disposition": 'attachment; filename="sample.txt"',
+    });
+    res.end("GC native download test\n");
+    return;
+  }
+  if (req.url.startsWith("/slow")) {
+    res.writeHead(200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Disposition": 'attachment; filename="slow.bin"',
+      "Content-Length": 80 * 1024 * 1024,
+    });
+    let i = 0;
+    const timer = setInterval(() => {
+      res.write(Buffer.alloc(1024 * 1024));
+      if (++i === 80) {
+        clearInterval(timer);
+        res.end();
+      }
+    }, 100);
+    res.on("close", () => clearInterval(timer));
+    return;
+  }
+  res.setHeader("Content-Type", "text/html;charset=utf-8");
+  res.end(
+    '<!doctype html><title>Native browser feature test</title><body style="font:20px sans-serif;background:#eff6ff"><h1>Browser test page</h1><p>Find the campus keyword. Another campus keyword.</p><button id="hit" onclick="this.textContent=\'Clicked\'">Hit test</button><a id="file" href="/file" download>Download file</a><a id="slow" href="/slow" download>Slow download</a></body>',
+  );
+});
+await new Promise((r) => mock.listen(0, "127.0.0.1", r));
+origin = "http://127.0.0.1:" + mock.address().port;
+const portServer = createServer();
+await new Promise((r) => portServer.listen(0, "127.0.0.1", r));
+const port = portServer.address().port;
+await new Promise((r) => portServer.close(r));
+const bin =
+  process.env.GC_BROWSER_BINARY ||
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../target/debug/gesus");
+let proc, browser, shell, control;
+const errors = [];
+async function until(fn, label) {
+  for (let i = 0; i < 300; i++) {
+    const v = await fn();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  throw Error("Timed out: " + label);
+}
+async function api(method, params = {}) {
+  const r = await fetch(control.url + "/api", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + control.token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ method, params }),
+  });
+  const value = await r.json();
+  assert(!value.error, JSON.stringify(value));
+  return value;
+}
+async function launch() {
+  proc = spawn(
+    bin,
+    [
+      "--remote-debugging-port=" + port,
+      "--disable-gpu",
+      "--force-device-scale-factor=1",
+      "--ozone-platform=x11",
+    ],
+    {
+      cwd: dirname(bin),
+      env: {
+        ...process.env,
+        GESUS_PROFILE: profile,
+        LD_LIBRARY_PATH: dirname(bin),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  proc.stderr.on("data", (d) => {
+    if (/panicked|FATAL|assertion failed/i.test(d.toString()))
+      errors.push(d.toString());
+  });
+  await until(async () => {
+    try {
+      control = JSON.parse(
+        await readFile(join(profile, "control.json"), "utf8"),
+      );
+      if (control.pid !== proc.pid) return false;
+      browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "launch");
+  shell = browser
+    .contexts()[0]
+    .pages()
+    .find(
+      (p) => p.url().includes("/session/") && !p.url().includes("surface="),
+    );
+  shell.on("pageerror", (e) => errors.push(e.message));
+  await shell.locator("#address").waitFor();
+}
+async function stop() {
+  await api("window.close");
+  await until(() => proc.exitCode !== null, "clean exit");
+  assert.equal(proc.exitCode, 0);
+  await browser.close().catch(() => {});
+  browser = null;
+}
+async function click(page, selector, surface = false) {
+  const box = await until(() => page.locator(selector).boundingBox(), selector);
+  const state = await api("debug.window");
+  const offset = surface ? state.popup.rect : { x: 0, y: 0 };
+  await api("debug.pointer", {
+    x: Math.round(box.x + box.width / 2 + offset.x),
+    y: Math.round(box.y + box.height / 2 + offset.y),
+  });
+}
+async function popup(kind) {
+  return until(
+    () =>
+      browser
+        .contexts()[0]
+        .pages()
+        .find((p) => p.url().includes("surface=" + kind)),
+    "native " + kind + " surface",
+  );
+}
+async function route(url) {
+  await api("browser.navigate", { url });
+  await until(
+    () =>
+      shell
+        .locator("#content")
+        .getAttribute("data-route")
+        .then((r) => r === url.slice(5).split("/")[0]),
+    "route " + url,
+  );
+}
+try {
+  await launch();
+  assert.equal((await api("state")).prefs.sidebar.visible, false);
+  const layout = await shell.evaluate(() => ({
+    tabs: document.querySelector("#tabs").getBoundingClientRect().toJSON(),
+    toolbar: document
+      .querySelector("#toolbar")
+      .getBoundingClientRect()
+      .toJSON(),
+    content: document
+      .querySelector("#content")
+      .getBoundingClientRect()
+      .toJSON(),
+  }));
+  assert.equal(layout.tabs.y, 0);
+  assert.equal(layout.tabs.height, 40);
+  assert.equal(layout.toolbar.y, 40);
+  assert.equal(layout.content.y, 86);
+  await shell.evaluate(() => document.fonts.ready);
+  assert(
+    (
+      await shell.evaluate(() => getComputedStyle(document.body).fontFamily)
+    ).includes("Maple Mono NF CN"),
+  );
+  await shell.screenshot({ path: join(profile, "home-light.png") });
+  const { tab_id } = await api("browser.tabs", {
+    action: "create",
+    url: origin,
+  });
+  const web = await until(
+    () =>
+      browser
+        .contexts()[0]
+        .pages()
+        .find((p) => p.url() === origin + "/"),
+    "web",
+  );
+  await web.locator("#hit").waitFor();
+  const downloadSession = await browser.newBrowserCDPSession();
+  await downloadSession.send("Browser.setDownloadBehavior", {
+    behavior: "default",
+  });
+  await until(
+    async () =>
+      (await shell.locator("#tabs .tab.active").getAttribute("data-tab")) ===
+      String(tab_id),
+    "shell tab state",
+  );
+  await click(shell, '[data-action="menu"]');
+  const readingMenu = await popup("menu");
+  await click(readingMenu, '[data-cmd="reading-add"]', true);
+  await until(
+    async () =>
+      (await api("state")).prefs.reading.some(
+        (link) => link.url === origin + "/",
+      ),
+    "add reading list",
+  );
+  await route("gc://reading");
+  await shell.locator("[data-delete-reading]").click();
+  await until(
+    async () =>
+      !(await api("state")).prefs.reading.some(
+        (link) => link.url === origin + "/",
+      ),
+    "remove reading list",
+  );
+  assert(
+    (await api("state")).prefs.history.some(
+      (link) => link.url === origin + "/",
+    ),
+    "Removing a reading entry preserves history",
+  );
+  await api("browser.navigate", { url: origin });
+  await web.locator("#hit").waitFor();
+  await click(shell, '[data-action="menu"]');
+  const menu = await popup("menu");
+  await menu.locator('[data-cmd="zoom-in"]').waitFor();
+  assert(
+    (await api("debug.window")).views.some((v) => v.id === tab_id && v.visible),
+    "Web page stays visible under menu",
+  );
+  if (process.platform === "linux")
+    execFileSync("import", [
+      "-window",
+      "root",
+      join(profile, "native-menu.png"),
+    ]);
+  await click(menu, '[data-cmd="zoom-in"]', true);
+  await until(
+    async () =>
+      (await api("state")).tabs.find((t) => t.id === tab_id).zoom === 120,
+    "native zoom",
+  );
+  assert.equal(
+    await shell.evaluate(() => innerWidth),
+    1380,
+    "Web zoom must not rescale browser chrome",
+  );
+  await click(menu, '[data-cmd="find"]', true);
+  const finder = await popup("find");
+  await finder.locator("#find-text").fill("campus");
+  await until(
+    async () => (await api("state")).find.count === 2,
+    "CEF find results",
+  );
+  await click(finder, '[data-cmd="close"]', true);
+  await until(async () => !(await api("debug.window")).popup, "find close");
+  await api("browser.bookmarks", { action: "folder", name: "Study" });
+  await click(shell, "#bookmark-button");
+  const bookmark = await popup("bookmark");
+  await bookmark.locator('input[name="title"]').fill("Browser feature test");
+  await bookmark.locator('select[name="folder"]').selectOption("Study");
+  await click(bookmark, 'button[type="submit"]', true);
+  await until(
+    async () =>
+      (await api("state")).prefs.bookmarks.some(
+        (b) => b.url === origin + "/" && b.folder === "Study",
+      ),
+    "bookmark form save",
+  );
+  await api("preferences.patch", {
+    download_directory: downloads,
+    ask_download_location: false,
+  });
+  await web.locator("#file").click();
+  await until(
+    async () => (await api("state")).downloads.some((d) => d.complete),
+    "direct file download",
+  );
+  assert.equal(
+    await readFile(join(downloads, "sample.txt"), "utf8"),
+    "GC native download test\n",
+  );
+  await web.locator("#file").click();
+  await until(
+    async () =>
+      (await api("state")).downloads.filter((d) => d.complete).length === 2,
+    "second file",
+  );
+  assert.equal(
+    await readFile(join(downloads, "sample (1).txt"), "utf8"),
+    "GC native download test\n",
+  );
+  await web.locator("#slow").click();
+  const slow = await until(
+    async () =>
+      (await api("state")).downloads.find(
+        (d) => d.name === "slow.bin" && d.received > 0,
+      ),
+    "slow transfer",
+  );
+  await api("browser.downloads", { action: "pause", id: slow.id });
+  await until(
+    async () =>
+      (await api("state")).downloads.find((d) => d.id === slow.id)?.paused,
+    "pause download",
+  );
+  await api("browser.downloads", { action: "resume", id: slow.id });
+  await until(
+    async () =>
+      (await api("state")).downloads.find((d) => d.id === slow.id)?.received >
+      slow.received,
+    "resume download",
+  );
+  await api("browser.downloads", { action: "cancel", id: slow.id });
+  await until(
+    async () =>
+      (await api("state")).downloads.find((d) => d.id === slow.id)?.canceled,
+    "cancel download",
+  );
+  await route("gc://downloads");
+  await shell.locator(".download-card").first().waitFor();
+  assert.equal(await shell.locator(".download-card").count(), 3);
+  await shell.screenshot({ path: join(profile, "downloads.png") });
+  await route("gc://bookmarks");
+  await click(shell, '[data-action="export-bookmarks"]');
+  const exported = await until(
+    async () =>
+      (await api("state")).downloads.find(
+        (d) => d.name === "gesus-bookmarks.html" && d.complete,
+      ),
+    "native bookmark export",
+  );
+  const afterExport = (await api("state")).downloads;
+  assert.equal(
+    afterExport.length,
+    4,
+    "Shell exports must preserve page downloads with the same Chromium ID",
+  );
+  assert.equal(new Set(afterExport.map((row) => row.id)).size, 4);
+  assert.equal(exported.path, join(downloads, "gesus-bookmarks.html"));
+  const html = await readFile(exported.path, "utf8");
+  assert(html.includes("<H3>Study</H3>"));
+  assert(html.includes(`HREF="${origin}/"`));
+  assert(html.includes(">Browser feature test</A>"));
+  await route("gc://settings/downloads");
+  await shell.locator('[data-pref="ask_download_location"]').waitFor();
+  assert(
+    (await shell.locator(".download-location").innerText()).includes(downloads),
+  );
+  await route("gc://settings/languages");
+  await shell.locator("#language").selectOption("en-US");
+  await until(
+    async () => (await api("state")).prefs.language === "en-US",
+    "English persisted",
+  );
+  assert(
+    (await shell.locator(".settings-detail").innerText()).includes(
+      "Browser language",
+    ),
+  );
+  await route("gc://settings/appearance");
+  await shell.locator("#theme").selectOption("dark");
+  await until(
+    async () => (await api("state")).prefs.theme === "dark",
+    "dark persisted",
+  );
+  await route("gc://home");
+  await shell.locator(".widget-grid").waitFor();
+  await shell.screenshot({ path: join(profile, "home-dark-english.png") });
+  await click(shell, '[data-action="menu"]');
+  const english = await popup("menu");
+  await english.locator('[data-cmd="new"]').waitFor();
+  assert.equal(
+    await english.locator('[data-cmd="new"] span').innerText(),
+    "New tab",
+  );
+  if (process.platform === "linux")
+    execFileSync("import", [
+      "-window",
+      "root",
+      join(profile, "native-menu-dark.png"),
+    ]);
+  await api("ui.popup.close");
+  await api("preferences.patch", { show_bookmarks_bar: true });
+  await until(
+    () => shell.locator("#bookmark-bar").isVisible(),
+    "bookmarks bar toggle",
+  );
+  await api("browser.tabs", { action: "pin", tab_id });
+  await api("browser.tabs", { action: "mute", tab_id });
+  assert((await api("state")).tabs.find((t) => t.id === tab_id).pinned);
+  assert((await api("state")).tabs.find((t) => t.id === tab_id).muted);
+  await stop();
+  await launch();
+  const saved = await api("state");
+  assert.equal(saved.prefs.language, "en-US");
+  assert.equal(saved.prefs.download_directory, downloads);
+  assert(saved.prefs.bookmarks.some((b) => b.folder === "Study"));
+  assert.equal(saved.downloads.length, 4);
+  assert.equal(saved.downloads.filter((d) => d.complete).length, 3);
+  for (let i = 0; i < 4; i++) {
+    await api("browser.navigate", { url: origin + "/fixture-" + i });
+    await until(
+      async () =>
+        (await api("state")).prefs.history.some((l) =>
+          l.url.endsWith("fixture-" + i),
+        ),
+      "history fixture",
+    );
+  }
+  await route("gc://history");
+  const visits = shell.locator("[data-visit]");
+  const before = await visits.count();
+  await shell.locator("[data-delete-history]").first().click();
+  await until(
+    async () => (await visits.count()) === before - 1,
+    "single history entry",
+  );
+  await shell.locator("#manager-search").fill("fixture-");
+  await shell.locator("#all-visits").check();
+  await visits.first().uncheck();
+  assert.equal(await shell.locator("[data-visit]:checked").count(), 2);
+  await shell.locator("#history-selected").click();
+  await shell.locator("dialog [data-action=clear-history]").click();
+  await until(
+    async () => (await visits.count()) === before - 3,
+    "delete selected visits",
+  );
+  await shell.locator("[data-action=confirm-clear-history]").click();
+  await shell.locator("#history-period").selectOption("custom");
+  await shell.locator(".history-range [name=start]").fill("2020-01-01");
+  await shell.locator(".history-range [name=end]").fill("2020-01-02");
+  assert(
+    await shell.locator("dialog [data-action=clear-history]").isDisabled(),
+  );
+  await shell.locator("#history-period").selectOption("1");
+  await shell.locator("dialog [data-action=clear-history]").click();
+  await until(
+    async () => !(await api("state")).prefs.history.length,
+    "clear last hour",
+  );
+  assert.equal((await api("state")).downloads.length, 4);
+  assert.deepEqual(errors, []);
+  await stop();
+  console.log(
+    "Native anchored menus, visible web content, zoom/find, bookmark folders, safe duplicate filenames, download pause/resume/cancel/history, language, theme and restart passed. Evidence: " +
+      profile,
+  );
+} finally {
+  await browser?.close().catch(() => {});
+  if (proc?.exitCode === null) proc.kill();
+  mock.close();
+}

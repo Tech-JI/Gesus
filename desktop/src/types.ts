@@ -1,0 +1,129 @@
+import type { CanvasData } from "./canvas-data";
+export type Edge = "top" | "bottom" | "left" | "right";
+export interface Dock {
+  edge: Edge;
+  visible: boolean;
+}
+export interface Widget {
+  id: string;
+  width: number;
+  height?: number;
+  column?: number;
+  split?: number;
+  enabled: boolean;
+}
+export interface Link {
+  title: string;
+  url: string;
+  time: number;
+  folder?: string;
+}
+export interface Preferences {
+  schema: number;
+  theme: string;
+  tabs: Dock;
+  toolbar: Dock;
+  sidebar: Dock;
+  browser_ui_version: number;
+  language: string;
+  show_bookmarks_bar: boolean;
+  download_directory: string;
+  ask_download_location: boolean;
+  bookmark_folders: string[];
+  widgets: Widget[];
+  dashboard_version: number;
+  quick_links: string[];
+  restore_tabs: boolean;
+  mcp_enabled: boolean;
+  auto_update_check: boolean;
+  canvas_auto_sync: boolean;
+  release_repository: string;
+  search_engine: string;
+  notes: string;
+  activity_filters: import("./activities").Interests;
+  course_drafts: import("./study").Draft[];
+  dismissed_announcements: string[];
+  todos: { id: string; text: string; done: boolean; due_at?: string }[];
+  countdown_date: string;
+  countdown_title: string;
+  bookmarks: Link[];
+  history: Link[];
+  reading: Link[];
+  saved_tabs: string[];
+}
+export interface Tab {
+  id: number;
+  url: string;
+  title: string;
+  loading: boolean;
+  back: boolean;
+  forward: boolean;
+  revision: number;
+  pinned?: boolean;
+  muted?: boolean;
+  favicon?: string;
+  zoom?: number;
+}
+export interface BrowserState {
+  window_id?: number;
+  windows?: {
+    id: number;
+    tabs: number;
+    active: number;
+    rect?: { x: number; y: number; width: number; height: number };
+    tabbar?: { x: number; y: number; width: number; height: number };
+  }[];
+  drag_session?: string;
+  recently_closed?: string[];
+  version: string;
+  prefs: Preferences;
+  tabs: Tab[];
+  active: number;
+  native: boolean;
+  private?: boolean;
+  mcp_path?: string | null;
+  profile_dir?: string | null;
+  campus?: Record<
+    string,
+    {
+      data: CanvasData;
+      updated_at: number;
+    }
+  >;
+  auth?: {
+    status: string;
+    name: string;
+    login_open: boolean;
+    cookie_count: number;
+    saved_at: number | null;
+  };
+  canvas?: {
+    status: string;
+    message: string;
+    revision: number;
+    subscribed: boolean;
+    ics_updated_at?: number;
+    api_updated_at?: number;
+    warnings?: string[];
+    range?: { start: string; end: string };
+  };
+  downloads: Record<string, unknown>[];
+  events: { time: number; method: string; tab_id: number }[];
+  find?: { count: number; active: number };
+  fullscreen?: boolean;
+}
+export interface Boot {
+  endpoint: string;
+  token: string;
+}
+declare global {
+  interface Window {
+    __GC_BOOT__: Boot | null;
+    __GC_PREVIEW_API__?: typeof import("./native").api;
+    __GC_OPEN_POPUP__?: (
+      kind: string,
+      anchor?: HTMLElement,
+      tab_id?: number,
+    ) => Promise<void>;
+  }
+}

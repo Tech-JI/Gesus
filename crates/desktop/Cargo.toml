@@ -1,0 +1,39 @@
+[package]
+name = "gesus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[lib]
+crate-type = ["rlib", "cdylib"]
+[[bin]]
+name = "gesus"
+path = "src/main.rs"
+[[bin]]
+name = "gesus-bundle"
+path = "src/bundle.rs"
+[[bin]]
+name = "gesus-helper"
+path = "src/helper.rs"
+[package.metadata.cef.bundle]
+helper_name = "gesus-helper"
+[dependencies]
+gesus-core = { path = "../core" }
+cef = { version = "=158.1.1", default-features = false, features = ["build-util", "resources"] }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+reqwest.workspace = true
+tiny_http = "0.12"
+uuid = { version = "1", features = ["v4"] }
+directories = "6"
+cookie = "0.18.4"
+regex = "1"
+scraper = { version="0.24", default-features=false }
+tempfile = "3.27"
+[target.'cfg(target_os = "windows")'.dependencies]
+cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSResponder", "NSUserInterfaceValidation", "NSView", "NSWindow"] }

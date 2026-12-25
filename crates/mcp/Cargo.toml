@@ -1,0 +1,13 @@
+[package]
+name = "gesus-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+gesus-core = { path = "../core" }
+serde_json.workspace = true
+anyhow.workspace = true
+reqwest.workspace = true
+directories = "6"
+rmcp = { version = "=3.17.0", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }

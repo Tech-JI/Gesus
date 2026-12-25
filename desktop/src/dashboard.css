@@ -1,0 +1,709 @@
+/* The drawing and the week bars use the same drafting ink. */
+:root {
+  --ink: #173157;
+  --accent: #275ec5;
+  --bg: #f2f6fc;
+  --card: #fff;
+  --muted: #576d89;
+  --edge: #d7e2f1;
+  --surface: #eff4fb;
+  --soft: #e4edff;
+  --green: #26796f;
+  --ring-color: var(--accent);
+}
+[data-theme="dark"] {
+  --ink: #e3ecff;
+  --accent: #9abfff;
+  --bg: #111c2b;
+  --card: #19273a;
+  --muted: #adc1dc;
+  --edge: #30445f;
+  --surface: #22334b;
+  --soft: #293f60;
+  --green: #70d4c4;
+  --ring-track: #30445f;
+  --ring-color: var(--accent);
+}
+:focus-visible,
+#notes:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.home-content {
+  padding: 0 clamp(14px, 3.2vw, 54px) 32px;
+  max-width: 1520px;
+  container-type: inline-size;
+}
+.hero {
+  min-height: 150px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(var(--edge) 0.85px, transparent 1px) 0 0/14px 14px;
+  mask-image: linear-gradient(92deg, transparent 17%, black 68%, transparent);
+}
+.hero h1,
+[data-theme="dark"] .hero h1 {
+  font:
+    700 clamp(25px, 2.35vw, 36px) / 1.2 "Noto Serif CJK SC",
+    "Songti SC",
+    Georgia,
+    serif;
+  margin: 7px 0;
+  letter-spacing: -0.04em;
+}
+.hero h1 em {
+  letter-spacing: -0.06em;
+}
+.hero .eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.hero-actions button {
+  font-size: 12px;
+}
+.hall {
+  pointer-events: auto;
+  right: 0;
+  top: 0;
+  width: 56%;
+  max-width: 600px;
+  height: 100%;
+  display: block;
+}
+.hall canvas {
+  display: block;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 25%,
+    black 75%,
+    transparent
+  );
+}
+.hall span {
+  right: 0;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 9px;
+  letter-spacing: 0.05em;
+}
+#motion {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  height: 24px;
+  width: 24px;
+  border: 1px solid var(--edge);
+  background: var(--card);
+  border-radius: 50%;
+  font: 700 11px var(--mono);
+}
+#motion:hover {
+  background: var(--soft);
+}
+.widget-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  grid-auto-rows: 48px;
+  align-items: stretch;
+}
+.widget-grid .widget {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  grid-column: span 2;
+  grid-row: span var(--rows);
+  min-height: 0;
+  container: widget / size;
+  padding: 13px 17px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 2px 4px #10295204;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.widget-grid .widget[data-width="2"] {
+  grid-column: span 3;
+}
+.widget-grid .widget[data-width="3"] {
+  grid-column: span 6;
+}
+.widget-grid .widget-head,
+.editing .widget[data-widget="assignments"] > .widget-head {
+  min-height: 22px;
+  margin: 0 0 7px;
+  color: var(--ink);
+  flex-shrink: 0;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.widget-grid .widget-head h2,
+.bc-header h2 {
+  font-size: 14px;
+  font-weight: 700;
+}
+.widget-controls {
+  gap: 3px;
+}
+.widget-controls select {
+  max-width: 76px;
+}
+.widget-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+.widget-head .textbutton,
+.widget-marker {
+  font-size: 11px;
+}
+.widget-grid .section-link {
+  margin-top: 3px;
+  padding: 1px 0;
+  font-size: 11px;
+}
+.widget-grid .widget[data-widget="notes"] #notes {
+  min-height: 0;
+  max-height: none;
+  resize: none;
+  padding: 4px 8px;
+  font-size: 13px;
+  line-height: 28px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(
+      transparent 0 27px,
+      var(--edge) 27px 28px
+    )
+    0 4px;
+}
+.widget-grid .shortcut-row {
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  gap: 6px;
+}
+.widget-grid .shortcut-row > button {
+  padding: 2px;
+  gap: 3px;
+  border: 0;
+  border-radius: 8px;
+  justify-content: center;
+}
+.shortcut-row > button svg {
+  width: 25px;
+  height: 25px;
+}
+.shortcut-row > button span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.widget-grid .teaching-row {
+  padding: 8px 0;
+  gap: 10px;
+  grid-template-columns: 45px 96px 1fr 76px;
+}
+.teaching-row:nth-child(2) {
+  --accent: var(--green);
+}
+.teaching-track i {
+  height: 11px;
+}
+.widget-grid .upcoming-list > button {
+  padding: 4px 0;
+  gap: 12px;
+}
+.widget-grid .upcoming-list > button:hover {
+  color: var(--accent);
+}
+[data-widget="upcoming"] .widget-body,
+[data-widget="calendar"] .widget-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.upcoming-list,
+.teaching-weeks {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.bc-header {
+  cursor: grab;
+  padding: 0;
+  user-select: none;
+  touch-action: none;
+}
+.bc-header .bc-sync {
+  padding: 1px 8px;
+}
+.bc-sync .ui-icon,
+.bc-period .ui-icon,
+.task-edit .ui-icon,
+.todos .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+.todo-rings {
+  width: 98px;
+  margin: 6px auto;
+}
+.todo-rings strong {
+  font-size: 16px;
+}
+.todo-rings small {
+  font-size: 9px;
+}
+.bc-task-heading {
+  display: none;
+}
+.bc-task-list {
+  max-height: none;
+  overflow: visible;
+}
+.bc-task-list .bc-empty {
+  padding: 9px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.bc-tabs {
+  height: 35px;
+}
+.bc-tabs button svg {
+  width: 16px;
+  height: 16px;
+}
+.bc-tabs button > span {
+  height: 16px;
+}
+.bc-add {
+  margin-top: 4px;
+}
+.bc-feedback {
+  font-size: 11px;
+  margin: 8px 0;
+  cursor: pointer;
+}
+.bc-connection {
+  font-size: 10px;
+  margin-top: 4px;
+  padding-top: 6px;
+}
+.bc-connection > p {
+  display: block;
+}
+.announcement {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.announcement input {
+  margin-top: 17px;
+  accent-color: var(--accent);
+}
+.bc-task .task-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bc-task .task-edit {
+  flex: 0 0 auto;
+  padding: 3px;
+  color: var(--muted);
+}
+#canvas-add-task {
+  padding-top: 6px;
+}
+[data-resize] {
+  position: absolute;
+  touch-action: none;
+  z-index: 2;
+}
+[data-resize="e"] {
+  right: 0;
+  top: 8px;
+  bottom: 14px;
+  width: 8px;
+  cursor: ew-resize;
+}
+[data-resize="s"] {
+  bottom: 0;
+  left: 8px;
+  right: 14px;
+  height: 8px;
+  cursor: ns-resize;
+}
+[data-resize="se"] {
+  right: 3px;
+  bottom: 3px;
+  width: 15px;
+  height: 15px;
+  cursor: nwse-resize;
+  opacity: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 3px,
+    var(--muted) 3px 4px
+  );
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.widget:hover [data-resize="se"],
+.editing [data-resize="se"] {
+  opacity: 0.6;
+}
+.widget.resizing,
+.widget:has([data-resize]:hover) {
+  border-color: var(--accent);
+}
+.drag-handle {
+  touch-action: none;
+}
+.widget.dragging {
+  pointer-events: none;
+  opacity: 0.48;
+}
+@container (width < 700px) {
+  .widget-grid .widget[data-width] {
+    grid-column: span 6;
+  }
+  [data-resize="e"] {
+    display: none;
+  }
+  .hall {
+    width: 52%;
+  }
+  .hall span {
+    font-size: 0;
+  }
+}
+@container widget (width < 700px) {
+  .widget-grid .shortcut-row {
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  }
+}
+@container widget (width < 460px) {
+  .widget-grid .teaching-row {
+    grid-template-columns: 40px 1fr auto;
+    gap: 4px;
+    padding: 5px 0;
+  }
+  .teaching-track {
+    grid-row: 2;
+    grid-column: 1/-1;
+    height: 8px;
+  }
+  .teaching-track i {
+    height: 8px;
+  }
+  .widget-grid .widget-head:has(.widget-controls) h2 {
+    display: none;
+  }
+  .bc-tabs button > span {
+    display: none;
+  }
+}
+@container widget (width >= 365px) {
+  .better-todo {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  .better-todo > * {
+    grid-column: 1/-1;
+  }
+  .better-todo .todo-rings {
+    grid-column: 1;
+    grid-row: 3/6;
+    align-self: start;
+  }
+  .better-todo :is(.bc-tabs, .bc-task-list, .bc-add, #canvas-add-task) {
+    grid-column: 2;
+  }
+}
+@container widget (height >= 220px) {
+  .widget-grid .upcoming-list > button {
+    padding: 9px 0;
+  }
+  .upcoming-list small {
+    display: inline;
+    margin-left: 12px;
+    color: var(--muted);
+  }
+  .widget-grid .teaching-row {
+    padding: 18px 0;
+  }
+  .shortcut-row > button svg {
+    width: 34px;
+    height: 34px;
+  }
+}
+@container widget (height >= 440px) {
+  .bc-upcoming {
+    display: block;
+  }
+  .bc-task {
+    padding: 14px 0;
+  }
+  .bc-task small {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .widget,
+  .shortcut-row svg,
+  .shortcut-row button,
+  .iconbutton,
+  .bc-tabs button {
+    transition:
+      background-color 0.16s,
+      border-color 0.16s,
+      transform 0.2s,
+      box-shadow 0.2s;
+  }
+  .widget:hover {
+    box-shadow: 0 5px 18px #1029520c;
+  }
+  .shortcut-row button:hover svg {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+  .shortcut-row button:active,
+  .iconbutton:active {
+    transform: scale(0.95);
+  }
+  .teaching-track i.is-filled {
+    animation: ink-in 0.35s ease-out both;
+    transform-origin: left;
+  }
+  dialog[open] {
+    animation: open-panel 0.15s ease-out;
+  }
+  @keyframes ink-in {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes open-panel {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+}
+@media print {
+  .home-content,
+  .widget-grid .widget {
+    container-type: normal;
+    overflow: visible;
+  }
+  .widget-grid {
+    grid-auto-rows: auto;
+  }
+  .widget-body,
+  .upcoming-list {
+    overflow: visible;
+  }
+  #motion,
+  [data-resize] {
+    display: none;
+  }
+}
+#address-form {
+  background: var(--card);
+}
+#address-form:has(#address:focus) {
+  box-shadow: 0 2px 10px #183e7020;
+}
+#address::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+.bookmark-folders button span {
+  overflow-wrap: anywhere;
+}
+#toolbar:is([data-edge="left"], [data-edge="right"]) #address-form {
+  min-width: 0;
+  min-height: 56px;
+}
+#toolbar:is([data-edge="left"], [data-edge="right"]) {
+  overflow: auto;
+  scrollbar-width: none;
+}
+@container widget (width < 365px) {
+  .todo-rings {
+    width: 100%;
+    height: 27px;
+    display: flex;
+    align-items: center;
+    margin: 5px 0;
+  }
+  .todo-rings svg {
+    width: 28px;
+  }
+  .todo-rings > div {
+    position: static;
+    flex-direction: row;
+    gap: 10px;
+    margin-left: 9px;
+  }
+  .todo-rings > div > * {
+    font-size: 11px;
+    margin: 0;
+  }
+  .bc-tabs button small {
+    font-size: 10px;
+  }
+}
+@container widget (width < 340px) {
+  .widget-grid .teaching-row {
+    font-size: 10px;
+  }
+  .bc-period {
+    gap: 2px;
+  }
+  .bc-period select {
+    min-width: 44px;
+    padding: 3px;
+  }
+  .widget-grid .widget-head:has(.widget-controls) {
+    overflow-x: auto;
+  }
+}
+.bookmark-files {
+  margin-top: 14px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+  display: grid;
+  gap: 6px;
+}
+.bookmark-files :is(label, button) {
+  font-size: 12px;
+  justify-content: center;
+  padding: 7px;
+}
+
+.widget-search {
+  min-height: 0;
+}
+.widget-search input {
+  padding: 9px 12px;
+}
+.widget .manager-empty {
+  margin: 0;
+  padding: 12px;
+  min-height: 0;
+}
+.widget .manager-empty .ui-icon {
+  width: 26px;
+  height: 26px;
+}
+.widget-grid .widget[data-widget="links"] .widget-head {
+  margin-bottom: 5px;
+}
+.bc-task {
+  padding: 5px 0;
+  align-items: center;
+}
+.bc-task .task-edit,
+.bc-task .task-delete {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+.bc-task .task-edit:hover,
+.bc-task .task-delete:hover {
+  background: var(--soft);
+}
+.bc-task .task-delete {
+  font-size: 16px;
+}
+.bc-task > input {
+  margin: 0;
+}
+.bc-task small,
+.bc-task span:not(.task-mark) {
+  font-size: 10px;
+}
+.bc-feedback {
+  margin: 5px 0;
+}
+.bc-connection {
+  padding-top: 4px;
+}
+.bc-feedback summary:hover {
+  color: var(--accent);
+}
+@container widget (width<700px) and (height<100px) {
+  .widget-grid .shortcut-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge) transparent;
+  }
+  .widget-grid .shortcut-row > button {
+    flex: 1 0 55px;
+  }
+  .shortcut-row > button svg {
+    width: 22px;
+    height: 22px;
+  }
+  .shortcut-row > button span {
+    font-size: 10px;
+  }
+}
+@container widget (width<460px) and (height<300px) {
+  .bc-period,
+  .bc-tabs {
+    margin-top: 3px;
+  }
+  .bc-header h2 {
+    font-size: 12px;
+  }
+  .bc-tabs {
+    height: 30px;
+  }
+  .bc-task .task-details small {
+    line-height: 1.25;
+  }
+}
+@container widget (width<340px) {
+  .bc-header {
+    gap: 4px;
+  }
+  .bc-header h2 {
+    font-size: 11px;
+  }
+  .bc-tabs button small {
+    font-size: 9px;
+  }
+  .bc-period > span {
+    font-size: 10px;
+  }
+  .focus-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

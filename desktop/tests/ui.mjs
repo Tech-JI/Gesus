@@ -1,0 +1,405 @@
+import { campusUI } from "./campus-ui.mjs";
+import { chromium } from "playwright-core";
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const url = process.env.GC_UI_URL || "http://127.0.0.1:4318";
+let server;
+if (!process.env.GC_UI_URL) {
+  server = spawn(
+    process.execPath,
+    [
+      "node_modules/vite/bin/vite.js",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "4318",
+      "--strictPort",
+    ],
+    { cwd: new URL("..", import.meta.url), stdio: "pipe" },
+  );
+  for (let i = 0; i < 80; i++) {
+    try {
+      if ((await fetch(url)).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+const browser = await chromium.launch({
+  executablePath:
+    process.env.CHROME_PATH ||
+    (!process.env.GC_USE_BUNDLED_CHROMIUM && process.platform === "linux"
+      ? "/usr/bin/google-chrome"
+      : undefined),
+  headless: true,
+});
+const dir =
+  process.env.GC_SCREENSHOT_DIR || (await mkdtemp(join(tmpdir(), "gesus-ui-")));
+const errors = [];
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.clock.install({ time: new Date("2026-12-24T04:00:00Z") });
+  async function go(route) {
+    await page.locator("#address").fill("gc://" + route);
+    await page.locator("#address").press("Enter");
+    await page.waitForFunction(
+      (expected) =>
+        document.querySelector("#content")?.dataset.route === expected,
+      route.split("/")[0],
+    );
+  }
+  await page.goto(url);
+  await page.locator('[data-widget="calendar"]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  assert(
+    (
+      await page.evaluate(() => getComputedStyle(document.body).fontFamily)
+    ).includes("Maple Mono NF CN"),
+  );
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+  const tabs = await page.locator("#tabs").boundingBox();
+  assert.equal(tabs.y, 0);
+  assert.equal(tabs.height, 40);
+  assert.equal(
+    await page
+      .locator("#sidebar")
+      .innerText()
+      .then((s) => /MCP|Agent/.test(s)),
+    false,
+  );
+  assert.equal(
+    await page
+      .locator("#toolbar")
+      .innerText()
+      .then((s) => /MCP|Agent/.test(s)),
+    false,
+  );
+  await page.screenshot({ path: join(dir, "home.png") });
+  assert.equal(
+    await page.locator('[data-open="https://atlas.gcers.org/"]').count(),
+    1,
+  );
+  assert.equal(await page.locator("#account-button i").count(), 0);
+  await page.keyboard.press("Control+=");
+  await page.waitForFunction(
+    () => document.querySelector(".home-content").style.zoom === "1.2",
+  );
+  await page.keyboard.press("Control+0");
+  await page.waitForFunction(
+    () => document.querySelector(".home-content").style.zoom === "1",
+  );
+  const hall = () =>
+    page.locator(".hall canvas").evaluate((c) => c.toDataURL());
+  const still = await hall();
+  await page.waitForTimeout(110);
+  assert(still === (await hall()), "Reduced motion starts paused");
+  await page.locator("#motion").click();
+  await page.locator(".hall canvas").hover({ position: { x: 40, y: 30 } });
+  await page.waitForTimeout(200);
+  assert(still !== (await hall()), "Longbin responds to pointer motion");
+  await page.locator("#motion").click();
+  await page.locator('[data-action="canvas-add"]').click();
+  await page.locator('#canvas-add-task [name="title"]').fill("Local test");
+  await page.locator('#canvas-add-task button[type="submit"]').click();
+  await page.locator("[data-edit-todo]").click();
+  await page.locator("#edit-task [name=title]").fill("Renamed");
+  await page.locator("#edit-task .filled").click();
+  assert((await page.locator(".bc-task").innerText()).includes("Renamed"));
+  await page.locator("[data-delete-todo]").click();
+  assert.equal(await page.locator(".bc-task").count(), 0);
+  await page.locator("[data-event-day]").first().click();
+  await page.locator(".calendar-month").waitFor();
+  await page.locator("#back").click();
+  await page.locator(".hero").waitFor();
+  await page.locator("#forward").click();
+  await page.locator(".calendar-month").waitFor();
+  await page.locator("[data-calendar-today]").click();
+  await page.locator("#back").click();
+  await page.locator(".hero").waitFor();
+  async function drag(selector, dx, dy, cancel = false) {
+    const box = await page.locator(selector).boundingBox();
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    if (cancel) await page.keyboard.press("Escape");
+    await page.mouse.up();
+  }
+  const card = page.locator('[data-widget="calendar"]');
+  const corner = '[data-widget="calendar"] [data-resize="se"]';
+  await drag(corner, -180, 65, true);
+  assert.equal(await card.getAttribute("data-width"), "2");
+  await drag(corner, -180, 65);
+  assert.equal(await card.getAttribute("data-width"), "1");
+  assert.equal((await card.boundingBox()).height, 228);
+  await page.waitForTimeout(400);
+  await page.reload();
+  await card.waitFor();
+  assert.equal((await card.boundingBox()).height, 228);
+  await drag(corner, 180, -65);
+  assert.equal(await card.getAttribute("data-width"), "2");
+  async function longPress() {
+    const from = await page
+      .locator('[data-widget="upcoming"] .widget-head')
+      .boundingBox();
+    const to = await card.boundingBox();
+    await page.mouse.move(from.x + 40, from.y + 10);
+    await page.mouse.down();
+    await page.waitForTimeout(440);
+    await page.mouse.move(to.x + 30, to.y + 20);
+    await page.mouse.up();
+  }
+  await longPress();
+  assert.equal(
+    await page.locator("[data-widget]").nth(1).getAttribute("data-widget"),
+    "upcoming",
+  );
+  await longPress();
+  assert.equal(
+    await page.locator("[data-widget]").nth(1).getAttribute("data-widget"),
+    "calendar",
+  );
+  assert.equal(
+    await page.locator('[data-widget="calendar"] .month-day').count(),
+    0,
+  );
+  assert.equal(await page.locator(".teaching-row").count(), 2);
+  assert(
+    (
+      await page.locator('[data-widget="calendar"] .teaching-weeks').innerText()
+    ).includes("寒假"),
+  );
+  await go("calendar");
+  await page
+    .locator('.calendar-month [data-calendar-day="2026-12-16"]')
+    .click();
+  assert.equal(await page.locator(".day-detail .day-event").count(), 2);
+  assert(
+    (await page.locator(".day-detail").innerText()).includes("GC 秋季考试周"),
+  );
+  assert(
+    (await page.locator(".day-detail").innerText()).includes(
+      "毕业设计答辩与展览",
+    ),
+  );
+  await page.screenshot({ path: join(dir, "calendar.png") });
+  await page.locator('[data-calendar-step="1"]').click();
+  assert(
+    (await page.locator(".calendar-nav").innerText()).includes("2027 年 1 月"),
+  );
+  await page.locator("[data-calendar-today]").click();
+  assert.equal(
+    await page
+      .locator('.month-day[aria-pressed="true"]')
+      .getAttribute("data-calendar-day"),
+    "2026-12-24",
+  );
+  await go("home");
+  await page.locator('[data-action="edit"]').click();
+  await page.locator('[data-action="library"]').click();
+  assert.equal(await page.locator(".catalog-card").count(), 18);
+  await page.locator('[data-toggle-widget="clock"]').click();
+  await page.locator('[data-toggle-widget="focus"]').click();
+  await page.locator('[data-action="dialog-close"]').click();
+  assert(await page.locator('[data-widget="focus"]').isVisible());
+  await page.locator('[data-width="focus"]:is(select)').selectOption("2");
+  await page.locator("#content").evaluate((e) => (e.scrollTop = 0));
+  await page
+    .locator('[data-widget="upcoming"] .drag-handle')
+    .dragTo(page.locator('[data-widget="calendar"]'), {
+      sourcePosition: { x: 8, y: 8 },
+      targetPosition: { x: 25, y: 22 },
+    });
+  const order = await page
+    .locator("[data-widget]")
+    .evaluateAll((elements) => elements.map((e) => e.dataset.widget));
+  assert(order.indexOf("upcoming") < order.indexOf("calendar"));
+  await page.locator('[data-hide="focus"]').click();
+  assert.equal(await page.locator('[data-widget="focus"]').count(), 0);
+  await page.locator("#notes").fill("Persistence test: 本机便签");
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.locator("#notes").waitFor();
+  assert.equal(
+    await page.locator("#notes").inputValue(),
+    "Persistence test: 本机便签",
+  );
+  await go("settings/appearance");
+  await page.locator('[data-dock="tabs"]').waitFor();
+  for (const edge of ["left", "bottom", "right", "top"]) {
+    await page.locator('[data-dock="tabs"]').selectOption(edge);
+    assert.equal(await page.locator("#tabs").getAttribute("data-edge"), edge);
+    const bounds = await page.locator("#tabs").boundingBox();
+    assert(bounds.width > 0 && bounds.height > 0);
+  }
+  await page.locator('[data-dock="toolbar"]').selectOption("bottom");
+  await page.locator('[data-dock="sidebar"]').selectOption("right");
+  await page.waitForTimeout(400);
+  await page.reload();
+  await go("settings/appearance");
+  await page.locator('[data-dock="tabs"]').waitFor();
+  assert.equal(
+    await page.locator("#toolbar").getAttribute("data-edge"),
+    "bottom",
+  );
+  assert.equal(
+    await page.locator('[data-dock="sidebar"]').inputValue(),
+    "right",
+  );
+  await page.screenshot({ path: join(dir, "settings.png") });
+  await page
+    .locator('[data-pref="mcp_enabled"]')
+    .count()
+    .then((n) => assert.equal(n, 0));
+  await go("settings/advanced");
+  await page.locator('[data-open="gc://automation"]').click();
+  await page.locator('[data-pref="mcp_enabled"]').waitFor();
+  assert.equal(
+    await page.locator('[data-pref="mcp_enabled"]').isChecked(),
+    false,
+  );
+  await page.locator('[data-pref="mcp_enabled"]').check();
+  await page.waitForTimeout(350);
+  await page.locator('[data-action="stop-agent"]').click();
+  await go("settings/appearance");
+  await page.locator('[data-action="reset-chrome"]').click();
+  await page.locator("#theme").selectOption("dark");
+  await go("home");
+  await page.locator(".widget-grid").waitFor();
+  await page.screenshot({ path: join(dir, "dark.png") });
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  await go("bookmarks");
+  await page.locator('[data-action="new-bookmark-folder"]').click();
+  await page.locator("#bookmark-folder-form input").fill("Study");
+  await page.locator("#bookmark-folder-form button").click();
+  await page.locator('[data-action="add-bookmark"]').click();
+  await page
+    .locator('#bookmark-manager-form [name="title"]')
+    .fill("Bookmark UI test");
+  await page
+    .locator('#bookmark-manager-form [name="url"]')
+    .fill("https://example.com/study");
+  await page
+    .locator('#bookmark-manager-form [name="folder"]')
+    .selectOption("Study");
+  await page
+    .locator('#bookmark-manager-form button[type="submit"]')
+    .count()
+    .then(async (n) => {
+      if (n)
+        await page
+          .locator('#bookmark-manager-form button[type="submit"]')
+          .click();
+      else await page.locator("#bookmark-manager-form button.filled").click();
+    });
+  await page
+    .locator('[data-edit-bookmark="https://example.com/study"]')
+    .waitFor();
+  await page.locator("#manager-search").fill("Bookmark UI test");
+  assert.equal(await page.locator(".manager-entry:visible").count(), 1);
+  await page.locator('[data-bookmark-folder="Study"]').click();
+  await page.locator('[data-action="edit-folder"]').click();
+  await page.locator('#bookmark-folder-form [name="name"]').fill("Reading");
+  await page.locator("#bookmark-folder-form button").click();
+  await page.locator('[data-bookmark-folder="Reading"].active').waitFor();
+  assert.equal(await page.locator(".manager-entry:visible").count(), 1);
+  await page.locator('[data-action="edit-folder"]').click();
+  await page.locator('[data-action="delete-folder"]').click();
+  await page.locator('[data-bookmark-folder=""]').click();
+  assert.equal(
+    await page
+      .locator('[data-edit-bookmark="https://example.com/study"]')
+      .count(),
+    1,
+  );
+  await page.locator("#manager-search").fill("");
+  await page.locator("#import-bookmarks").setInputFiles({
+    name: "links.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(
+      '<DL><p><DT><H3>Research</H3><DL><p><DT><A href="https://example.org/info">Test &amp; read</A><DT><A href="file:///tmp/ignore">Skipped</A></DL></DL>',
+    ),
+  });
+  await page.locator('[data-bookmark-folder="Research"]').click();
+  assert.equal(await page.locator(".manager-entry").count(), 1);
+  const exported = page.waitForEvent("download");
+  await page.locator('[data-action="export-bookmarks"]').click();
+  const file = await exported;
+  const markup = await (
+    await import("node:fs/promises")
+  ).readFile(await file.path(), "utf8");
+  assert(markup.includes("Test &amp; read"));
+  assert(!markup.includes("Skipped"));
+  await go("settings/downloads");
+  await page.locator('[data-pref="ask_download_location"]').check();
+  await go("settings/languages");
+  await page.locator("#language").selectOption("en-US");
+  assert(
+    (await page.locator(".settings-detail").innerText()).includes(
+      "Browser language",
+    ),
+  );
+  await go("home");
+  await page.locator(".hero").waitFor();
+  assert((await page.locator(".hero").innerText()).includes("Hello, GCer."));
+  await page.locator('[data-action="menu"]').click();
+  const menu = page.frameLocator("#preview-popup");
+  await menu.locator('[data-cmd="new"]').waitFor();
+  assert.equal(
+    await menu.locator('[data-cmd="new"] span').innerText(),
+    "New tab",
+  );
+  await menu.locator('[data-cmd="history"]').click();
+  await page.locator(".browser-manager").waitFor();
+  assert(
+    (await page.locator(".browser-manager h1").innerText()).includes("History"),
+  );
+  await go("home");
+  await page.screenshot({ path: join(dir, "chrome-dark-english.png") });
+  await page.setViewportSize({ width: 860, height: 850 });
+  await page.locator(".widget-grid").waitFor();
+  const shortcuts = await page
+    .locator(".shortcut-row>button")
+    .evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().y));
+  assert(shortcuts.every((y) => Math.abs(y - shortcuts[0]) < 1));
+  assert.equal(
+    await page.evaluate(
+      () =>
+        document.querySelector("#content").scrollWidth >
+        document.querySelector("#content").clientWidth,
+    ),
+    false,
+  );
+  await page.screenshot({ path: join(dir, "chrome-narrow.png") });
+  await go("settings/languages");
+  await page.locator("#language").selectOption("zh-CN");
+  assert(
+    (await page.locator(".settings-detail").innerText()).includes("浏览器语言"),
+  );
+  assert.deepEqual(errors, []);
+  await go("settings/about");
+  assert.match(
+    await page.locator(".settings-detail").innerText(),
+    /Powered by TechJI/,
+  );
+  assert.equal(
+    await page
+      .locator(
+        '.settings-detail [data-open="https://github.com/Tech-JI/Gesus"]',
+      )
+      .count(),
+    1,
+  );
+  await campusUI(browser, url, dir);
+  console.log("UI checks passed, screenshots at " + dir);
+} finally {
+  await browser.close();
+  server?.kill();
+}

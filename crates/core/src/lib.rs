@@ -1,0 +1,640 @@
+//! Platform-independent preferences, URL normalization, and local browser data.
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{fs, path::Path};
+use url::Url;
+
+/// Reuse an existing local profile after the application rename. No data is moved
+/// or overwritten; fresh installations use the Gesus data directory.
+pub fn profile_dir() -> Result<std::path::PathBuf> {
+    for name in ["GESUS_PROFILE", "GC_BROWSER_PROFILE"] {
+        if let Ok(path) = std::env::var(name) {
+            return Ok(path.into());
+        }
+    }
+    let current = directories::ProjectDirs::from("cn", "TechJI", "Gesus")
+        .context("无法定位本机配置目录")?
+        .data_local_dir()
+        .to_path_buf();
+    let legacy = directories::ProjectDirs::from("cn", "TechJI", "GC Browser")
+        .context("无法定位旧版配置目录")?
+        .data_local_dir()
+        .to_path_buf();
+    Ok(if !current.exists() && legacy.exists() {
+        legacy
+    } else {
+        current
+    })
+}
+
+pub const VERSION: &str = env!("GESUS_VERSION");
+pub const WIDGETS: &[&str] = &[
+    "calendar",
+    "upcoming",
+    "assignments",
+    "dining",
+    "schedule",
+    "degree",
+    "activities",
+    "links",
+    "notes",
+    "todos",
+    "countdown",
+    "focus",
+    "bookmarks",
+    "downloads",
+    "clock",
+    "connections",
+    "search",
+    "reading",
+];
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Dock {
+    pub edge: Edge,
+    pub visible: bool,
+}
+impl Default for Dock {
+    fn default() -> Self {
+        Self {
+            edge: Edge::Top,
+            visible: true,
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Widget {
+    pub id: String,
+    pub width: u8,
+    #[serde(default)]
+    pub height: u8,
+    #[serde(default)]
+    pub column: u8,
+    #[serde(default)]
+    pub split: u8,
+    pub enabled: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    pub schema: u32,
+    pub theme: String,
+    pub tabs: Dock,
+    pub toolbar: Dock,
+    pub sidebar: Dock,
+    #[serde(default)]
+    pub browser_ui_version: u8,
+    pub language: String,
+    pub show_bookmarks_bar: bool,
+    pub download_directory: String,
+    pub ask_download_location: bool,
+    pub bookmark_folders: Vec<String>,
+    pub widgets: Vec<Widget>,
+    #[serde(default)]
+    pub dashboard_version: u8,
+    pub quick_links: Vec<String>,
+    pub restore_tabs: bool,
+    pub mcp_enabled: bool,
+    pub auto_update_check: bool,
+    pub canvas_auto_sync: bool,
+    pub release_repository: String,
+    pub search_engine: String,
+    pub notes: String,
+    pub todos: Vec<Todo>,
+    pub activity_filters: ActivityFilters,
+    pub course_drafts: Vec<CourseDraft>,
+    pub dismissed_announcements: Vec<String>,
+    pub countdown_date: String,
+    pub countdown_title: String,
+    pub bookmarks: Vec<Link>,
+    pub history: Vec<Link>,
+    pub reading: Vec<Link>,
+    pub saved_tabs: Vec<String>,
+    pub saved_tab_flags: Vec<TabFlags>,
+}
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabFlags {
+    pub pinned: bool,
+    pub muted: bool,
+    pub active: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActivityFilters {
+    pub include: String,
+    pub exclude: String,
+    pub days: u16,
+    pub strict: bool,
+    pub open: bool,
+}
+impl Default for ActivityFilters {
+    fn default() -> Self {
+        Self {
+            include: String::new(),
+            exclude: String::new(),
+            days: 30,
+            strict: false,
+            open: false,
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CourseDraft {
+    pub id: String,
+    pub title: String,
+    pub code: String,
+    pub term: String,
+    pub room: String,
+    pub day: u8,
+    pub period: String,
+    pub weeks: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Todo {
+    pub id: String,
+    pub text: String,
+    pub done: bool,
+    #[serde(default)]
+    pub due_at: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Link {
+    pub title: String,
+    pub url: String,
+    pub time: u64,
+    #[serde(default)]
+    pub folder: String,
+}
+fn ensure_drafts(rows: &[CourseDraft]) -> Result<()> {
+    if rows.len() > 250
+        || rows.iter().any(|x| {
+            !(1..=7).contains(&x.day)
+                || x.title.trim().is_empty()
+                || x.title.len() > 512
+                || x.code.len() > 160
+                || x.room.len() > 256
+                || x.id.len() > 64
+                || x.weeks.len() > 180
+                || x.term.len() > 16
+                || x.period.len() > 10
+        })
+    {
+        bail!("模拟课表数据无效")
+    }
+    Ok(())
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            theme: "system".into(),
+            tabs: Dock::default(),
+            toolbar: Dock::default(),
+            sidebar: Dock {
+                edge: Edge::Left,
+                visible: false,
+            },
+            browser_ui_version: 1,
+            language: "zh-CN".into(),
+            show_bookmarks_bar: false,
+            download_directory: String::new(),
+            ask_download_location: false,
+            bookmark_folders: vec![],
+            widgets: [
+                ("links", 3),
+                ("calendar", 2),
+                ("upcoming", 2),
+                ("assignments", 2),
+                ("schedule", 2),
+                ("dining", 2),
+                ("notes", 2),
+            ]
+            .into_iter()
+            .map(|(id, width)| Widget {
+                id: id.into(),
+                width,
+                height: 0,
+                column: 0,
+                split: 0,
+                enabled: true,
+            })
+            .collect(),
+            dashboard_version: 2,
+            quick_links: [
+                "sjtu-canvas",
+                "sjtu-my",
+                "gc-mydegree",
+                "sjtu-mail",
+                "sjtu-library",
+                "gc-registration",
+                "sjtu-sports",
+                "jwb-dining",
+                "techji-atlas",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            restore_tabs: false,
+            mcp_enabled: false,
+            auto_update_check: true,
+            canvas_auto_sync: true,
+            release_repository: "Tech-JI/Gesus".into(),
+            search_engine: "bing".into(),
+            notes: String::new(),
+            todos: vec![],
+            activity_filters: ActivityFilters::default(),
+            course_drafts: vec![],
+            dismissed_announcements: vec![],
+            countdown_date: String::new(),
+            countdown_title: String::new(),
+            bookmarks: vec![
+                Link {
+                    title: "Canvas".into(),
+                    url: "https://oc.sjtu.edu.cn/".into(),
+                    time: 0,
+                    folder: String::new(),
+                },
+                Link {
+                    title: "教学信息服务网".into(),
+                    url: "https://i.sjtu.edu.cn/".into(),
+                    time: 0,
+                    folder: String::new(),
+                },
+            ],
+            history: vec![],
+            reading: vec![],
+            saved_tabs: vec![],
+            saved_tab_flags: vec![],
+        }
+    }
+}
+impl Preferences {
+    pub fn validate(&mut self) -> Result<()> {
+        if self.schema > 1 {
+            bail!("配置来自较新版本，请先更新浏览器")
+        }
+        if !["light", "dark", "system"].contains(&self.theme.as_str()) {
+            self.theme = "system".into();
+        }
+        if !["zh-CN", "en-US"].contains(&self.language.as_str()) {
+            self.language = "zh-CN".into();
+        }
+        if self.browser_ui_version < 1 {
+            self.sidebar.visible = false;
+            self.browser_ui_version = 1;
+        }
+        self.bookmark_folders.sort();
+        self.bookmark_folders.dedup();
+        self.bookmark_folders.truncate(100);
+        if self.download_directory.len() > 4096 {
+            bail!("下载目录过长")
+        }
+        if self.dashboard_version < 2 {
+            let order = ["links", "calendar", "upcoming", "assignments", "notes"];
+            for id in order {
+                if let Some(w) = self.widgets.iter_mut().find(|w| w.id == id) {
+                    w.width = if id == "links" { 3 } else { 2 };
+                } else if id == "upcoming" {
+                    self.widgets.push(Widget {
+                        id: id.into(),
+                        width: 2,
+                        height: 0,
+                        column: 0,
+                        split: 0,
+                        enabled: true,
+                    });
+                }
+            }
+            self.widgets
+                .sort_by_key(|w| order.iter().position(|id| *id == w.id).unwrap_or(10));
+            self.restore_tabs = false;
+            self.dashboard_version = 2;
+        }
+        self.quick_links.truncate(11);
+        self.dismissed_announcements.truncate(1000);
+        if self.activity_filters.include.len() > 1000
+            || self.activity_filters.exclude.len() > 1000
+            || !matches!(self.activity_filters.days, 7 | 14 | 30 | 90)
+        {
+            bail!("Invalid activity filters")
+        }
+        ensure_drafts(&self.course_drafts)?;
+        let mut ids = std::collections::HashSet::new();
+        self.widgets
+            .retain(|w| WIDGETS.contains(&w.id.as_str()) && ids.insert(w.id.clone()));
+        for w in &mut self.widgets {
+            let (max_width, min, default, max) = match w.id.as_str() {
+                "links" => (3, 2, 2, 5),
+                "calendar" => (3, 3, 3, 5),
+                "assignments" => (3, 5, 5, 14),
+                "notes" => (3, 3, 5, 14),
+                "upcoming" => (3, 3, 3, 8),
+                "search" => (3, 2, 2, 3),
+                "dining" => (3, 3, 5, 7),
+                "activities" | "schedule" | "degree" => (3, 4, 5, 12),
+                "clock" | "focus" | "connections" | "countdown" => (2, 3, 4, 6),
+                _ => (3, 3, 4, 12),
+            };
+            w.width = w.width.clamp(1, max_width);
+            w.column = w.column.min(match w.width {
+                1 => 5,
+                2 => 4,
+                _ => 1,
+            });
+            w.split = if w.id == "assignments" && w.split != 0 {
+                w.split.clamp(16, 52)
+            } else {
+                0
+            };
+            w.height = if w.height == 0 {
+                default
+            } else {
+                w.height.clamp(min, max)
+            };
+        }
+        self.history.retain(|link| {
+            !link.url.starts_with("tab:") && !link.url.to_ascii_lowercase().contains("://tab:")
+        });
+        self.history.truncate(1000);
+        let flags = std::mem::take(&mut self.saved_tab_flags);
+        (self.saved_tabs, self.saved_tab_flags) = std::mem::take(&mut self.saved_tabs)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, url)| allowed_url(url))
+            .take(50)
+            .map(|(i, url)| (url, flags.get(i).copied().unwrap_or_default()))
+            .unzip();
+        if self.notes.len() > 1_000_000 || self.todos.len() > 2000 {
+            bail!("本机配置过大")
+        }
+        if !self.release_repository.is_empty() && !valid_repository(&self.release_repository) {
+            bail!("仓库格式应为 owner/repository")
+        }
+        Ok(())
+    }
+    pub fn load(path: &Path) -> Result<Self> {
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let mut value: Self =
+            serde_json::from_slice(&fs::read(path)?).context("无法读取本机配置，原文件已保留")?;
+        if value.dashboard_version < 2 || value.browser_ui_version < 1 {
+            let backup = path.with_file_name(format!(
+                "preferences.before-ui-migration-{}.json",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis()
+            ));
+            if !backup.exists() {
+                fs::copy(path, &backup).context("无法备份原首页布局")?;
+            }
+        }
+        value.validate()?;
+        Ok(value)
+    }
+    pub fn save(&mut self, path: &Path) -> Result<()> {
+        self.validate()?;
+        if let Some(p) = path.parent() {
+            fs::create_dir_all(p)?;
+        }
+        let tmp = path.with_extension("json.new");
+        fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        }
+        // std::fs::rename replaces an existing file on supported desktop platforms.
+        fs::rename(tmp, path)?;
+        Ok(())
+    }
+}
+pub fn valid_repository(value: &str) -> bool {
+    let parts: Vec<_> = value.split('/').collect();
+    parts.len() == 2
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.len() <= 100
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        })
+}
+pub fn allowed_url(value: &str) -> bool {
+    Url::parse(value)
+        .map(|u| {
+            ["http", "https"].contains(&u.scheme())
+                && u.host_str().is_some()
+                && !(u.host_str() == Some("tab") && value.to_ascii_lowercase().contains("://tab:"))
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
+        .unwrap_or(false)
+}
+pub fn is_extensions_url(value: &str) -> bool {
+    Url::parse(value).is_ok_and(|u| {
+        u.scheme() == "chrome"
+            && u.host_str() == Some("extensions")
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.port().is_none()
+    })
+}
+pub fn normalize_url(value: &str, search: &str) -> Result<String> {
+    let s = value.trim();
+    if s.is_empty() {
+        bail!("请输入网址")
+    }
+    if is_extensions_url(s) {
+        let mut parsed = Url::parse(s)?;
+        if parsed.path().is_empty() {
+            parsed.set_path("/");
+        }
+        return Ok(parsed.into());
+    }
+    if s.starts_with("tab:") || s.starts_with("http://tab:") || s.starts_with("https://tab:") {
+        bail!("内部拖拽标记不是网页地址");
+    }
+    if let Some(route) = s.strip_prefix("gc://") {
+        if !matches!(
+            route.split('/').next(),
+            Some(
+                "home"
+                    | "campus"
+                    | "settings"
+                    | "automation"
+                    | "calendar"
+                    | "bookmarks"
+                    | "history"
+                    | "downloads"
+                    | "reading"
+            )
+        ) {
+            bail!("未知的浏览器页面")
+        }
+        return Ok(s.into());
+    }
+    if allowed_url(s) {
+        return Ok(s.into());
+    }
+    if s.contains("://")
+        || s.starts_with("javascript:")
+        || s.starts_with("file:")
+        || s.starts_with("data:")
+    {
+        bail!("此地址不能作为普通网页打开")
+    }
+    if !s.contains(char::is_whitespace) && (s.contains('.') || s.starts_with("localhost")) {
+        let u = format!("https://{s}");
+        if allowed_url(&u) {
+            return Ok(u);
+        }
+    }
+    let base = match search {
+        "google" => "https://www.google.com/search",
+        "baidu" => "https://www.baidu.com/s",
+        _ => "https://www.bing.com/search",
+    };
+    let mut u = Url::parse(base)?;
+    u.query_pairs_mut()
+        .append_pair(if search == "baidu" { "wd" } else { "q" }, s);
+    Ok(u.into())
+}
+pub fn is_campus_url(s: &str) -> bool {
+    Url::parse(s)
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h == "sjtu.edu.cn" || h.ends_with(".sjtu.edu.cn"))
+        })
+        .unwrap_or(false)
+}
+pub fn release_version(value: &str) -> Result<semver::Version> {
+    let mut parsed = semver::Version::parse(value.strip_prefix('v').unwrap_or(value))?;
+    let pre = parsed.pre.as_str();
+    for stage in ["alpha", "beta", "rc"] {
+        if let Some(number) = pre
+            .strip_prefix(stage)
+            .filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
+        {
+            let number = number.trim_start_matches('0');
+            let number = if number.is_empty() { "0" } else { number };
+            parsed.pre = semver::Prerelease::new(&format!("{stage}.{number}"))?;
+            break;
+        }
+    }
+    Ok(parsed)
+}
+pub fn newer_release(current: &str, tag: &str) -> Result<bool> {
+    Ok(release_version(tag)?
+        .cmp_precedence(&release_version(current)?)
+        .is_gt())
+}
+pub fn preview_channel(current: &str) -> bool {
+    release_version(current).is_ok_and(|v| !v.pre.is_empty() && !v.pre.as_str().starts_with("dev"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn normalizes_and_rejects_unsafe_schemes() {
+        assert_eq!(
+            normalize_url("oc.sjtu.edu.cn", "bing").unwrap(),
+            "https://oc.sjtu.edu.cn"
+        );
+        assert!(normalize_url("javascript:alert(1)", "bing").is_err());
+        for marker in ["tab:1", "tab:123", "http://tab:1/", "https://tab:12/"] {
+            assert!(normalize_url(marker, "bing").is_err(), "{marker}");
+        }
+        assert_eq!(
+            normalize_url("chrome://extensions", "bing").unwrap(),
+            "chrome://extensions/"
+        );
+        assert!(normalize_url("file:///etc/passwd", "bing").is_err());
+        assert!(normalize_url("https://name:password@example.com", "bing").is_err());
+        assert!(normalize_url("课程 查询", "bing")
+            .unwrap()
+            .starts_with("https://www.bing.com/search?q="));
+    }
+    #[test]
+    fn domain_matching_is_not_a_substring() {
+        assert!(is_campus_url("https://oc.sjtu.edu.cn/"));
+        assert!(!is_campus_url("https://sjtu.edu.cn.attacker.test/"));
+        assert!(!is_campus_url("https://not-sjtu.edu.cn/"));
+    }
+    #[test]
+    fn sanitizes_widget_state() {
+        let mut p = Preferences {
+            widgets: vec![
+                Widget {
+                    id: "notes".into(),
+                    width: 99,
+                    height: 0,
+                    column: 0,
+                    split: 0,
+                    enabled: true,
+                },
+                Widget {
+                    id: "notes".into(),
+                    width: 1,
+                    height: 0,
+                    column: 0,
+                    split: 0,
+                    enabled: true,
+                },
+                Widget {
+                    id: "unknown".into(),
+                    width: 1,
+                    height: 0,
+                    column: 0,
+                    split: 0,
+                    enabled: true,
+                },
+            ],
+            ..Preferences::default()
+        };
+        p.validate().unwrap();
+        assert_eq!(p.widgets.len(), 1);
+        assert_eq!(p.widgets[0].width, 3);
+        assert_eq!(p.widgets[0].height, 5);
+        assert!(!p.mcp_enabled);
+    }
+    #[test]
+    fn session_flags_follow_valid_urls_and_support_legacy_profiles() {
+        let mut p:Preferences = serde_json::from_str(r#"{"saved_tabs":["file:///tmp/skip","https://example.org/","https://example.com/"],"saved_tab_flags":[{},{"muted":true}]}"#).unwrap();
+        p.validate().unwrap();
+        assert_eq!(p.saved_tabs.len(), 2);
+        assert!(p.saved_tab_flags[0].muted);
+        assert!(!p.saved_tab_flags[1].muted);
+        assert!(normalize_url("gc://unknown", "bing").is_err());
+    }
+    #[test]
+    fn updates_compare_versions() {
+        assert!(newer_release("0.0.1-beta2", "v0.0.1-beta10").unwrap());
+        assert!(!newer_release("0.0.1-beta10", "v0.0.1-beta2").unwrap());
+        assert!(newer_release("0.0.1-beta10", "v0.0.1-rc1").unwrap());
+        assert!(newer_release("0.0.1-rc1", "v0.0.1").unwrap());
+        assert_eq!(
+            release_version("v0.0.1-beta2").unwrap(),
+            release_version("0.0.1-beta.2").unwrap()
+        );
+        assert!(preview_channel("0.0.1-beta2"));
+        assert!(!preview_channel("0.0.1"));
+        assert!(!preview_channel("0.0.0-dev"));
+
+        assert!(newer_release("0.1.9", "v0.1.10").unwrap());
+        assert!(!newer_release("0.2.0", "v0.1.10").unwrap());
+        assert!(!valid_repository("../../secrets"));
+        assert!(valid_repository("Tech-JI/Gesus"));
+    }
+}
