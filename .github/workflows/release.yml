@@ -77,9 +77,6 @@ jobs:
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
             label: windows-arm64
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            label: macos-x64
           - runner: macos-15
             target: aarch64-apple-darwin
             label: macos-arm64
@@ -135,44 +132,18 @@ jobs:
         run: python scripts/smoke.py --bundle "${{ env.BUNDLE }}" --version "${{ env.GESUS_VERSION }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ startsWith(matrix.label, 'macos-') && 'slice' || 'release' }}-${{ matrix.label }}
+          name: release-${{ matrix.label }}
           path: |
             artifacts/release/*.tar.gz
             artifacts/release/*.zip
             artifacts/release/*.deb
-          if-no-files-found: error
-          retention-days: 5
-          compression-level: 0
-  universal:
-    needs: [metadata, build]
-    if: ${{ !cancelled() && needs.metadata.result == 'success' && needs.build.result == 'success' }}
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      GESUS_VERSION: ${{ needs.metadata.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: slice-macos-*
-          path: slices
-          merge-multiple: true
-      - name: Merge complete CEF application
-        run: python3 scripts/package_universal.py --slices slices --output artifacts/release
-      - name: Verify universal application on Apple Silicon
-        run: python3 scripts/smoke.py --bundle "artifacts/release/Gesus_${GESUS_VERSION}_macOS" --version "$GESUS_VERSION"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-macos-universal
-          path: |
-            artifacts/release/*.zip
             artifacts/release/*.dmg
           if-no-files-found: error
-          compression-level: 0
           retention-days: 5
+          compression-level: 0
   publish:
-    needs: [metadata, build, universal]
-    if: ${{ !cancelled() && needs.metadata.result == 'success' && needs.build.result == 'success' && needs.universal.result == 'success' }}
+    needs: [metadata, build]
+    if: ${{ !cancelled() && needs.metadata.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -189,6 +160,13 @@ jobs:
           pattern: release-*
           path: release
           merge-multiple: true
+      - name: Create per-user Windows installers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+          mkdir windows
+          mv release/*_windows_*.zip windows/
+          python3 scripts/package_windows.py windows release
       - run: python3 scripts/release_manifest.py release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

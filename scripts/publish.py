@@ -20,13 +20,13 @@ def gh(*args: str) -> dict:
 
 def downloads(repo: str, tag: str, version: str) -> str:
     base = f"https://github.com/{repo}/releases/download/{tag}"
-    mac = package_name(version, "macos")
+    mac = package_name(version, "macos", "arm64")
     rows = [
         "## Downloads",
         "",
         "| Platform | Processor | Download |",
         "| --- | --- | --- |",
-        f"| macOS | Apple Silicon and Intel | [DMG]({base}/{mac}.dmg) · [ZIP]({base}/{mac}.zip) |",
+        f"| macOS | Apple Silicon | [DMG]({base}/{mac}.dmg) |",
     ]
     for arch, label in (("x64", "Intel / AMD (x64)"), ("arm64", "ARM64")):
         linux = package_name(version, "linux", arch)
@@ -34,14 +34,14 @@ def downloads(repo: str, tag: str, version: str) -> str:
         rows.extend(
             [
                 f"| Ubuntu 24.04+ | {label} | [DEB]({base}/{linux}.deb) · [tar.gz]({base}/{linux}.tar.gz) |",
-                f"| Windows | {label} | [ZIP]({base}/{windows}.zip) |",
+                f"| Windows | {label} | [Setup.exe]({base}/{windows}_Setup.exe) |",
             ]
         )
     rows.extend(
         [
             "",
             "On macOS, open the DMG and drag **Gesus.app** into **Applications**. "
-            "On Windows, extract the entire ZIP and run **gesus.exe** inside the extracted folder.",
+            "On Windows, run **Setup.exe** for your processor to install Gesus for the current user.",
             "",
             f"[SHA-256 checksums]({base}/SHA256SUMS.txt) · [Release manifest]({base}/release-manifest.json)",
         ]
@@ -137,6 +137,8 @@ def main() -> None:
         f"{endpoint}/{release['id']}",
         "--method",
         "PATCH",
+        "-f",
+        f"tag_name={tag}",
         "-F",
         "draft=false",
         "-F",
