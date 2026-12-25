@@ -16,7 +16,7 @@ from versioning import ROOT, ReleaseVersion, github_output
 
 
 def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
-    result = dict.fromkeys(("frontend", "native", "scripts", "docs"), force)
+    result = dict.fromkeys(("frontend", "native", "scripts", "docs", "media"), force)
     for name in paths:
         if name.startswith((".github/", ".cargo/")) or name in {
             "rust-toolchain.toml",
@@ -25,6 +25,13 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
             ".editorconfig",
         }:
             return dict.fromkeys(result, True)
+        if name in {
+            "Cargo.lock",
+            "scripts/prepare_cef.py",
+            "scripts/smoke.py",
+            "desktop/tests/fixtures/avc-aac.mp4",
+        }:
+            result["media"] = True
         if name.startswith("desktop/"):
             result["frontend"] = result["native"] = True
         elif name.startswith("crates/") or name in {"Cargo.toml", "Cargo.lock"}:

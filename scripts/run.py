@@ -10,7 +10,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from prepare_cef import prepare
+from versioning import ROOT
+
 UI = ROOT / "desktop"
 
 
@@ -86,12 +88,12 @@ def publish_linux_bundle(target: Path, output: Path, release: bool) -> Path:
 
 
 def main() -> None:
-    os.environ.setdefault("CEF_PATH", str(ROOT / "target/cef-cache"))
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--rebuild-ui", action="store_true", help="Force a clean UI build")
     parser.add_argument("--bundle", action="store_true", help="Exercise packaging on Linux debug builds")
     args, extra = parser.parse_known_args()
+    prepare()
     build_ui(args.rebuild_ui or args.release)
     build = ["cargo", "build", "--workspace", "--locked"]
     if args.release:

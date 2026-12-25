@@ -14,17 +14,9 @@ import zipfile
 from pathlib import Path
 
 from cef_locales import trim_locales
+from prepare_cef import TARGETS, prepare
 from run import runtime_env
 from versioning import ROOT, current_version, package_name
-
-TARGETS = {
-    "x86_64-unknown-linux-gnu": ("linux", "x64"),
-    "aarch64-unknown-linux-gnu": ("linux", "arm64"),
-    "x86_64-pc-windows-msvc": ("windows", "x64"),
-    "aarch64-pc-windows-msvc": ("windows", "arm64"),
-    "x86_64-apple-darwin": ("macos", "x64"),
-    "aarch64-apple-darwin": ("macos", "arm64"),
-}
 
 
 def check_architecture(binary: Path, system: str, arch: str) -> None:
@@ -63,7 +55,6 @@ def configure_mac(app: Path, version: str, base: str) -> None:
 
 
 def main() -> None:
-    os.environ.setdefault("CEF_PATH", str(ROOT / "target/cef-cache"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--bin-dir", type=Path, help="Use an existing native build directory")
@@ -87,6 +78,7 @@ def main() -> None:
     suffix = ".exe" if system == "windows" else ""
     for executable in ("gesus", "gesus-mcp", "gesus-bundle"):
         check_architecture(binaries / (executable + suffix), system, arch)
+    sdk = prepare(args.target)
     subprocess.run(
         [str(binaries / ("gesus-bundle" + suffix)), "--output", str(staging), "--bin-dir", str(binaries)],
         cwd=ROOT,
@@ -101,6 +93,7 @@ def main() -> None:
         # Keep legal notices with the app when users drag it out of the DMG.
         for source in ("LICENSE", "THIRD_PARTY.md", "docs/cef-rs-LICENSE-MIT.txt"):
             shutil.copy2(ROOT / source, renamed / "Contents/Resources" / Path(source).name)
+        shutil.copy2(sdk / "LICENSE.txt", renamed / "Contents/Resources/cef-LICENSE.txt")
         configure_mac(renamed, version.version, version.base)
     else:
         trim_locales(staging)

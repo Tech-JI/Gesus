@@ -1,6 +1,8 @@
 """Release invariants: no network calls, repository writes or Git tags."""
 
 import hashlib
+import io
+import json
 import os
 import plistlib
 import struct
@@ -15,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cef_locales import trim_locales
 from ci import check_repository, classify, reusable_cq
 from macos_universal import macho, merge
-from package import TARGETS, check_architecture, configure_mac
+from package import check_architecture, configure_mac
+from prepare_cef import CEF, CEF_SHA256, FFMPEG_SHA256, TARGETS, download, prepare
 from publish import downloads
 from release_manifest import inventory
 from run import publish_linux_bundle, runtime_env, ui_stamp
@@ -233,12 +236,15 @@ class QualityPolicy(unittest.TestCase):
 
     def test_paths_avoid_unrelated_checks(self):
         self.assertEqual(
-            classify(["README.md"]), dict(frontend=False, native=False, scripts=False, docs=True)
+            classify(["README.md"]), dict(frontend=False, native=False, scripts=False, docs=True, media=False)
         )
         self.assertEqual(
-            classify(["crates/core/src/lib.rs"]), dict(frontend=False, native=True, scripts=False, docs=False)
+            classify(["crates/core/src/lib.rs"]),
+            dict(frontend=False, native=True, scripts=False, docs=False, media=False),
         )
         self.assertTrue(classify(["desktop/src/main.ts"])["frontend"])
+        self.assertTrue(classify(["scripts/prepare_cef.py"])["media"])
+        self.assertFalse(classify(["desktop/src/main.ts"])["media"])
         self.assertTrue(classify(["scripts/package.py"])["native"])
         self.assertTrue(all(classify([".github/workflows/cq.yml"]).values()))
         self.assertTrue(all(classify([], force=True).values()))
@@ -284,6 +290,37 @@ class Packaging(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "en-US"):
                 trim_locales(root)
             self.assertTrue((locales / "es.pak").is_file())
+
+    def test_media_download_rejects_wrong_checksum(self):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch("urllib.request.urlopen", return_value=io.BytesIO(b"broken")),
+            self.assertRaisesRegex(ValueError, "SHA-256 mismatch"),
+        ):
+            download(Path(temporary), "owner/repo", "release", "sdk", "0" * 64)
+
+    @patch("prepare_cef.download", side_effect=AssertionError("unexpected download"))
+    def test_media_cache_matches_the_target_and_codec_pins(self, _download):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"CEF_PATH": temporary}):
+            for target, (system, arch) in TARGETS.items():
+                platform = system + (arch if system == "macos" or arch == "arm64" else "64")
+                sdk = Path(temporary) / CEF.split("+")[0] / f"cef_{system}_{target.split('-')[0]}"
+                sdk.mkdir(parents=True)
+                metadata = {
+                    "type": "minimal",
+                    "name": f"cef_binary_{CEF}_{platform}_minimal.tar.bz2",
+                    "sha256": CEF_SHA256[platform],
+                }
+                if system == "linux":
+                    metadata["ffmpeg_sha256"] = FFMPEG_SHA256[arch]
+                    (sdk / "libffmpeg.so").write_bytes(b"component")
+                manifest = sdk / "archive.json"
+                manifest.write_text(json.dumps(metadata))
+                self.assertEqual(prepare(target), sdk.resolve())
+                del metadata["ffmpeg_sha256" if system == "linux" else "sha256"]
+                manifest.write_text(json.dumps(metadata))
+                with self.assertRaisesRegex(ValueError, "Incompatible CEF cache"):
+                    prepare(target)
 
     def test_target_matrix_and_binary_validation(self):
         self.assertEqual(len(TARGETS), 6)

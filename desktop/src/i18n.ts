@@ -28,13 +28,6 @@ const en: Record<string, string> = {
   水源社区: "Shuiyuan",
   交大教务: "Academics",
   课堂实录: "Recordings",
-  播放帮助: "Playback help",
-  交大视频首页: "SJTU Video",
-  用系统浏览器打开: "Open in default browser",
-  "如果列表为空或资源获取失败，请先登录交大视频，再回到此页刷新。":
-    "If no recordings appear or a resource fails to load, sign in to SJTU Video and reload this page.",
-  "当前内核缺少 H.264 或 AAC 支持。请用支持这些格式的浏览器打开课程，可能需要重新登录。":
-    "This browser lacks H.264 or AAC support. Open the course in a compatible browser. You may need to sign in again.",
   校园活动: "Events",
   二课成绩单: "Activity record",
   "GC 选课": "GC courses",
