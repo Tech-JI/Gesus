@@ -236,15 +236,12 @@ class QualityPolicy(unittest.TestCase):
 
     def test_paths_avoid_unrelated_checks(self):
         self.assertEqual(
-            classify(["README.md"]), dict(frontend=False, native=False, scripts=False, docs=True, media=False)
+            classify(["README.md"]), dict(frontend=False, native=False, scripts=False, docs=True)
         )
         self.assertEqual(
-            classify(["crates/core/src/lib.rs"]),
-            dict(frontend=False, native=True, scripts=False, docs=False, media=False),
+            classify(["crates/core/src/lib.rs"]), dict(frontend=False, native=True, scripts=False, docs=False)
         )
         self.assertTrue(classify(["desktop/src/main.ts"])["frontend"])
-        self.assertTrue(classify(["scripts/prepare_cef.py"])["media"])
-        self.assertFalse(classify(["desktop/src/main.ts"])["media"])
         self.assertTrue(classify(["scripts/package.py"])["native"])
         self.assertTrue(all(classify([".github/workflows/cq.yml"]).values()))
         self.assertTrue(all(classify([], force=True).values()))

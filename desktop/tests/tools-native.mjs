@@ -199,6 +199,12 @@ try {
       .evaluate((e) => getComputedStyle(e).webkitAppRegion),
     "no-drag",
   );
+  const home = (await api("state")).active;
+  const other = await api("browser.tabs", {
+    action: "create",
+    url: "gc://settings",
+  });
+  assert.equal((await api("state")).active, other.tab_id);
   await click(shell, ".tab-search");
   const tabSearch = await until(
     () => pages().find((p) => p.url().includes("surface=tabs")),
@@ -210,11 +216,20 @@ try {
     0,
   );
   await tabSearch.locator("#tab-search").fill("GC Home");
-  await tabSearch.locator("#tab-search").press("Enter");
+  await tabSearch.keyboard.press("Enter").catch((error) => {
+    if (
+      !String(error).includes("Target page, context or browser has been closed")
+    )
+      throw error;
+  });
   await until(
-    async () => !(await api("debug.window")).popup,
-    "tag search activates selection",
+    async () =>
+      tabSearch.isClosed() &&
+      !(await api("debug.window")).popup &&
+      (await api("state")).active === home,
+    "tab search activates selection and closes",
   );
+  await api("browser.tabs", { action: "close", tab_id: other.tab_id });
   // F12 must work on the local GC page, and the actual frontend must load.
   await shell.keyboard.press("F12");
   await detach();
