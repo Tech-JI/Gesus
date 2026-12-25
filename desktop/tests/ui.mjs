@@ -262,12 +262,62 @@ try {
     .locator("[data-widget]")
     .evaluateAll((elements) => elements.map((e) => e.dataset.widget));
   assert(order.indexOf("upcoming") < order.indexOf("calendar"));
-  await page.locator('[data-hide="focus"]').click();
+  for (const button of await page.locator("[data-hide]").all()) {
+    const offsets = await button.evaluate((b) => {
+      const card = b.closest("[data-widget]").getBoundingClientRect();
+      const rect = b.getBoundingClientRect();
+      return [rect.top - card.top, card.right - rect.right];
+    });
+    assert(offsets.every((n) => n >= 0 && n <= 12));
+  }
+  const clock = page.locator('[data-widget="clock"]');
+  const zone = page.locator(".widget-drop-zone");
+  for (const cancel of [true, false]) {
+    await clock.locator(".drag-handle").hover();
+    await page.mouse.down();
+    const box = await zone.boundingBox();
+    const content = await page.locator("#content").boundingBox();
+    assert(box.width < 240 && box.y > content.y + content.height - 100);
+    assert.equal(
+      await zone.evaluate((el) => getComputedStyle(el).borderStyle),
+      "dashed",
+    );
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator(".widget-drop-zone.active").waitFor();
+    if (cancel) await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.equal(await zone.count(), 0);
+    assert.equal(await clock.isVisible(), cancel);
+  }
+  await page.locator('[data-hide="focus"]').press("Enter");
   assert.equal(await page.locator('[data-widget="focus"]').count(), 0);
   await page.locator("#notes").fill("Persistence test: 本机便签");
   await page.waitForTimeout(400);
   await page.reload();
   await page.locator("#notes").waitFor();
+  assert.equal(await clock.count(), 0);
+  assert.equal(
+    await page
+      .locator('.shortcut-row [data-open="https://libseat.sjtu.edu.cn/#/"]')
+      .count(),
+    1,
+  );
+  await page.locator('[data-action="edit-shortcuts"]').click();
+  for (const id of ["pan", "map", "latex", "shuiyuan"]) {
+    await page.locator(`[data-shortcut="sjtu-${id}"]`).check();
+  }
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page
+    .locator('.shortcut-row [data-open="https://latex.sjtu.edu.cn/"]')
+    .waitFor();
+  assert.equal(
+    await page
+      .locator('.shortcut-row [data-open="https://shuiyuan.sjtu.edu.cn/"]')
+      .count(),
+    1,
+  );
   assert.equal(
     await page.locator("#notes").inputValue(),
     "Persistence test: 本机便签",

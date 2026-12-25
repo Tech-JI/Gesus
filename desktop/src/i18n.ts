@@ -6,8 +6,8 @@ export function setLanguage(value: string) {
 }
 const en: Record<string, string> = {
   "Atlas 选课社区": "Atlas",
-  "拖动标题放入空位，拉动边框调整大小，Esc 取消。":
-    "Drag a title into an open space. Pull an edge to resize. Esc cancels.",
+  "拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。":
+    "Drag a title to move, drop in the red box to remove, or drag an edge to resize. Esc cancels.",
   组件高度: "Widget height",
   编辑待办: "Edit task",
   隐藏通知: "Dismiss locally",
@@ -24,7 +24,19 @@ const en: Record<string, string> = {
     "Deleting the folder moves its bookmarks to the bookmarks bar.",
   交我办: "My SJTU",
   交大邮箱: "Mail",
-  图书馆: "Library",
+  图书馆选座: "Library seats",
+  水源社区: "Shuiyuan",
+  交大教务: "Academics",
+  课堂实录: "Recordings",
+  播放帮助: "Playback help",
+  交大视频首页: "SJTU Video",
+  用系统浏览器打开: "Open in default browser",
+  "如果列表为空或资源获取失败，请先登录交大视频，再回到此页刷新。":
+    "If no recordings appear or a resource fails to load, sign in to SJTU Video and reload this page.",
+  "当前内核缺少 H.264 或 AAC 支持。请用支持这些格式的浏览器打开课程，可能需要重新登录。":
+    "This browser lacks H.264 or AAC support. Open the course in a compatible browser. You may need to sign in again.",
+  校园活动: "Events",
+  二课成绩单: "Activity record",
   "GC 选课": "GC courses",
   体育预约: "Sports",
   食堂拥挤度: "Dining",
@@ -158,6 +170,8 @@ const en: Record<string, string> = {
   拖拽组件排序: "Drag to reorder",
   向前移动: "Move earlier",
   向后移动: "Move later",
+  拖到这里移除: "Drop here to remove",
+  松开移除组件: "Release to remove",
   隐藏组件: "Hide widget",
   回到本周: "This week",
   即将发生: "Coming up",

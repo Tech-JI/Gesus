@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+import { icon } from "./icons";
 import { sizeWidget } from "./model";
 import { pack, position, span } from "./layout";
 import type { Widget } from "./types";
@@ -68,7 +70,9 @@ export function installWidgetGestures(
     const was = pack(widgets()).get(start.id)!;
     let active = false,
       frame = 0,
-      preview: HTMLElement | undefined;
+      preview: HTMLElement | undefined,
+      dropZone: HTMLElement | undefined,
+      removing = false;
     let x = event.clientX,
       y = event.clientY,
       vx = 0,
@@ -105,9 +109,24 @@ export function installWidgetGestures(
       );
       // Preserve the press point even when the scroll container moves.
       card.style.transform = `translate3d(${(left - box.left) / zoom}px,${(top - box.top + root.scrollTop * zoom - initialScroll) / zoom}px,0)`;
-      const hit = document
-        .elementFromPoint(x, y)
-        ?.closest<HTMLElement>("[data-widget]");
+      if (dropZone) {
+        dropZone.style.left = cb.left + cb.width / 2 + "px";
+        dropZone.style.top = cb.bottom - 16 + "px";
+      }
+      const target = document.elementFromPoint(x, y);
+      if (dropZone && preview) {
+        const over = target === dropZone;
+        if (over !== removing) {
+          removing = over;
+          preview.hidden = over;
+          dropZone.classList.toggle("active", over);
+          dropZone.lastElementChild!.textContent = t(
+            over ? "松开移除组件" : "拖到这里移除",
+          );
+        }
+        if (over) return;
+      }
+      const hit = target?.closest<HTMLElement>("[data-widget]");
       const col = clamp(
         Math.round((left - bounds.left) / unit) + 1,
         1,
@@ -139,8 +158,8 @@ export function installWidgetGestures(
           : y > bounds.bottom - 44
             ? Math.min(20, (y - bounds.bottom + 44) * 0.35)
             : 0;
-      if (dy) root.scrollBy(0, dy);
       project();
+      if (dy && !removing) root.scrollBy(0, dy);
       frame = requestAnimationFrame(tick);
     }
     function begin() {
@@ -157,7 +176,10 @@ export function installWidgetGestures(
           width: box.width + "px",
           height: box.height + "px",
         });
-        document.body.append(preview);
+        dropZone = document.createElement("div");
+        dropZone.className = "widget-drop-zone";
+        dropZone.innerHTML = `${icon("trash")}<span>${t("拖到这里移除")}</span>`;
+        document.body.append(preview, dropZone);
         tick();
       }
     }
@@ -169,12 +191,21 @@ export function installWidgetGestures(
       if (!active) return;
       const floating = card.getBoundingClientRect();
       preview?.remove();
+      dropZone?.remove();
       divider?.classList.remove("adjusting");
       card.classList.remove("resizing", "dragging");
       card.style.removeProperty("transform");
       if (capture.hasPointerCapture(event.pointerId))
         capture.releasePointerCapture(event.pointerId);
       if (!card.isConnected) return;
+      if (apply && removing) {
+        commit(
+          widgets().map((w) =>
+            w.id === start.id ? { ...w, enabled: false } : w,
+          ),
+        );
+        return;
+      }
       if (!apply || (next === widgets() && !divider)) {
         paint(widgets());
         card.style.setProperty("--split", (start.split || 24) + "%");
@@ -268,7 +299,20 @@ export function installWidgetGestures(
       },
       { signal },
     );
-    window.addEventListener("pointercancel", () => finish(false), { signal });
+    window.addEventListener(
+      "pointercancel",
+      (e) => {
+        if (e.pointerId === event.pointerId) finish(false);
+      },
+      { signal },
+    );
+    capture.addEventListener(
+      "lostpointercapture",
+      (e) => {
+        if (e.pointerId === event.pointerId) finish(false);
+      },
+      { signal },
+    );
     window.addEventListener("blur", () => finish(false), { signal });
     window.addEventListener(
       "keydown",

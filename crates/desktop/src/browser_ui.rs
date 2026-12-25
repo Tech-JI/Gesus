@@ -64,17 +64,26 @@ pub(super) fn load_downloads(profile: &Path) -> Vec<Json> {
     }
     rows
 }
+fn lecture_url(url: &str) -> bool {
+    url.starts_with("https://v.sjtu.edu.cn/jy-application-resourcemanage-ui/#/play-center?")
+        && gesus_core::allowed_url(url)
+}
+
 fn open_local(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err("文件或目录不存在".into());
     }
+    open_with_system(path.as_os_str()).map_err(|_| "无法打开文件或目录".into())
+}
+
+fn open_with_system(path: &std::ffi::OsStr) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     let result = Process::new("xdg-open").arg(path).spawn();
     #[cfg(target_os = "macos")]
     let result = Process::new("open").arg(path).spawn();
     #[cfg(target_os = "windows")]
     let result = Process::new("explorer.exe").arg(path).spawn();
-    result.map(|_| ()).map_err(|_| "无法打开文件或目录".into())
+    result.map(|_| ())
 }
 pub(super) fn download_path(
     directory: &str,
@@ -209,6 +218,20 @@ impl Engine {
     pub(super) fn ui_command(&mut self, c: &Command, id: u32) -> bool {
         let mut result = json!({"ok":true});
         match c.method.as_str() {
+            "ui.lecture.open" if !c.external && !self.bridge.private => {
+                let page = self.tabs.get(&self.active).filter(|tab| {
+                    tab.id == id && c.params["url"] == tab.url && lecture_url(&tab.url)
+                });
+                match page {
+                    Some(tab) => {
+                        if open_with_system(tab.url.as_ref()).is_err() {
+                            result =
+                                json!({"error":"无法打开系统浏览器 / Cannot open default browser"});
+                        }
+                    }
+                    None => result = json!({"error":"页面已变化 / Page changed"}),
+                }
+            }
             "preferences.patch" if !c.external => {
                 let mut value = serde_json::to_value(&self.prefs).unwrap();
                 if let (Some(target), Some(patch)) = (value.as_object_mut(), c.params.as_object()) {
@@ -489,6 +512,14 @@ wrap_run_file_dialog_callback! {struct DirectoryPicker{reply:Reply}impl RunFileD
 mod tests {
     use super::*;
 
+    #[test]
+    fn lecture_handoff_only_accepts_the_https_player() {
+        let url = "https://v.sjtu.edu.cn/jy-application-resourcemanage-ui/#/play-center?example%2B";
+        assert!(lecture_url(url));
+        assert!(!lecture_url(&url.replace("https:", "http:")));
+        assert!(!lecture_url(&url.replace(".cn/", ".cn.example/")));
+        assert!(!lecture_url(&url.replace("play-center", "login")));
+    }
     #[test]
     fn history_range_is_half_open_and_stale_selection_is_atomic() {
         let mut rows = [30, 20, 10]

@@ -1571,6 +1571,9 @@ wrap_display_handler! {struct Display;impl DisplayHandler{
     }
 }}
 wrap_load_handler! {struct Loading;impl LoadHandler{
+    fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
+        if let Some(frame) = frame { navigation::upgrade_lecture_requests(frame); }
+    }
     fn on_loading_state_change(&self,browser:Option<&mut Browser>,loading:i32,back:i32,forward:i32){
         let id=browser.as_ref().map(|b|b.identifier());
         tab_event(browser,|t,_,_|{t.loading=loading!=0;t.back=back!=0;t.forward=forward!=0;});

@@ -319,7 +319,7 @@ impl Preferences {
             self.restore_tabs = false;
             self.dashboard_version = 2;
         }
-        self.quick_links.truncate(11);
+        self.quick_links.truncate(32);
         self.dismissed_announcements.truncate(1000);
         if self.activity_filters.include.len() > 1000
             || self.activity_filters.exclude.len() > 1000
@@ -571,6 +571,16 @@ mod tests {
         assert!(is_campus_url("https://oc.sjtu.edu.cn/"));
         assert!(!is_campus_url("https://sjtu.edu.cn.attacker.test/"));
         assert!(!is_campus_url("https://not-sjtu.edu.cn/"));
+    }
+    #[test]
+    fn retains_expanded_shortcut_selection() {
+        let mut prefs = Preferences::default();
+        prefs
+            .quick_links
+            .extend(["sjtu-pan", "sjtu-map", "sjtu-latex", "sjtu-shuiyuan"].map(String::from));
+        let selected = prefs.quick_links.clone();
+        prefs.validate().unwrap();
+        assert_eq!(prefs.quick_links, selected);
     }
     #[test]
     fn sanitizes_widget_state() {

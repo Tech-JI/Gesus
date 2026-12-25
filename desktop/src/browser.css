@@ -267,6 +267,15 @@ button {
   width: 17px;
   height: 17px;
 }
+#address-form #lecture-help {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
 #bookmark-button {
   background: none;
   width: 28px;
