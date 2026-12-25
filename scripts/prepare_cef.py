@@ -24,14 +24,12 @@ TARGETS = {
     "aarch64-unknown-linux-gnu": ("linux", "arm64"),
     "x86_64-pc-windows-msvc": ("windows", "x64"),
     "aarch64-pc-windows-msvc": ("windows", "arm64"),
-    "x86_64-apple-darwin": ("macos", "x64"),
     "aarch64-apple-darwin": ("macos", "arm64"),
 }
 CEF_SHA256 = {
     "linux64": "2408fcb9bb4f31721406c2c6ac0e52a0784e31345cac88f07d84f090d3d4c556",
     "linuxarm64": "99967aa139def90a079c92cf450ea0ccdd9fc5eb2bd3573a731837bf07cdbea5",
     "macosarm64": "81f3c6a7bd5bfd7bcb421b52cf119d1c0f216715e60b459e35d5ba33b9146dca",
-    "macosx64": "3057ce47d3fa17bc2407df3b73aeeff8373701c96ac5d0e31461693336a80f40",
     "windows64": "ca84419feecfe77e0b42c46ff8a92dd6b0ae836c4e956b95c54b41849ffa4e8c",
     "windowsarm64": "56b9fdb6b3d26d3b3b2510d7854acb039f9bd96776f04804bec454a1d543cdd6",
 }
@@ -57,6 +55,8 @@ def prepare(target: str | None = None) -> Path:
     if not target:
         info = subprocess.check_output(["rustc", "-vV"], cwd=ROOT, text=True)
         target = next(line.removeprefix("host: ") for line in info.splitlines() if line.startswith("host: "))
+    if target not in TARGETS:
+        raise ValueError(f"Unsupported CEF target: {target}")
     system, arch = TARGETS[target]
     platform = system + ("64" if arch == "x64" and system != "macos" else arch)
     version = CEF.split("+")[0]

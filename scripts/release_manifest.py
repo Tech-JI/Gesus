@@ -13,14 +13,16 @@ from versioning import current_version, package_name
 
 
 def inventory(folder: Path, version: str) -> list[dict]:
-    expected = {package_name(version, "macos") + ext for ext in (".zip", ".dmg")}
+    expected = {package_name(version, "macos", "arm64") + ".dmg"}
     for arch in ("x64", "arm64"):
-        expected.add(package_name(version, "windows", arch) + ".zip")
+        expected.add(package_name(version, "windows", arch) + "_Setup.exe")
         for ext in (".deb", ".tar.gz"):
             expected.add(package_name(version, "linux", arch) + ext)
     rows = []
     for path in sorted(folder.iterdir()):
-        if path.is_file() and (path.name.endswith(".tar.gz") or path.suffix in {".zip", ".deb", ".dmg"}):
+        if path.is_file() and (
+            path.name.endswith(".tar.gz") or path.suffix in {".zip", ".deb", ".dmg", ".exe"}
+        ):
             if path.name not in expected:
                 raise ValueError(f"Unrelated artifact: {path.name}")
             with path.open("rb") as stream:

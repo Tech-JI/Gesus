@@ -10,14 +10,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cef_locales import trim_locales
 from ci import check_repository, classify, reusable_cq
-from macos_universal import macho, merge
-from package import check_architecture, configure_mac
+from package import archive_mac, check_architecture, configure_mac
+from package_windows import installer
 from prepare_cef import CEF, CEF_SHA256, FFMPEG_SHA256, TARGETS, download, prepare
 from publish import downloads
 from release_manifest import inventory
@@ -321,7 +322,8 @@ class Packaging(unittest.TestCase):
                     prepare(target)
 
     def test_target_matrix_and_binary_validation(self):
-        self.assertEqual(len(TARGETS), 6)
+        self.assertEqual(len(TARGETS), 5)
+        self.assertEqual([value for value in TARGETS.values() if value[0] == "macos"], [("macos", "arm64")])
         with tempfile.TemporaryDirectory() as temporary:
             binary = Path(temporary) / "app"
             for arch, machine in (("x64", 62), ("arm64", 183)):
@@ -339,60 +341,78 @@ class Packaging(unittest.TestCase):
                 binary.write_bytes(header + b"PE\0\0" + struct.pack("<H", machine))
                 check_architecture(binary, "windows", arch)
 
-    def test_universal_merges_every_executable_and_keeps_cef_arch_resources(self):
+    def test_mac_archives_preserve_the_signed_app_and_check_the_mounted_dmg(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            slices = [root / "x64", root / "arm64"]
-            for folder, arch in zip(slices, ("x86_64", "arm64"), strict=True):
-                (folder / "Frameworks").mkdir(parents=True)
-                (folder / "main").write_bytes(b"\xcf\xfa\xed\xfe" + arch.encode())
-                (folder / "Frameworks/cef").write_bytes(b"\xcf\xfa\xed\xfe" + arch.encode())
-                (folder / "Frameworks/helper").write_bytes(b"\xcf\xfa\xed\xfe" + arch.encode())
-                (folder / f"v8_context_snapshot.{arch}.bin").write_bytes(arch.encode())
-                (folder / f"webui_code_cache.{arch}.pak").write_bytes(arch.encode())
-                (folder / "resource").write_text("same")
-                (folder / "alias").symlink_to("resource")
-                (folder / "_CodeSignature").mkdir()
-                (folder / "_CodeSignature/CodeResources").write_text(arch)
+            staging = Path(temporary) / "Gesus_1.2.3_macOS_arm64"
+            app = staging / "Gesus.app"
+            app.mkdir(parents=True)
+
+            def run(command, *, check):
+                if command[:2] == ["hdiutil", "attach"]:
+                    mount = Path(command[command.index("-mountpoint") + 1])
+                    (mount / "Applications").symlink_to("/Applications")
+                if command[0] == "codesign":
+                    self.assertIn("--verify", command)
+                    self.assertEqual(Path(command[-1]).name, "Gesus.app")
+
+            with patch("package.subprocess.run", side_effect=run) as calls:
+                archive_mac(staging, "1.2.3")
+            commands = [call.args[0] for call in calls.call_args_list]
+            self.assertEqual([c[0] for c in commands], ["hdiutil", "hdiutil", "codesign", "hdiutil"])
+            self.assertEqual(commands[0][-1], str(staging) + ".dmg")
+            self.assertEqual(commands[-1][1], "detach")
+            self.assertEqual((staging / "Applications").readlink(), Path("/Applications"))
+
+    def test_windows_setup_uses_only_matching_runtime_files(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"GESUS_VERSION": "1.2.3"}):
+            folder = Path(temporary)
+            name = "Gesus_1.2.3_windows_arm64"
+            bundle = folder / (name + ".zip")
+            with zipfile.ZipFile(bundle, "w") as archive:
+                for file in ("gesus.exe", "gesus.pdb", "libcef.lib", "locales/en-US.pak"):
+                    archive.writestr(f"{name}/{file}", "test")
+                archive.writestr(
+                    f"{name}/version.json",
+                    json.dumps({"platform": "windows", "arch": "arm64", "version": "1.2.3"}),
+                )
+
+            def compile_setup(command, *, check):
+                defines = dict(arg[2:].split("=", 1) for arg in command if arg.startswith("-D"))
+                self.assertEqual(defines["ARCH"], "ARM64")
+                self.assertEqual(Path(defines["OUTPUT"]).name, name + "_Setup.exe")
+                self.assertEqual(
+                    {p.name for p in Path(defines["SOURCE"]).rglob("*") if p.is_file()},
+                    {"gesus.exe", "version.json", "en-US.pak"},
+                )
+                removal = Path(defines["REMOVE"]).read_text()
+                self.assertIn(r"locales\en-US.pak", removal)
+                self.assertNotIn("RMDir /r", removal)
+
             with (
-                patch(
-                    "macos_universal.subprocess.check_output",
-                    side_effect=lambda args, **_: "x86_64" if "x64" in args[-1] else "arm64",
-                ),
-                patch("macos_universal.subprocess.run") as calls,
+                patch("package_windows.check_architecture"),
+                patch("package_windows.subprocess.run", side_effect=compile_setup) as compiler,
             ):
-                output = root / "universal"
-                merge(*slices, output)
-            merged = [call.args[0] for call in calls.call_args_list if "-create" in call.args[0]]
-            verified = [call.args[0] for call in calls.call_args_list if "-verify_arch" in call.args[0]]
-            self.assertEqual(len(merged), 3)
-            self.assertEqual(len(verified), 3)
-            for arch in ("x86_64", "arm64"):
-                for name in (f"v8_context_snapshot.{arch}.bin", f"webui_code_cache.{arch}.pak"):
-                    self.assertEqual((output / name).read_bytes(), arch.encode())
-            self.assertTrue((output / "alias").is_symlink())
-            self.assertFalse((output / "_CodeSignature").exists())
-            self.assertTrue(macho(output / "main"))
-            (slices[0] / "resource").write_text("different")
-            with (
-                patch("macos_universal.subprocess.check_output", return_value="x86_64 arm64"),
-                patch("macos_universal.subprocess.run"),
-                self.assertRaisesRegex(ValueError, "Mismatched resource"),
-            ):
-                merge(*slices, root / "bad")
+                installer(folder, folder, "arm64")
+                compiler.assert_called_once()
+            with zipfile.ZipFile(folder / "Gesus_1.2.3_windows_amd64.zip", "w") as archive:
+                archive.writestr(
+                    "Gesus_1.2.3_windows_amd64/version.json",
+                    json.dumps({"platform": "windows", "arch": "arm64", "version": "1.2.3"}),
+                )
+            with self.assertRaisesRegex(ValueError, "Wrong Windows package"):
+                installer(folder, folder, "x64")
 
     def test_release_inventory_requires_all_platforms(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             names = [
-                "Gesus_0.0.1-beta2_macOS.zip",
-                "Gesus_0.0.1-beta2_macOS.dmg",
+                "Gesus_0.0.1-beta2_macOS_arm64.dmg",
                 "Gesus_0.0.1-beta2_linux_amd64.tar.gz",
                 "Gesus_0.0.1-beta2_linux_arm64.tar.gz",
                 "Gesus_0.0.1-beta2_linux_amd64.deb",
                 "Gesus_0.0.1-beta2_linux_arm64.deb",
-                "Gesus_0.0.1-beta2_windows_amd64.zip",
-                "Gesus_0.0.1-beta2_windows_arm64.zip",
+                "Gesus_0.0.1-beta2_windows_amd64_Setup.exe",
+                "Gesus_0.0.1-beta2_windows_arm64_Setup.exe",
             ]
             for name in names:
                 (folder / name).write_bytes(b"test")
@@ -401,13 +421,15 @@ class Packaging(unittest.TestCase):
                 self.assertIn(
                     f"https://github.com/Tech-JI/Gesus/releases/download/v0.0.1-beta2/{name})", notes
                 )
+            self.assertNotIn(".zip", notes)
+            self.assertNotIn("macOS_amd64", notes)
             rows = inventory(folder, "0.0.1-beta2")
-            self.assertEqual(len(rows), 8)
+            self.assertEqual(len(rows), 7)
             self.assertEqual(rows[0]["sha256"], hashlib.sha256(b"test").hexdigest())
             (folder / names[0]).unlink()
             with self.assertRaises(ValueError):
                 inventory(folder, "0.0.1-beta2")
-            (folder / "Gesus-0.0.0-linux-x64.zip").write_bytes(b"old")
+            (folder / "Gesus_0.0.1-beta2_macOS_amd64.dmg").write_bytes(b"old")
             with self.assertRaisesRegex(ValueError, "Unrelated artifact"):
                 inventory(folder, "0.0.1-beta2")
 

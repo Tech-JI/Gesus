@@ -48,8 +48,8 @@ class ReleaseVersion:
 
 def package_name(version: str, system: str, arch: str = "") -> str:
     """Public filenames use the release version, independent of package-manager versions."""
-    if system == "macos" and not arch:
-        return f"Gesus_{version}_macOS"
+    if (system, arch) == ("macos", "arm64"):
+        return f"Gesus_{version}_macOS_arm64"
     if system not in {"windows", "linux"} or arch not in {"x64", "arm64"}:
         raise ValueError(f"Unsupported package: {system} {arch}")
     return f"Gesus_{version}_{system}_{'amd64' if arch == 'x64' else arch}"

@@ -10,6 +10,7 @@ import plistlib
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -54,55 +55,58 @@ def configure_mac(app: Path, version: str, base: str) -> None:
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", required=True, choices=TARGETS)
-    parser.add_argument("--bin-dir", type=Path, help="Use an existing native build directory")
-    parser.add_argument("--profile", choices=("debug", "release"), default="release")
-    parser.add_argument("--output", type=Path, default=ROOT / "artifacts/release")
-    args = parser.parse_args()
-    system, arch = TARGETS[args.target]
-    version = current_version()
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    # macOS architecture slices are private inputs to the universal job.
-    name = (
-        f"Gesus-{version.version}-macos-{arch}"
-        if system == "macos"
-        else package_name(version.version, system, arch)
-    )
-    staging = output / name
-    if staging.exists():
-        raise SystemExit(f"Preserving existing bundle: {staging}")
-    binaries = args.bin_dir.resolve() if args.bin_dir else ROOT / "target" / args.target / args.profile
-    suffix = ".exe" if system == "windows" else ""
-    for executable in ("gesus", "gesus-mcp", "gesus-bundle"):
-        check_architecture(binaries / (executable + suffix), system, arch)
-    sdk = prepare(args.target)
+def archive_mac(staging: Path, version: str) -> None:
+    output, name = staging.parent, staging.name
+    image = output / (name + ".dmg")
+    if image.exists():
+        raise SystemExit(f"Preserving existing artifact: {image}")
+    (staging / "Applications").symlink_to("/Applications")
     subprocess.run(
-        [str(binaries / ("gesus-bundle" + suffix)), "--output", str(staging), "--bin-dir", str(binaries)],
-        cwd=ROOT,
-        env=runtime_env(binaries),
+        [
+            "hdiutil",
+            "create",
+            "-volname",
+            f"Gesus {version}",
+            "-srcfolder",
+            str(staging),
+            "-format",
+            "UDZO",
+            str(image),
+        ],
         check=True,
     )
-    if system == "macos":
-        app = next(staging.glob("*.app"))
-        renamed = staging / "Gesus.app"
-        app.rename(renamed)
-        shutil.copy2(binaries / "gesus-mcp", renamed / "Contents/MacOS/gesus-mcp")
-        # Keep legal notices with the app when users drag it out of the DMG.
-        for source in ("LICENSE", "THIRD_PARTY.md", "docs/cef-rs-LICENSE-MIT.txt"):
-            shutil.copy2(ROOT / source, renamed / "Contents/Resources" / Path(source).name)
-        shutil.copy2(sdk / "LICENSE.txt", renamed / "Contents/Resources/cef-LICENSE.txt")
-        configure_mac(renamed, version.version, version.base)
-    else:
-        trim_locales(staging)
-        shutil.copy2(binaries / ("gesus-mcp" + suffix), staging)
+
+    with tempfile.TemporaryDirectory(prefix="gesus-dmg-") as mount:
+        subprocess.run(
+            [
+                "hdiutil",
+                "attach",
+                "-readonly",
+                "-nobrowse",
+                "-mountpoint",
+                mount,
+                str(image),
+            ],
+            check=True,
+        )
+        try:
+            root = Path(mount)
+            link = root / "Applications"
+            if not link.is_symlink() or link.readlink() != Path("/Applications"):
+                raise ValueError("The DMG must support dragging Gesus.app into Applications")
+            subprocess.run(
+                ["codesign", "--verify", "--strict", "--deep", str(root / "Gesus.app")], check=True
+            )
+        finally:
+            subprocess.run(["hdiutil", "detach", mount], check=True)
+
+
+def archive_desktop(staging: Path, version: str, system: str, arch: str, target: str) -> None:
+    output, name = staging.parent, staging.name
     for source in ("README.md", "LICENSE", "THIRD_PARTY.md", "docs/cef-rs-LICENSE-MIT.txt"):
         shutil.copy2(ROOT / source, staging / Path(source).name)
     (staging / "version.json").write_text(
-        json.dumps({"version": version.version, "platform": system, "arch": arch, "target": args.target})
-        + "\n"
+        json.dumps({"version": version, "platform": system, "arch": arch, "target": target}) + "\n"
     )
     if system == "linux":
         for binary in ("gesus", "gesus-mcp", "libcef.so", "libvk_swiftshader.so", "libvulkan.so.1"):
@@ -140,6 +144,51 @@ def main() -> None:
         with tarfile.open(archive, "x:gz") as stream:
             stream.add(staging, arcname=name)
     print(archive)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", required=True, choices=TARGETS)
+    parser.add_argument("--bin-dir", type=Path, help="Use an existing native build directory")
+    parser.add_argument("--profile", choices=("debug", "release"), default="release")
+    parser.add_argument("--output", type=Path, default=ROOT / "artifacts/release")
+    args = parser.parse_args()
+    system, arch = TARGETS[args.target]
+    version = current_version()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    name = package_name(version.version, system, arch)
+    staging = output / name
+    if staging.exists():
+        raise SystemExit(f"Preserving existing bundle: {staging}")
+    binaries = args.bin_dir.resolve() if args.bin_dir else ROOT / "target" / args.target / args.profile
+    suffix = ".exe" if system == "windows" else ""
+    for executable in ("gesus", "gesus-mcp", "gesus-bundle"):
+        check_architecture(binaries / (executable + suffix), system, arch)
+    if system == "macos":
+        check_architecture(binaries / "gesus-helper", system, arch)
+    sdk = prepare(args.target)
+    subprocess.run(
+        [str(binaries / ("gesus-bundle" + suffix)), "--output", str(staging), "--bin-dir", str(binaries)],
+        cwd=ROOT,
+        env=runtime_env(binaries),
+        check=True,
+    )
+    if system == "macos":
+        app = next(staging.glob("*.app"))
+        renamed = staging / "Gesus.app"
+        app.rename(renamed)
+        shutil.copy2(binaries / "gesus-mcp", renamed / "Contents/MacOS/gesus-mcp")
+        # Keep legal notices with the app when users drag it out of the DMG.
+        for source in ("LICENSE", "THIRD_PARTY.md", "docs/cef-rs-LICENSE-MIT.txt"):
+            shutil.copy2(ROOT / source, renamed / "Contents/Resources" / Path(source).name)
+        shutil.copy2(sdk / "LICENSE.txt", renamed / "Contents/Resources/cef-LICENSE.txt")
+        configure_mac(renamed, version.version, version.base)
+        archive_mac(staging, version.version)
+    else:
+        trim_locales(staging)
+        shutil.copy2(binaries / ("gesus-mcp" + suffix), staging)
+        archive_desktop(staging, version.version, system, arch, args.target)
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
             stream.write(f"bundle={staging}\n")
