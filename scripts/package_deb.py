@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from cef_locales import trim_locales
 from versioning import current_version
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +64,7 @@ for source in bundle.iterdir():
             else 0o644
         )
 shutil.copytree(bundle / "locales", app / "locales")
+trim_locales(app)
 for f in app.rglob("*"):
     if f.is_dir():
         f.chmod(0o755)

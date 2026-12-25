@@ -14,6 +14,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from cef_locales import LANGUAGES
+
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -44,9 +46,11 @@ def main() -> None:
     assert subprocess.check_output([str(mcp), "--version"], text=True).strip() == f"gesus-mcp {args.version}"
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
+
+    def check_renderer(language: str) -> None:
         with tempfile.TemporaryDirectory(prefix="gesus-smoke-") as temporary:
             profile = Path(temporary)
+            (profile / "preferences.json").write_text(json.dumps({"language": language}))
             env = os.environ | {"GESUS_PROFILE": str(profile)}
             flags = ["--disable-gpu", "--force-device-scale-factor=1"]
             if os.name != "nt" and not (bundle / "Gesus.app").exists():
@@ -84,6 +88,7 @@ def main() -> None:
                             raise RuntimeError(value["error"])
                         return value.get("result", value)
 
+                    assert api("state")["prefs"]["language"] == language
                     tab = api(
                         "browser.tabs", {"action": "create", "url": f"http://127.0.0.1:{server.server_port}/"}
                     )["tab_id"]
@@ -102,6 +107,10 @@ def main() -> None:
                     process.wait(timeout=20)
                     print((profile / "native.log").read_text(errors="replace"))
                     raise
+
+    try:
+        for language in LANGUAGES:
+            check_renderer(language)
     finally:
         server.shutdown()
         server.server_close()

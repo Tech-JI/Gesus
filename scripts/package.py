@@ -13,6 +13,7 @@ import tarfile
 import zipfile
 from pathlib import Path
 
+from cef_locales import trim_locales
 from run import runtime_env
 from versioning import ROOT, current_version, package_name
 
@@ -46,6 +47,7 @@ def check_architecture(binary: Path, system: str, arch: str) -> None:
 
 
 def configure_mac(app: Path, version: str, base: str) -> None:
+    trim_locales(app, macos=True)
     # Apple version fields must be numeric. Full SemVer remains in GesusVersion.
     for path in app.rglob("Info.plist"):
         if path.is_symlink():
@@ -101,6 +103,7 @@ def main() -> None:
             shutil.copy2(ROOT / source, renamed / "Contents/Resources" / Path(source).name)
         configure_mac(renamed, version.version, version.base)
     else:
+        trim_locales(staging)
         shutil.copy2(binaries / ("gesus-mcp" + suffix), staging)
     for source in ("README.md", "LICENSE", "THIRD_PARTY.md", "docs/cef-rs-LICENSE-MIT.txt"):
         shutil.copy2(ROOT / source, staging / Path(source).name)
