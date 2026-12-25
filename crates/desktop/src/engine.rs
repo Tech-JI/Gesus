@@ -1466,11 +1466,37 @@ fn create_shell_context() {
     }
     with_engine(|e| e.ui_context = context);
 }
+fn create_initial_window() {
+    let create = CreateWindow::new(1, crate::privacy::initial_link(), None, None);
+    let key = CefString::from("session.restore_on_startup");
+    let Some(context) = request_context_get_global_context() else {
+        return create.execute();
+    };
+    let (Some(mut previous), Some(mut startup)) = (context.preference(Some(&key)), value_create())
+    else {
+        return create.execute();
+    };
+    // CEF enables Chromium session restore for persistent cookies. Only Gesus should reopen windows.
+    const RESTORE_LAST_SESSION: i32 = 1;
+    const NEW_TAB: i32 = 5;
+    if previous.int() != RESTORE_LAST_SESSION {
+        return create.execute();
+    }
+    startup.set_int(NEW_TAB);
+    let mut error = CefString::from("");
+    if context.set_preference(Some(&key), Some(&mut startup), Some(&mut error)) == 0 {
+        return create.execute();
+    }
+    create.execute();
+    if context.set_preference(Some(&key), Some(&mut previous), Some(&mut error)) == 0 {
+        eprintln!("Failed to restore startup preference: {error}");
+    }
+}
 wrap_request_context_handler! {struct ShellReady;impl RequestContextHandler{
  fn on_request_context_initialized(&self,context:Option<&mut RequestContext>){
  with_engine(|e|{e.ui_context=context.as_deref().cloned();e.apply_web_appearance();});
 
- let create=CreateWindow::new(1,crate::privacy::initial_link(),None,None);create.execute();
+ create_initial_window();
  with_engine(|e|e.restore_session());
  with_engine(|e|{if !e.bridge.private {e.import_cookies(&e.vault.cookies);e.capture_cookies();}});
  let mut task=Poll::new();post_delayed_task(ThreadId::UI,Some(&mut task),16);
