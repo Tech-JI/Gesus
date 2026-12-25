@@ -34,6 +34,13 @@ test("layout import filters duplicates, unknown components and invalid edges", (
   assert.equal(v.widgets[0].width, 3);
   assert.equal(v.widgets[1].enabled, false);
 });
+test("font sizes survive layout import without overriding older layouts", () => {
+  assert.equal(defaults().font_size, 16);
+  assert.equal(sanitizeLayout({}).font_size, undefined);
+  assert.equal(sanitizeLayout({ font_size: 18 }).font_size, 18);
+  assert.equal(sanitizeLayout({ font_size: 80 }).font_size, 20);
+  assert.equal(sanitizeLayout({ font_size: -5 }).font_size, 14);
+});
 test("advanced control defaults off and exports never include private notes", () => {
   assert.equal(defaults().mcp_enabled, false);
   assert.equal("notes" in sanitizeLayout({ notes: "private text" }), false);

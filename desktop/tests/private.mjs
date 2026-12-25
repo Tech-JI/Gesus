@@ -63,7 +63,7 @@ async function until(fn, label) {
   }
   throw Error("Timeout: " + label);
 }
-async function start(privateMode) {
+async function start(privateMode, link) {
   const server = createServer();
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
@@ -72,6 +72,7 @@ async function start(privateMode) {
     bin,
     [
       ...(privateMode ? ["--private"] : []),
+      ...(link ? ["--private-link-stdin"] : []),
       "--remote-debugging-port=" + port,
       "--ozone-platform=x11",
       "--disable-gpu",
@@ -85,9 +86,10 @@ async function start(privateMode) {
         LD_LIBRARY_PATH: dirname(bin),
         GESUS_PROFILE: profile,
       },
-      stdio: ["ignore", "ignore", "pipe"],
+      stdio: [link ? "pipe" : "ignore", "ignore", "pipe"],
     },
   );
+  if (link) proc.stdin.end(link);
   children.add(proc);
   let errors = "";
   proc.stderr.on("data", (b) => {
@@ -178,18 +180,15 @@ try {
   };
   const menu = async (app) => {
     await app.shell.locator("[data-action=menu]").click();
-    const panel = await until(
-      () => app.pages().find((p) => p.url().includes("surface=menu")),
-      "menu",
-    );
+    const panel = app.shell.locator("#browser-menu");
     await panel.locator("[data-cmd=new-private]").waitFor({ timeout: 5000 });
     return panel;
   };
   const standardMenu = await menu(normal);
-  await intercept(standardMenu, () =>
+  await intercept(normal.shell, () =>
     standardMenu.locator("[data-cmd=new-private]").click(),
   );
-  await until(() => standardMenu.isClosed(), "menu close");
+  await standardMenu.waitFor({ state: "detached" });
   await intercept(normal.shell, () =>
     normal.shell.keyboard.press("Control+Shift+n"),
   );
@@ -321,8 +320,12 @@ try {
   }
   await first.close();
   assert.equal((await roots()).length, 0);
-  const fresh = await start(true);
-  const clean = await fresh.visit("/fresh");
+  const link = origin + "/fresh?test=1#fragment";
+  const fresh = await start(true, link);
+  const clean = await until(
+    () => fresh.pages().find((p) => p.url() === link),
+    "private link in new window",
+  );
   assert.equal(await clean.locator("#cookies").textContent(), "empty");
   assert.equal(
     await clean.evaluate(() => localStorage.getItem("sample")),

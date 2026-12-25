@@ -17,7 +17,7 @@ await mkdir(out, { recursive: true });
 const mock = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(
-    `<!doctype html><title>Native viewport regression</title><body style="background:#f1c949;margin:20px;font:18px system-ui"><h1>网页内容区域</h1><p>标签栏、工具栏与应用侧栏应当始终可用。</p><button id="hit" style="padding:16px" onclick="this.textContent='点击成功'">点按网页</button><button id="popup" style="padding:16px" onclick="window.open('/popup')">新窗口网页</button></body>`,
+    `<!doctype html><title>Native viewport regression</title><body style="background:#f1c949;margin:20px;font:18px system-ui"><h1>网页内容区域</h1><p>标签栏、工具栏与应用侧栏应当始终可用。</p><button id="hit" style="padding:16px" onclick="this.textContent='点击成功'">点按网页</button><button id="popup" style="padding:16px" onclick="window.open('/popup')">新窗口网页</button><a id="link" href="/target?x=1#fragment">Open link</a></body>`,
   );
 });
 await new Promise((r) => mock.listen(0, "127.0.0.1", r));
@@ -50,16 +50,20 @@ async function api(method, params = {}) {
   assert(!v.error, JSON.stringify(v));
   return v;
 }
-async function physicalClick(page, selector, content = false) {
+async function physicalClick(page, selector, content = false, button = "left") {
   const box = await until(
     () => page.locator(selector).boundingBox(),
     "visible native click target " + selector,
   );
   const layout = await api("debug.window");
-  await api("debug.pointer", {
-    x: Math.round(box.x + box.width / 2 + (content ? layout.requested.x : 0)),
-    y: Math.round(box.y + box.height / 2 + (content ? layout.requested.y : 0)),
-  });
+  const x = Math.round(
+    box.x + box.width / 2 + (content ? layout.requested.x : 0),
+  );
+  const y = Math.round(
+    box.y + box.height / 2 + (content ? layout.requested.y : 0),
+  );
+  await api("debug.pointer", { button, x, y });
+  return { x: x + layout.window.x, y: y + layout.window.y };
 }
 async function boundsMatch(tab) {
   return until(async () => {
@@ -164,6 +168,70 @@ try {
       join(out, "native-window-web.png"),
     ]);
   }
+  for (const newWindow of [false, true]) {
+    const theme = newWindow ? "dark" : "light";
+    await api("preferences.patch", { theme });
+    const { x, y } = await physicalClick(web, "#link", true, "right");
+    await new Promise((r) => setTimeout(r, 400));
+    if (process.platform === "linux") {
+      const gutter = execFileSync("import", [
+        "-window",
+        "root",
+        "-crop",
+        `1x92+${x + 10}+${y + 8}`,
+        "-depth",
+        "8",
+        "gray:-",
+      ]);
+      assert.equal(gutter.length, 92);
+      assert(
+        gutter.every((v) => (theme === "dark" ? v < 128 : v > 128)),
+        `The ${theme} menu and separator should share a background`,
+      );
+    }
+    if (
+      process.platform === "linux" &&
+      process.env.GC_CAPTURE_ROOT === "1" &&
+      !newWindow
+    )
+      execFileSync("import", [
+        "-window",
+        "root",
+        join(out, "native-link-menu.png"),
+      ]);
+    await api("debug.key", { key_code: 36 });
+    if (newWindow) await api("debug.key", { key_code: 40 });
+    await api("debug.key", { key_code: 13 });
+    const destination = pageUrl + "target?x=1#fragment";
+    if (!newWindow) {
+      const opened = await until(
+        async () =>
+          (await api("state", { window_id: 1 })).tabs.find(
+            (t) => t.url === destination,
+          ),
+        "open link in new tab",
+      );
+      assert.notEqual(opened.id, tab);
+      await api("browser.tabs", { action: "close", tab_id: opened.id });
+      await boundsMatch(tab);
+    } else {
+      const other = await until(
+        async () =>
+          (await api("state", { window_id: 1 })).windows.find(
+            (w) => w.id !== 1 && w.tabs,
+          ),
+        "open link in new window",
+      );
+      const newState = await api("state", { window_id: other.id });
+      assert.equal(newState.tabs[0].url, destination);
+      await api("window.close", { window_id: other.id });
+      await until(
+        async () => (await api("state", { window_id: 1 })).windows.length === 1,
+        "close link window",
+      );
+    }
+  }
+  await api("preferences.patch", { theme: "system" });
   await physicalClick(web, "#hit", true);
   await web.locator("#hit").filter({ hasText: "点击成功" }).waitFor();
   await physicalClick(shell, '[data-action="menu"]');

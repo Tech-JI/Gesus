@@ -137,12 +137,29 @@ export async function campusUI(browser, url, dir) {
             groups: [
               {
                 name: "Engineering Foundation",
-                required: 8,
-                counted: 4,
+                required: 12,
+                counted: 6,
+                sufficient: false,
                 issues: [
                   "Only 1 out of at least 2 courses have been chosen among PHYS 1, PHYS 2.",
                 ],
                 courses: [{ ...course, grade: "A" }],
+              },
+              {
+                name: "Electives",
+                required: 0,
+                counted: 0,
+                sufficient: false,
+                issues: [],
+                courses: [],
+              },
+              {
+                name: "Not For Credit",
+                required: null,
+                counted: 0,
+                sufficient: true,
+                issues: [],
+                courses: [],
               },
             ],
           },
@@ -252,7 +269,26 @@ export async function campusUI(browser, url, dir) {
       width: 2,
     });
     await page.reload();
-    await page.locator("[data-study=report]").click();
+    const widget = page.locator(".credit-widget");
+    await widget.locator("[data-study=report]").waitFor();
+    assert.match(await widget.innerText(), /1 \/ 2 groups met/);
+    const widths = (root) =>
+      root
+        .locator(".credit-meter i")
+        .evaluateAll((bars) => bars.map((bar) => bar.style.width));
+    assert.deepEqual(await widths(widget), ["50%", "100%"]);
+    const tracks = await widget.locator(".credit-meter").evaluateAll((meters) =>
+      meters.map((meter) => {
+        const { left, right } = meter.getBoundingClientRect();
+        return [left, right];
+      }),
+    );
+    assert(tracks[0][1] > tracks[0][0]);
+    assert.deepEqual(tracks[0], tracks[1]);
+    await widget.locator("[data-study=report]").click();
+    const report = page.locator(".credit-report");
+    assert.match(await report.innerText(), /0 \/ 0 · Met/);
+    assert.deepEqual(await widths(report), ["50%", "100%"]);
     assert.match(
       await page.locator(".credit-report").innerText(),
       /Foundation/,

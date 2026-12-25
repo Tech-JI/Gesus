@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { waitForShell } from "./fixtures/shell.mjs";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { mkdtemp, readFile, mkdir } from "node:fs/promises";
@@ -94,6 +95,20 @@ async function api(method, params = {}, external = false) {
   assert(r.ok, "local API status " + r.status);
   return r.json();
 }
+async function restoredPage() {
+  for (let i = 0; i < 100; i++) {
+    const page = browser
+      .contexts()[0]
+      .pages()
+      .find((p) => p.url() === pageUrl + "closed");
+    if (page) {
+      await page.locator("h1").waitFor();
+      return page;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw Error("Restored page did not load");
+}
 async function stop() {
   await browser?.close();
   browser = null;
@@ -177,6 +192,9 @@ try {
   }
   assert(web);
   await web.locator("h1").waitFor();
+  await web.evaluate(() => {
+    document.cookie = "test_session=active; path=/";
+  });
   let snap = (await api("browser.snapshot", { tab_id: tab })).result;
   assert.equal(snap.title, "Native browser test");
   const input = snap.elements.find((e) => e.tag === "input");
@@ -382,29 +400,11 @@ try {
   await stop();
   assert.equal(proc.exitCode, 0);
   await launch();
-  // Validate the restored WebContents itself, not just its serialized tab metadata.
-  const restored =
-    browser
-      .contexts()[0]
-      .pages()
-      .find((page) => page.url() === pageUrl + "closed") ||
-    (await new Promise((resolve, reject) => {
-      let tries = 0;
-      const timer = setInterval(() => {
-        const page = browser
-          .contexts()[0]
-          .pages()
-          .find((page) => page.url() === pageUrl + "closed");
-        if (page) {
-          clearInterval(timer);
-          resolve(page);
-        } else if (++tries > 100) {
-          clearInterval(timer);
-          reject(Error("Restored page did not load"));
-        }
-      }, 50);
-    }));
-  await restored.locator("h1").waitFor();
+  const restored = await restoredPage();
+  assert.match(
+    await restored.evaluate(() => document.cookie),
+    /test_session=active/,
+  );
   const after = await api("state");
   assert.equal(after.prefs.notes, "Native persisted note");
   assert.equal(after.prefs.tabs.edge, "left");
@@ -416,6 +416,22 @@ try {
     (await api("campus.services")).services.find((s) => s.id === "jaccount")
       .http_only_count >= 1,
   );
+  await browser.close();
+  browser = null;
+  const interrupted = once(proc, "exit");
+  proc.kill("SIGINT");
+  await interrupted;
+  await launch();
+  const restarted = await waitForShell(browser);
+  await restarted.locator("#address").waitFor();
+  await restoredPage();
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  assert.equal(
+    pages.filter((p) => p.url() === "chrome://extensions/").length,
+    1,
+  );
+  assert(!pages.some((p) => p.url() === "about:blank"));
+  assert.equal((await api("state")).tabs[0].url, pageUrl + "closed");
   await stop();
   assert.deepEqual(errors, []);
   console.log(

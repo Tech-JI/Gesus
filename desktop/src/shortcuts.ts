@@ -25,8 +25,8 @@ export const shortcuts = [
   },
   {
     id: "sjtu-library",
-    label: "图书馆",
-    url: "https://www.lib.sjtu.edu.cn/",
+    label: "图书馆选座",
+    url: "https://libseat.sjtu.edu.cn/#/",
     path: "M5 20 28 8l23 12zM7 45h42M5 50h46M12 25v15m8-15v15m8-15v15m8-15v15m8-15v15",
   },
   {
@@ -64,6 +64,42 @@ export const shortcuts = [
     label: "校园地图",
     url: "https://map.sjtu.edu.cn/",
     path: "M20 28 6 34v15l15-5 14 5 15-6V28l-13 5M28 38Q4 9 28 6q24 3 0 32ZM33 19a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
+  },
+  {
+    id: "sjtu-latex",
+    label: "LaTeX",
+    url: "https://latex.sjtu.edu.cn/",
+    path: "M6 8h44v11M6 19V8M28 8v40M18 48h20",
+  },
+  {
+    id: "sjtu-shuiyuan",
+    label: "水源社区",
+    url: "https://shuiyuan.sjtu.edu.cn/",
+    path: "M49 25a21 19 0 0 1-29 18L7 49l3-14A21 19 0 1 1 49 25ZM18 25h1m9 0h1m9 0h1",
+  },
+  {
+    id: "sjtu-academics",
+    label: "交大教务",
+    url: "https://i.sjtu.edu.cn/",
+    path: "M28 14Q18 7 5 10v34q13-3 23 4 10-7 23-4V10q-13-3-23 4v34M12 21l9 2m14 0 9-2",
+  },
+  {
+    id: "sjtu-lectures",
+    label: "课堂实录",
+    url: "https://v.sjtu.edu.cn/",
+    path: "M6 10h44v32H6zM22 18l14 8-14 8zM18 49h20",
+  },
+  {
+    id: "sjtu-activities",
+    label: "校园活动",
+    url: "https://activity.sjtu.edu.cn/",
+    path: "M5 22h13L47 9v36L18 32H5zM18 22v10M11 32l4 15h9l-5-14",
+  },
+  {
+    id: "sjtu-transcript",
+    label: "二课成绩单",
+    url: "https://dektcjd.sjtu.edu.cn/",
+    path: "M10 6h36v44H10zM18 18h20M18 27h12M18 36l5 5 14-13",
   },
 ] as const;
 export const defaultShortcuts = shortcuts.slice(0, 9).map((s) => s.id);

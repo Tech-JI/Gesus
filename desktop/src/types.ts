@@ -21,6 +21,7 @@ export interface Link {
 export interface Preferences {
   schema: number;
   theme: string;
+  font_size: number;
   tabs: Dock;
   toolbar: Dock;
   sidebar: Dock;

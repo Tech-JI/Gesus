@@ -152,6 +152,55 @@
   font-size: 14px;
   font-weight: 700;
 }
+.editing .widget-head {
+  padding-right: 30px;
+}
+.widget-remove,
+.widget-drop-zone {
+  --remove: light-dark(#b42335, #ff929a);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--remove) 10%, var(--bg));
+  color: var(--remove);
+}
+.widget-remove {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  z-index: 3;
+}
+.widget-remove .ui-icon {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2.6;
+}
+.widget-drop-zone {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 22;
+  width: 190px;
+  height: 48px;
+  gap: 8px;
+  border: 2px dashed var(--remove);
+  border-radius: 13px;
+  box-shadow: 0 4px 16px #25030824;
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
+}
+.widget-drop-zone > * {
+  pointer-events: none;
+}
+.widget-remove:is(:hover, :focus-visible),
+.widget-drop-zone.active {
+  color: white;
+  background: #b42335;
+  border-color: white;
+}
 .widget-controls {
   gap: 3px;
 }
@@ -189,7 +238,7 @@
     0 4px;
 }
 .widget-grid .shortcut-row {
-  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
   gap: 6px;
 }
 .widget-grid .shortcut-row > button {
@@ -388,11 +437,6 @@
     font-size: 0;
   }
 }
-@container widget (width < 700px) {
-  .widget-grid .shortcut-row {
-    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  }
-}
 @container widget (width < 460px) {
   .widget-grid .teaching-row {
     grid-template-columns: 40px 1fr auto;
@@ -575,8 +619,12 @@
     min-width: 44px;
     padding: 3px;
   }
-  .widget-grid .widget-head:has(.widget-controls) {
+  .widget-grid .widget-controls {
     overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .widget-controls > * {
+    flex-shrink: 0;
   }
 }
 .bookmark-files {
@@ -645,7 +693,7 @@
 .bc-feedback summary:hover {
   color: var(--accent);
 }
-@container widget (width<700px) and (height<100px) {
+@container widget (height<100px) {
   .widget-grid .shortcut-row {
     display: flex;
     flex-wrap: nowrap;
@@ -655,7 +703,7 @@
     scrollbar-color: var(--edge) transparent;
   }
   .widget-grid .shortcut-row > button {
-    flex: 1 0 55px;
+    flex: 1 0 72px;
   }
   .shortcut-row > button svg {
     width: 22px;

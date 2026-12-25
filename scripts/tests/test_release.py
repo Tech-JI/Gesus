@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cef_locales import trim_locales
 from ci import check_repository, classify, reusable_cq
 from macos_universal import macho, merge
 from package import TARGETS, check_architecture, configure_mac
@@ -134,8 +135,26 @@ class Versions(unittest.TestCase):
             main.write_bytes(
                 plistlib.dumps({"CFBundleIdentifier": "cn.techji.gesus", "CFBundleVersion": "0.0.1-beta2"})
             )
-            with patch("package.subprocess.run"):
+            resources = app / "Contents/Frameworks/Chromium Embedded Framework.framework/Resources"
+            for name in ("en", "en_NEUTER", "zh_CN", "zh_CN_FEMININE", "en_GB", "zh_TW"):
+                locale = resources / (name + ".lproj")
+                locale.mkdir(parents=True)
+                (locale / "locale.pak").write_bytes(b"locale")
+            (resources / "icudtl.dat").write_bytes(b"icu")
+            (resources / "resources.pak").write_bytes(b"web")
+
+            def check_signing(command, **kwargs):
+                self.assertEqual(command[0], "codesign")
+                self.assertEqual(
+                    {p.stem for p in resources.glob("*.lproj")},
+                    {"en", "en_NEUTER", "zh_CN", "zh_CN_FEMININE"},
+                )
+
+            with patch("package.subprocess.run", side_effect=check_signing) as signer:
                 configure_mac(app, "0.0.1-beta2", "0.0.1")
+            self.assertEqual([call.args[0][1] for call in signer.call_args_list], ["--force", "--verify"])
+            self.assertEqual((resources / "icudtl.dat").read_bytes(), b"icu")
+            self.assertEqual((resources / "resources.pak").read_bytes(), b"web")
             data = plistlib.loads(main.read_bytes())
             self.assertEqual(data["CFBundleVersion"], "0.0.1")
             self.assertEqual(data["CFBundleShortVersionString"], "0.0.1")
@@ -242,6 +261,30 @@ class QualityPolicy(unittest.TestCase):
 
 
 class Packaging(unittest.TestCase):
+    def test_windows_and_linux_locale_packs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            locales = root / "locales"
+            locales.mkdir()
+            keep = {"en-US", "zh-CN", "zh-CN_MASCULINE", "en-US_NEUTER"}
+            for name in keep | {"en-GB", "de", "de_FEMININE", "zh-TW"}:
+                (locales / (name + ".pak")).write_bytes(b"locale")
+            (root / "resources.pak").write_bytes(b"web")
+            trim_locales(root)
+            self.assertEqual({p.stem for p in locales.iterdir()}, keep)
+            self.assertEqual((root / "resources.pak").read_bytes(), b"web")
+
+    def test_incomplete_locale_set_fails_before_trimming(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            locales = root / "locales"
+            locales.mkdir()
+            for name in ("zh-CN", "es"):
+                (locales / (name + ".pak")).write_bytes(b"locale")
+            with self.assertRaisesRegex(ValueError, "en-US"):
+                trim_locales(root)
+            self.assertTrue((locales / "es.pak").is_file())
+
     def test_target_matrix_and_binary_validation(self):
         self.assertEqual(len(TARGETS), 6)
         with tempfile.TemporaryDirectory() as temporary:

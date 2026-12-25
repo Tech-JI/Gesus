@@ -262,18 +262,86 @@ try {
     .locator("[data-widget]")
     .evaluateAll((elements) => elements.map((e) => e.dataset.widget));
   assert(order.indexOf("upcoming") < order.indexOf("calendar"));
-  await page.locator('[data-hide="focus"]').click();
+  for (const button of await page.locator("[data-hide]").all()) {
+    const offsets = await button.evaluate((b) => {
+      const card = b.closest("[data-widget]").getBoundingClientRect();
+      const rect = b.getBoundingClientRect();
+      return [rect.top - card.top, card.right - rect.right];
+    });
+    assert(offsets.every((n) => n >= 0 && n <= 12));
+  }
+  const clock = page.locator('[data-widget="clock"]');
+  const zone = page.locator(".widget-drop-zone");
+  for (const cancel of [true, false]) {
+    await clock.locator(".drag-handle").hover();
+    await page.mouse.down();
+    const box = await zone.boundingBox();
+    const content = await page.locator("#content").boundingBox();
+    assert(box.width < 240 && box.y > content.y + content.height - 100);
+    assert.equal(
+      await zone.evaluate((el) => getComputedStyle(el).borderStyle),
+      "dashed",
+    );
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator(".widget-drop-zone.active").waitFor();
+    if (cancel) await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.equal(await zone.count(), 0);
+    assert.equal(await clock.isVisible(), cancel);
+  }
+  await page.locator('[data-hide="focus"]').press("Enter");
   assert.equal(await page.locator('[data-widget="focus"]').count(), 0);
   await page.locator("#notes").fill("Persistence test: 本机便签");
   await page.waitForTimeout(400);
   await page.reload();
   await page.locator("#notes").waitFor();
+  assert.equal(await clock.count(), 0);
+  assert.equal(
+    await page
+      .locator('.shortcut-row [data-open="https://libseat.sjtu.edu.cn/#/"]')
+      .count(),
+    1,
+  );
+  await page.locator('[data-action="edit-shortcuts"]').click();
+  for (const id of ["pan", "map", "latex", "shuiyuan"]) {
+    await page.locator(`[data-shortcut="sjtu-${id}"]`).check();
+  }
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page
+    .locator('.shortcut-row [data-open="https://latex.sjtu.edu.cn/"]')
+    .waitFor();
+  assert.equal(
+    await page
+      .locator('.shortcut-row [data-open="https://shuiyuan.sjtu.edu.cn/"]')
+      .count(),
+    1,
+  );
   assert.equal(
     await page.locator("#notes").inputValue(),
     "Persistence test: 本机便签",
   );
   await go("settings/appearance");
   await page.locator('[data-dock="tabs"]').waitFor();
+  const font = page.locator("#font-size");
+  const addressSize = () =>
+    page
+      .locator("#address")
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const originalSize = await addressSize();
+  await font.press("End");
+  assert.equal(await page.locator("#font-size-value").innerText(), "20 px");
+  assert((await addressSize()) > originalSize);
+  await page.waitForTimeout(400);
+  await page.reload();
+  await go("settings/appearance");
+  assert.equal(await font.inputValue(), "20");
+  await font.press("Home");
+  assert((await addressSize()) < originalSize);
+  await page.locator("[data-action=reset-font-size]").click();
+  assert.equal(await font.inputValue(), "16");
+  assert.equal(await addressSize(), originalSize);
   for (const edge of ["left", "bottom", "right", "top"]) {
     await page.locator('[data-dock="tabs"]').selectOption(edge);
     assert.equal(await page.locator("#tabs").getAttribute("data-edge"), edge);
@@ -390,8 +458,40 @@ try {
   await go("home");
   await page.locator(".hero").waitFor();
   assert((await page.locator(".hero").innerText()).includes("Hello, GCer."));
-  await page.locator('[data-action="menu"]').click();
-  const menu = page.frameLocator("#preview-popup");
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 720, height: 480 });
+  const trigger = page.locator('[data-action="menu"]');
+  await trigger.click();
+  const menu = page.locator("#browser-menu");
+  const checkMenu = async () => {
+    assert(
+      await menu.evaluate((panel) => {
+        const rect = panel.getBoundingClientRect();
+        return (
+          rect.bottom <= innerHeight &&
+          rect.right <= innerWidth &&
+          panel.scrollHeight === panel.clientHeight &&
+          Array.from(
+            panel.querySelectorAll("section:not([hidden]), button"),
+          ).every(
+            (el) =>
+              el.scrollHeight <= el.clientHeight &&
+              el.scrollWidth <= el.clientWidth,
+          )
+        );
+      }),
+    );
+  };
+  await checkMenu();
+  await menu.locator('[data-cmd="more"]').press("ArrowRight");
+  await menu.locator('[data-cmd="devtools"]').waitFor();
+  await checkMenu();
+  await page.keyboard.press("ArrowLeft");
+  await menu.locator('[data-cmd="exit"]').waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await menu.count(), 0);
+  await page.setViewportSize(originalViewport);
+  await trigger.click();
   await menu.locator('[data-cmd="new"]').waitFor();
   assert.equal(
     await menu.locator('[data-cmd="new"] span').innerText(),

@@ -14,6 +14,15 @@ const toggle = (label: string, key: string, value: boolean) =>
   `<label class="browser-setting"><span>${t(label)}</span><input type="checkbox" data-pref="${key}" ${value ? "checked" : ""}></label>`;
 const row = (label: string, content: string) =>
   `<div class="browser-setting"><span>${t(label)}</span>${content}</div>`;
+function fontSetting(size: number) {
+  return `<div class="browser-setting font-setting">
+    <label for="font-size">${t("字体大小")}</label>
+    <input type="range" id="font-size" min="14" max="20" step="1" value="${size}">
+    <output for="font-size" id="font-size-value">${size} px</output>
+    <button class="textbutton" data-action="reset-font-size">${t("重置")}</button>
+    <small>${t("调整界面和网页默认字号。网站可指定自己的字号。")}</small>
+  </div>`;
+}
 export function settingsView(p: Preferences, s: BrowserState, section: string) {
   const sections = [
     ["appearance", "monitor", "外观"],
@@ -28,7 +37,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
   ];
   let content = "";
   if (section === "appearance")
-    content = `<h2>${t("主题")}</h2>${row("主题", `<select id="theme"><option value="system" ${p.theme === "system" ? "selected" : ""}>${t("跟随系统")}</option><option value="light" ${p.theme === "light" ? "selected" : ""}>${t("浅色")}</option><option value="dark" ${p.theme === "dark" ? "selected" : ""}>${t("深色")}</option></select>`)}${toggle("显示书签栏", "show_bookmarks_bar", p.show_bookmarks_bar)}<h2>${t("任务栏安排")}</h2>${(
+    content = `<h2>${t("主题")}</h2>${row("主题", `<select id="theme"><option value="system" ${p.theme === "system" ? "selected" : ""}>${t("跟随系统")}</option><option value="light" ${p.theme === "light" ? "selected" : ""}>${t("浅色")}</option><option value="dark" ${p.theme === "dark" ? "selected" : ""}>${t("深色")}</option></select>`)}${fontSetting(p.font_size)}${toggle("显示书签栏", "show_bookmarks_bar", p.show_bookmarks_bar)}<h2>${t("任务栏安排")}</h2>${(
       ["tabs", "toolbar", "sidebar"] as const
     )
       .map((key, i) =>

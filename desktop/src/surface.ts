@@ -10,7 +10,8 @@ const item = (ico: string, label: string, cmd: string, shortcut = "") =>
   `<button class="menu-item" data-cmd="${cmd}">${icon(ico)}<span>${t(label)}</span>${shortcut ? `<kbd>${shortcut}</kbd>` : ""}</button>`;
 let state: BrowserState;
 function showError(error: unknown) {
-  const app = document.querySelector("#app")!;
+  const app =
+    document.querySelector("#browser-menu") ?? document.querySelector("#app")!;
   let message = document.querySelector(".surface-error");
   if (!message) {
     message = document.createElement("p");
@@ -31,13 +32,81 @@ function profileView() {
 }
 function menuView() {
   const tab = target();
-  const tools = `<section class="menu-group"><div class="menu-zoom"><span>${t("缩放")}</span><button class="iconbutton" data-cmd="zoom-out" aria-label="${t("缩小")}">${icon("minus")}</button><button data-cmd="zoom-reset" id="zoom-value">${tab.zoom || 100}%</button><button class="iconbutton" data-cmd="zoom-in" aria-label="${t("放大")}">${icon("plus")}</button><button class="iconbutton" data-cmd="fullscreen" title="${t("全屏")}">${icon("fullscreen")}</button></div>${item("print", "打印", "print", "Ctrl+P")}${item("search", "在网页中查找", "find", "Ctrl+F")}${item("monitor", "开发者工具", "devtools")}</section>`;
-  const privateWindow = state.native
-    ? item("shield", "新建隐私窗口", "new-private", "Ctrl+Shift+N")
-    : "";
+  const group = (...rows: string[]) => rows.join("");
+  const sections = (...groups: string[]) => groups.join("<hr>");
+  const create = group(
+    item("plus", "新建标签页", "new", "Ctrl+T"),
+    state.private ? "" : item("monitor", "新建窗口", "new-window", "Ctrl+N"),
+    state.native
+      ? item("shield", "新建隐私窗口", "new-private", "Ctrl+Shift+N")
+      : "",
+  );
+  const tabs = item("search", "搜索标签页", "tabs", "Ctrl+Shift+A");
+  const downloads = item("download", "下载", "downloads", "Ctrl+J");
+  const zoom = `<div class="menu-zoom"><span>${t("缩放")}</span>
+    <button class="iconbutton" data-cmd="zoom-out" aria-label="${t("缩小")}">${icon("minus")}</button>
+    <button data-cmd="zoom-reset" id="zoom-value">${tab.zoom || 100}%</button>
+    <button class="iconbutton" data-cmd="zoom-in" aria-label="${t("放大")}">${icon("plus")}</button>
+    <button class="iconbutton" data-cmd="fullscreen" title="${t("全屏")}">${icon("fullscreen")}</button></div>`;
+  const find = item("search", "在网页中查找", "find", "Ctrl+F");
+  const print = item("print", "打印", "print", "Ctrl+P");
+  const devtools = item("monitor", "开发者工具", "devtools");
   if (state.private)
-    return `<section class="menu-group">${item("plus", "新建标签页", "new", "Ctrl+T")}${privateWindow}${item("search", "搜索标签页", "tabs", "Ctrl+Shift+A")}${item("download", "下载", "downloads", "Ctrl+J")}</section>${tools}<section class="menu-group">${item("exit", "关闭隐私窗口", "exit")}</section>`;
-  return `<section class="menu-group">${item("plus", "新建标签页", "new", "Ctrl+T")}${item("monitor", "新建窗口", "new-window", "Ctrl+N")}${privateWindow}${state.recently_closed?.length ? item("history", "重新打开关闭的标签", "restore", "Ctrl+Shift+T") : ""}${item("search", "搜索标签页", "tabs", "Ctrl+Shift+A")}</section><section class="menu-group">${item("user", "校园账号", "account")}${item("history", "浏览历史", "history", "Ctrl+H")}${item("download", "下载", "downloads", "Ctrl+J")}${item("star", "书签管理器", "bookmarks")}${item("bookmark", "稍后阅读", "reading")}${!tab.url.startsWith("gc://") ? item("bookmark", "加入稍后阅读", "reading-add") : ""}${item("extensions", "扩展程序", "extensions")}${/^https?:\/\//.test(tab.url) ? item("external", "在扩展兼容窗口打开", "compatible") : ""}${item("calendar", "校历", "calendar")}</section>${tools}<section class="menu-group">${item("settings", "设置", "settings")}${item("info", "关于 Gesus", "about")}${item("exit", "退出", "exit")}</section>`;
+    return sections(
+      create,
+      tabs + downloads,
+      zoom + find + print + devtools,
+      item("exit", "关闭隐私窗口", "exit"),
+    );
+  const reading = `<div class="menu-reading">${item("bookmark", "稍后阅读", "reading")}${
+    tab.url.startsWith("gc://")
+      ? ""
+      : `<button class="iconbutton" data-cmd="reading-add" title="${t("加入稍后阅读")}" aria-label="${t("加入稍后阅读")}">${icon("plus")}</button>`
+  }</div>`;
+  const main = sections(
+    create,
+    group(
+      item("history", "浏览历史", "history", "Ctrl+H"),
+      downloads,
+      item("star", "书签管理器", "bookmarks"),
+      reading,
+    ),
+    group(
+      zoom,
+      find,
+      `<button class="menu-item" data-cmd="more" aria-controls="menu-tools" aria-expanded="false">${icon("extensions")}<span>${t("更多工具")}</span>${icon("chevron")}</button>`,
+    ),
+    item("settings", "设置", "settings") + item("exit", "退出", "exit"),
+  );
+  const more = sections(
+    item("back", "返回主菜单", "menu-back"),
+    tabs +
+      (state.recently_closed?.length
+        ? item("history", "重新打开关闭的标签", "restore", "Ctrl+Shift+T")
+        : ""),
+    item("user", "校园账号", "account") + item("calendar", "校历", "calendar"),
+    group(
+      print,
+      item("extensions", "扩展程序", "extensions"),
+      /^https?:\/\//.test(tab.url)
+        ? item("external", "在扩展兼容窗口打开", "compatible")
+        : "",
+      devtools,
+    ),
+    item("info", "关于 Gesus", "about"),
+  );
+  return `<section id="menu-main">${main}</section><section id="menu-tools" hidden>${more}</section>`;
+}
+function switchMenu(more: boolean) {
+  document.getElementById("menu-main")!.hidden = more;
+  document.getElementById("menu-tools")!.hidden = !more;
+  const trigger =
+    document.querySelector<HTMLButtonElement>('[data-cmd="more"]')!;
+  trigger.setAttribute("aria-expanded", String(more));
+  (more
+    ? document.querySelector<HTMLButtonElement>('[data-cmd="menu-back"]')
+    : trigger
+  )?.focus();
 }
 function bookmarkView() {
   const tab = target(),
@@ -68,6 +137,7 @@ function tabList() {
 function render() {
   const app = document.querySelector<HTMLElement>("#app")!;
   setLanguage(state.prefs.language);
+  document.documentElement.style.fontSize = state.prefs.font_size + "px";
   document.documentElement.toggleAttribute("data-private", !!state.private);
   document.documentElement.dataset.theme =
     state.prefs.theme === "system"
@@ -77,7 +147,7 @@ function render() {
       : state.prefs.theme;
   app.innerHTML =
     surfaceKind === "menu"
-      ? menuView()
+      ? `<div id="browser-menu">${menuView()}</div>`
       : surfaceKind === "account"
         ? profileView()
         : surfaceKind === "bookmark"
@@ -90,12 +160,45 @@ function render() {
                 ? `<div class="surface-heading"><h2>${t("下载")}</h2><button class="textbutton" data-cmd="downloads">${t("全部")}</button></div>${downloadRows(state, true)}`
                 : `<form id="find-form"><input id="find-text" autocomplete="off" placeholder="${t("在网页中查找")}"><span id="find-count">0/0</span><button class="iconbutton" type="button" data-cmd="find-prev" title="Shift+Enter">${icon("back")}</button><button class="iconbutton" type="submit" title="Enter">${icon("forward")}</button><button class="iconbutton" type="button" data-cmd="close">${icon("close")}</button></form>`;
 }
+export function showMainMenu(
+  current: BrowserState,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  state = current;
+  const panel = document.createElement("div");
+  panel.id = "browser-menu";
+  panel.popover = "auto";
+  panel.tabIndex = -1;
+  panel.setAttribute("aria-label", t("浏览器菜单"));
+  Object.assign(panel.style, {
+    left: x + "px",
+    top: y + "px",
+    width: width + "px",
+    height: height + "px",
+  });
+  panel.innerHTML = menuView();
+  panel.addEventListener("beforetoggle", (event) => {
+    if (event.newState === "closed") panel.remove();
+  });
+  bindActions(panel);
+  document.body.append(panel);
+  panel.showPopover();
+  panel.focus();
+}
 async function close() {
+  if (!surfaceKind) {
+    document.getElementById("browser-menu")?.hidePopover();
+    return;
+  }
   if (surfaceKind === "find")
     await api("browser.find", { stop: true, tab_id: target().id });
   void api("ui.popup.close").catch(() => {});
 }
 async function open(kind: string, height = 480, width = 360) {
+  if (!surfaceKind) await close();
   void api("ui.popup.open", {
     kind,
     width,
@@ -147,7 +250,57 @@ export async function startSurface() {
       for (const row of document.querySelectorAll<HTMLElement>("[data-search]"))
         row.hidden = !row.dataset.search?.includes(el.value.toLowerCase());
   });
-  document.addEventListener("keydown", (e) => {
+  bindActions(document.body);
+  if (surfaceKind !== "find" && surfaceKind !== "downloads") return;
+  setInterval(async () => {
+    try {
+      const next = await api("state");
+      const downloadsChanged =
+        surfaceKind === "downloads" &&
+        JSON.stringify(state.downloads) !== JSON.stringify(next.downloads);
+      state = next;
+      if (downloadsChanged) render();
+      if (surfaceKind === "find") {
+        document.querySelector("#find-count")!.textContent =
+          `${state.find?.active || 0}/${state.find?.count || 0}`;
+      }
+    } catch {}
+  }, 500);
+}
+
+function bindActions(root: HTMLElement) {
+  root.addEventListener("keydown", (e) => {
+    if (!surfaceKind || surfaceKind === "menu") {
+      if (
+        e.key === "ArrowLeft" &&
+        document.querySelector("#menu-tools:not([hidden])")
+      ) {
+        e.preventDefault();
+        switchMenu(false);
+        return;
+      }
+      if (
+        e.key === "ArrowRight" &&
+        document.activeElement?.matches('[data-cmd="more"]')
+      ) {
+        e.preventDefault();
+        switchMenu(true);
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const buttons = [
+          ...root.querySelectorAll<HTMLButtonElement>("button"),
+        ].filter((b) => b.offsetHeight);
+        const current = buttons.findIndex((b) => b === document.activeElement);
+        const index =
+          e.key === "ArrowDown"
+            ? current + 1
+            : (current < 0 ? buttons.length : current) - 1;
+        buttons[(index + buttons.length) % buttons.length]?.focus();
+        return;
+      }
+    }
     if (
       surfaceKind === "tabs" &&
       ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)
@@ -180,7 +333,8 @@ export async function startSurface() {
       void find(true, false);
     }
   });
-  document.addEventListener("click", async (e) => {
+  root.addEventListener("click", async (e) => {
+    if (!surfaceKind) e.stopPropagation();
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
     if (!b) return;
     try {
@@ -203,6 +357,10 @@ export async function startSurface() {
       }
       const cmd = b.dataset.cmd;
       if (!cmd) return;
+      if (cmd === "more" || cmd === "menu-back") {
+        switchMenu(cmd === "more");
+        return;
+      }
       const tab = target();
       if (["menu", "account", "bookmark", "tabs", "find"].includes(cmd)) {
         await open(
@@ -339,28 +497,7 @@ export async function startSurface() {
         });
       await close();
     } catch (error) {
-      const app = document.querySelector("#app")!;
-      let el = document.querySelector(".surface-error");
-      if (!el) {
-        el = document.createElement("p");
-        el.className = "surface-error";
-        app.append(el);
-      }
-      el.textContent = String(error);
+      showError(error);
     }
   });
-  setInterval(async () => {
-    try {
-      const next = await api("state");
-      const downloadsChanged =
-        surfaceKind === "downloads" &&
-        JSON.stringify(state.downloads) !== JSON.stringify(next.downloads);
-      state = next;
-      if (downloadsChanged) render();
-      if (surfaceKind === "find") {
-        document.querySelector("#find-count")!.textContent =
-          `${state.find?.active || 0}/${state.find?.count || 0}`;
-      }
-    } catch {}
-  }, 500);
 }

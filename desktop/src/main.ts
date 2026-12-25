@@ -7,7 +7,7 @@ import { icon, escapeHTML as esc } from "./icons";
 import { downloadText, exportBookmarks, readBookmarks } from "./bookmark-files";
 import { t, setLanguage, localize, locale, accountStatus } from "./i18n";
 import { settingsView, managerView, downloadRows } from "./browser-pages";
-import { surfaceKind, startSurface } from "./surface";
+import { surfaceKind, startSurface, showMainMenu } from "./surface";
 import { api } from "./native";
 import {
   availableWidget,
@@ -134,6 +134,14 @@ function flush() {
 }
 function theme() {
   setLanguage(prefs.language);
+  document.documentElement.style.fontSize = prefs.font_size + "px";
+  const slider = document.querySelector<HTMLInputElement>("#font-size");
+  if (slider && slider.valueAsNumber !== prefs.font_size) {
+    slider.valueAsNumber = prefs.font_size;
+  }
+  const output = document.querySelector<HTMLOutputElement>("#font-size-value");
+  if (output && output.value !== prefs.font_size + " px")
+    output.value = prefs.font_size + " px";
   const selected =
     prefs.theme === "system"
       ? matchMedia("(prefers-color-scheme:dark)").matches
@@ -335,6 +343,13 @@ function chrome() {
     .forEach((e) =>
       e.classList.toggle("selected", e.getAttribute("data-route") === route),
     );
+  const playback = $("#lecture-help");
+  playback.hidden =
+    !state.native ||
+    !tab?.url.startsWith(
+      "https://v.sjtu.edu.cn/jy-application-resourcemanage-ui/#/play-center?",
+    );
+  playback.textContent = t("播放帮助");
   const account = $("#account-button");
   if (state.private) {
     account.title = t("隐私浏览");
@@ -378,7 +393,7 @@ function widgetHead(w: Widget) {
           )
           .join(
             "",
-          )}</select><button data-hide="${w.id}" title="隐藏组件">×</button></div>`
+          )}</select></div><button class="widget-remove" data-hide="${w.id}" title="隐藏组件" aria-label="${t("隐藏组件")} · ${t(catalog[w.id].title)}">${icon("close")}</button>`
       : w.id === "activities"
         ? `<button class="textbutton" data-action="activity-settings" aria-label="${locale() === "en-US" ? "Activity preferences" : "第二课堂偏好"}">${icon("settings")}</button>`
         : w.id === "schedule"
@@ -409,7 +424,7 @@ function renderWidget(id: string): string {
     case "degree":
       return studyWidget(id);
     case "links":
-      return `<div class="shortcut-row" style="--count:${Math.max(1, prefs.quick_links.length)}">${
+      return `<div class="shortcut-row">${
         prefs.quick_links
           .map((id) => shortcuts.find((s) => s.id === id))
           .filter(Boolean)
@@ -465,7 +480,7 @@ function linkList(
 }
 function home() {
   const positioned = pack(prefs.widgets);
-  return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : ""}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? '<div class="edit-notice">拖动标题放入空位，拉动边框调整大小，Esc 取消。<button class="textbutton" data-action="presets">选择布局预设</button></div>' : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
+  return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : ""}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? '<div class="edit-notice">拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。<button class="textbutton" data-action="presets">选择布局预设</button></div>' : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
     .filter((w) => w.enabled && availableWidget(w.id))
     .map(sizeWidget)
     .map(
@@ -505,6 +520,7 @@ function render() {
     ? tab.url.slice(5).split("/")[0]
     : "web";
   const changed = next !== route;
+  if (changed) document.getElementById("browser-menu")?.hidePopover();
   route = next;
   $("#content").dataset.route = route;
   if (route === "settings")
@@ -803,7 +819,7 @@ function timeText() {
 }
 async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
   const widths: Record<string, number> = {
-    menu: 332,
+    menu: 312 + Math.max(0, prefs.font_size - 16) * 18,
     account: 344,
     bookmark: 370,
     tabs: 420,
@@ -812,7 +828,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     tab: 300,
   };
   const heights: Record<string, number> = {
-    menu: state.private ? 370 : 686,
+    menu: state.private ? 348 : 446,
     account: 340,
     bookmark: 345,
     tabs: 430,
@@ -820,9 +836,13 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     downloads: 440,
     tab: 330,
   };
-  const width = widths[kind] || 340,
-    height = Math.min(heights[kind] || 400, innerHeight - 16);
   const rect = anchor?.getBoundingClientRect();
+  const available =
+    kind === "menu" && rect && rect.bottom < innerHeight / 2
+      ? Math.max(340, innerHeight - rect.bottom - 14)
+      : innerHeight - 16;
+  const width = widths[kind] || 340,
+    height = Math.min(heights[kind] || 400, available, innerHeight - 16);
   const x = Math.max(
     8,
     Math.min(
@@ -834,6 +854,11 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     4,
     Math.min(innerHeight - height - 8, rect ? rect.bottom + 6 : 90),
   );
+  if (kind === "menu" && state.native && route !== "web") await refresh();
+  if (kind === "menu" && route !== "web" && route !== "extensions") {
+    showMainMenu({ ...state, prefs }, x, y, width, height);
+    return;
+  }
   await flush();
   if (state.native) {
     await api("ui.popup.open", {
@@ -876,7 +901,7 @@ async function start() {
   const action = (name: string, ico: string, label: string, id = "") =>
     `<button type="button" ${id ? `id="${id}"` : ""} class="iconbutton" data-action="${name}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
   $("#app").innerHTML =
-    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><datalist id="address-results"></datalist><input id="address" list="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
+    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><datalist id="address-results"></datalist><input id="address" list="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}"><button type="button" id="lecture-help" data-action="lecture-help" hidden></button>${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
       ["home", "home", "首页"],
       ["calendar", "calendar", "校历"],
       ["bookmarks", "star", "书签"],
@@ -1100,6 +1125,7 @@ function bind() {
   });
   addEventListener("resize", () => {
     placeDocks();
+    document.getElementById("browser-menu")?.hidePopover();
     document.getElementById("preview-popup")?.remove();
     if (state.native) void api("ui.popup.close").catch(() => {});
   });
@@ -1404,6 +1430,35 @@ function bind() {
       return;
     }
     switch (b.dataset.action) {
+      case "reset-font-size":
+        prefs.font_size = defaults().font_size;
+        theme();
+        save();
+        break;
+      case "lecture-help": {
+        const video = document.createElement("video");
+        const formats = [
+          'video/mp4; codecs="avc1.42E01E"',
+          'audio/mp4; codecs="mp4a.40.2"',
+        ];
+        const supported = formats.every(
+          (type) =>
+            video.canPlayType(type) &&
+            window.MediaSource?.isTypeSupported(type),
+        );
+        showDialog(
+          "播放帮助",
+          `<p>如果列表为空或资源获取失败，请先登录交大视频，再回到此页刷新。</p>
+          ${supported ? "" : "<p>当前内核缺少 H.264 或 AAC 支持。请用支持这些格式的浏览器打开课程，可能需要重新登录。</p>"}
+          <div class="surface-actions"><button class="tonal" data-open="https://v.sjtu.edu.cn/">交大视频首页</button>
+          ${state.private ? "" : `<button class="filled" data-action="lecture-open" data-url="${esc(current().url)}">用系统浏览器打开</button>`}</div>`,
+        );
+        break;
+      }
+      case "lecture-open":
+        if (await command("ui.lecture.open", { url: b.dataset.url }))
+          b.closest("dialog")?.close();
+        break;
       case "dining":
         openDining(showDialog, state.native);
         break;
@@ -1628,6 +1683,7 @@ function bind() {
       case "export": {
         const data = {
           theme: prefs.theme,
+          font_size: prefs.font_size,
           tabs: prefs.tabs,
           toolbar: prefs.toolbar,
           sidebar: prefs.sidebar,
@@ -1735,6 +1791,11 @@ function bind() {
   });
   document.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
+    if (el.id === "font-size") {
+      prefs.font_size = el.valueAsNumber;
+      theme();
+      save();
+    }
     if (el.id === "manager-search") {
       for (const row of document.querySelectorAll<HTMLElement>(
         ".manager-entry",

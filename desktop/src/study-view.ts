@@ -107,7 +107,8 @@ function status(id: Service) {
     : tr("正在读取交大教务…", "Reading student portal…");
 }
 function meter(current: number, total: number) {
-  return `<div class="credit-meter"><i style="width:${Math.max(0, Math.min(100, total > 0 ? (100 * current) / total : 0))}%"></i></div>`;
+  const percent = total === 0 ? 100 : total > 0 ? (100 * current) / total : 0;
+  return `<div class="credit-meter"><i style="width:${Math.max(0, Math.min(100, percent))}%"></i></div>`;
 }
 function summary(t: Transcript) {
   const a = audit(t);
@@ -139,9 +140,12 @@ function degree() {
       .join("")
   }</div><div class="study-line">${tr("教务估算 · 按课程号匹配", "SJTU estimate · by code")}${chip("report", tr("查看明细", "Details") + " →")}</div></div>`;
 }
+function groupMet(g: ReportGroup) {
+  return g.sufficient || (g.required === 0 && g.counted === 0);
+}
 function gcTotal(d: Report) {
   const groups = d.groups.filter((g) => g.required != null);
-  return `<div class="credit-total"><div><strong>${groups.filter((g) => g.sufficient).length}</strong> / ${groups.length} ${tr("分类达标", "groups met")}</div><span>${d.gpa ? "GPA " + esc(d.gpa) : ""}</span></div>`;
+  return `<div class="credit-total"><div><strong>${groups.filter(groupMet).length}</strong> / ${groups.length} ${tr("分类达标", "groups met")}</div><span>${d.gpa ? "GPA " + esc(d.gpa) : ""}</span></div>`;
 }
 function issue(raw: string) {
   const pair = raw.match(
@@ -173,7 +177,7 @@ function gcReport(d: Report) {
      (
        g,
        i,
-     ) => `<details ${i === 0 ? "open" : ""}><summary>${esc(g.name)} <span>${g.required === null ? "" : g.counted + " / " + g.required + " · " + (g.sufficient ? tr("达标", "Met") : g.required > g.counted ? tr("差 ", "Need ") + Number((g.required - g.counted).toFixed(2)) : tr("仍有条件", "Check rules"))}</span></summary>
+     ) => `<details ${i === 0 ? "open" : ""}><summary>${esc(g.name)} <span>${g.required === null ? "" : g.counted + " / " + g.required + " · " + (groupMet(g) ? tr("达标", "Met") : g.required > g.counted ? tr("差 ", "Need ") + Number((g.required - g.counted).toFixed(2)) : tr("仍有条件", "Check rules"))}</span></summary>
  ${g.required !== null ? meter(g.counted, g.required) : ""}
  ${g.courses.map((c) => `<div class="course-line"><code>${esc(c.code)}</code><span>${esc(c.title)}</span><small>${esc(c.credits)} ${unit()}</small><b>${esc(c.grade) || "—"}</b></div>`).join("")}
  <div class="credit-rules">${g.issues

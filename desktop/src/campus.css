@@ -263,11 +263,17 @@
   background: var(--accent);
   border-radius: inherit;
 }
+.credit-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) max-content;
+  align-content: start;
+  column-gap: 10px;
+}
 .credit-groups > div {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) 1fr auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 10px;
   padding: 6px 0;
 }
 .credit-groups span {
@@ -275,7 +281,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.credit-groups span:nth-last-child(2) {
+  grid-column: span 2;
+}
 .credit-groups b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
 .credit-groups .credit-meter i {

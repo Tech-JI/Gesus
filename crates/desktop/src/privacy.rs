@@ -3,9 +3,10 @@
 use anyhow::Result;
 use gesus_core::Preferences;
 use serde_json::Value;
-use std::process::Command;
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
 
-pub fn launch(prefs: &Preferences) -> Result<()> {
+pub fn launch(prefs: &Preferences, link: Option<&str>) -> Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     // Keep the current display backend, but never inherit remote debugging,
     // extension, navigation or profile command-line arguments.
@@ -15,9 +16,13 @@ pub fn launch(prefs: &Preferences) -> Result<()> {
             "--ozone-platform=x11" | "--ozone-platform=wayland" | "--disable-gpu"
         )
     }));
+    if link.is_some() {
+        command.arg("--private-link-stdin").stdin(Stdio::piped());
+    }
     let mut child = command
         .arg("--private")
         .env("GESUS_PRIVATE_LANGUAGE", &prefs.language)
+        .env("GESUS_PRIVATE_FONT_SIZE", prefs.font_size.to_string())
         .env("GESUS_PRIVATE_SEARCH", &prefs.search_engine)
         .env_remove("GESUS_PROFILE")
         .env_remove("GC_BROWSER_PROFILE")
@@ -25,10 +30,29 @@ pub fn launch(prefs: &Preferences) -> Result<()> {
         .env_remove("GC_EXTENSION_TEST_DIRECTORY")
         .env_remove("GC_PRINT_TEST_PATH")
         .spawn()?;
+    let link = link.map(str::to_owned);
     std::thread::spawn(move || {
+        if let (Some(mut pipe), Some(url)) = (child.stdin.take(), link) {
+            let _ = pipe.write_all(url.as_bytes());
+        }
         let _ = child.wait();
     });
     Ok(())
+}
+
+pub fn initial_link() -> Option<String> {
+    if !std::env::args().any(|a| a == "--private")
+        || !std::env::args().any(|a| a == "--private-link-stdin")
+    {
+        return None;
+    }
+    const MAX_LINK_BYTES: u64 = 2 * 1024 * 1024;
+    let mut url = String::new();
+    std::io::stdin()
+        .take(MAX_LINK_BYTES + 1)
+        .read_to_string(&mut url)
+        .ok()?;
+    (url.len() <= MAX_LINK_BYTES as usize && gesus_core::allowed_url(&url)).then_some(url)
 }
 
 pub fn preferences() -> Preferences {
@@ -42,6 +66,9 @@ pub fn preferences() -> Preferences {
         theme: "dark".into(),
         ..Preferences::default()
     };
+    if let Ok(size) = std::env::var("GESUS_PRIVATE_FONT_SIZE") {
+        prefs.font_size = size.parse().unwrap_or(prefs.font_size).clamp(14, 20);
+    }
     if std::env::var("GESUS_PRIVATE_LANGUAGE").as_deref() == Ok("en-US") {
         prefs.language = "en-US".into();
     }

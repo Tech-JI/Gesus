@@ -87,6 +87,7 @@ pub struct Widget {
 pub struct Preferences {
     pub schema: u32,
     pub theme: String,
+    pub font_size: u8,
     pub tabs: Dock,
     pub toolbar: Dock,
     pub sidebar: Dock,
@@ -197,6 +198,7 @@ impl Default for Preferences {
         Self {
             schema: 1,
             theme: "system".into(),
+            font_size: 16,
             tabs: Dock::default(),
             toolbar: Dock::default(),
             sidebar: Dock {
@@ -282,6 +284,7 @@ impl Preferences {
         if self.schema > 1 {
             bail!("配置来自较新版本，请先更新浏览器")
         }
+        self.font_size = self.font_size.clamp(14, 20);
         if !["light", "dark", "system"].contains(&self.theme.as_str()) {
             self.theme = "system".into();
         }
@@ -319,7 +322,7 @@ impl Preferences {
             self.restore_tabs = false;
             self.dashboard_version = 2;
         }
-        self.quick_links.truncate(11);
+        self.quick_links.truncate(32);
         self.dismissed_announcements.truncate(1000);
         if self.activity_filters.include.len() > 1000
             || self.activity_filters.exclude.len() > 1000
@@ -571,6 +574,16 @@ mod tests {
         assert!(is_campus_url("https://oc.sjtu.edu.cn/"));
         assert!(!is_campus_url("https://sjtu.edu.cn.attacker.test/"));
         assert!(!is_campus_url("https://not-sjtu.edu.cn/"));
+    }
+    #[test]
+    fn retains_expanded_shortcut_selection() {
+        let mut prefs = Preferences::default();
+        prefs
+            .quick_links
+            .extend(["sjtu-pan", "sjtu-map", "sjtu-latex", "sjtu-shuiyuan"].map(String::from));
+        let selected = prefs.quick_links.clone();
+        prefs.validate().unwrap();
+        assert_eq!(prefs.quick_links, selected);
     }
     #[test]
     fn sanitizes_widget_state() {

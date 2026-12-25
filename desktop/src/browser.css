@@ -267,6 +267,15 @@ button {
   width: 17px;
   height: 17px;
 }
+#address-form #lecture-help {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
 #bookmark-button {
   background: none;
   width: 28px;
@@ -521,6 +530,21 @@ footer {
 }
 .browser-setting > span:first-child {
   flex: 1;
+}
+.font-setting {
+  display: grid;
+  grid-template-columns: 1fr minmax(72px, 42%) auto auto;
+  gap: 6px 12px;
+}
+.font-setting input {
+  min-width: 0;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.font-setting small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
 }
 .browser-setting input[type="checkbox"] {
   width: 16px;
@@ -831,7 +855,8 @@ body[data-surface] button {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px 3px 14px;
+  padding: 0 6px 0 12px;
+  font-size: 13px;
 }
 .menu-zoom > span {
   flex: 1;
@@ -847,6 +872,95 @@ body[data-surface] button {
 .menu-zoom .ui-icon {
   width: 17px;
   height: 17px;
+}
+body[data-surface="menu"],
+body[data-surface="menu"] #app {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+#browser-menu {
+  --font: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 8px;
+  color: var(--ink);
+  font: 13px/1.3 var(--font);
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  outline: none;
+}
+#browser-menu:popover-open {
+  box-shadow:
+    0 5px 20px #09193622,
+    0 1px 3px #09193618;
+}
+#browser-menu:not([popover]),
+#browser-menu:popover-open,
+#browser-menu section:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  flex: 1;
+}
+#browser-menu hr {
+  width: calc(100% - 16px);
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 4px auto;
+}
+#browser-menu .menu-item,
+.menu-reading,
+.menu-zoom {
+  flex: 1;
+  min-height: 0;
+}
+#browser-menu .menu-item {
+  padding: 0 12px;
+  font-size: 13px;
+  gap: 11px;
+  border-radius: 9px;
+  line-height: 1.25;
+}
+#browser-menu .menu-item:hover {
+  background: var(--soft);
+}
+#browser-menu .menu-item > .ui-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+#browser-menu kbd {
+  font-size: 11px;
+}
+.menu-reading {
+  display: flex;
+  align-items: stretch;
+}
+.menu-reading .iconbutton {
+  align-self: center;
+  width: 28px;
+  height: min(100%, 28px);
+  flex-basis: 28px;
+  margin-right: 6px;
+}
+.menu-zoom #zoom-value {
+  font-variant-numeric: tabular-nums;
+  padding: 3px;
+  border-radius: 6px;
+}
+.menu-zoom #zoom-value:hover {
+  background: var(--surface);
+}
+#browser-menu .surface-error {
+  position: absolute;
+  inset: auto 8px 8px;
+  background: var(--card);
+  padding: 8px;
 }
 .profile-heading {
   background: var(--surface);
