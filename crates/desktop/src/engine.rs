@@ -762,6 +762,7 @@ impl Engine {
                     c.params["y"].as_i64().unwrap_or(0) as i32,
                     self.current_window,
                     c.params["move_only"].as_bool().unwrap_or(false),
+                    c.params["button"] == "right",
                 );
                 post_task(ThreadId::UI, Some(&mut task));
             }
@@ -829,7 +830,7 @@ impl Engine {
             "window.private" | "window.new"
                 if !c.external && (self.bridge.private || c.method == "window.private") =>
             {
-                if let Err(err) = crate::privacy::launch(&self.prefs) {
+                if let Err(err) = crate::privacy::launch(&self.prefs, None) {
                     result = json!({"error":err.to_string()});
                 }
             }
@@ -1431,7 +1432,7 @@ wrap_request_context_handler! {struct ShellReady;impl RequestContextHandler{
  fn on_request_context_initialized(&self,context:Option<&mut RequestContext>){
  with_engine(|e|e.ui_context=context.as_deref().cloned());
 
- let create=CreateWindow::new(1,None,None,None);create.execute();
+ let create=CreateWindow::new(1,crate::privacy::initial_link(),None,None);create.execute();
  with_engine(|e|e.restore_session());
  with_engine(|e|{if !e.bridge.private {e.import_cookies(&e.vault.cookies);e.capture_cookies();}});
  let mut task=Poll::new();post_delayed_task(ThreadId::UI,Some(&mut task),16);
@@ -1514,7 +1515,9 @@ if let Some(popup)=popup{let view=popup.clone();let source_id=_source.as_ref().a
 e.tab_order.push(id);e.tabs.insert(id,Tab{id,window_id:e.current_window,url,title:"新标签页".into(),view:Some(view.clone()),overlay:Some(controller),observer:None,loading:false,back:false,forward:false,revision:0,pinned:false,muted:false,favicon:String::new(),local_zoom:0.0,shell_back:vec![],shell_forward:vec![]});e.active=id;e.visibility();});return 1}0}
 }}
 wrap_client! {struct NativeClientTools;impl Client{fn life_span_handler(&self)->Option<LifeSpanHandler>{Some(native_tools::NativeLife::new())}fn dialog_handler(&self)->Option<DialogHandler>{Some(native_tools::TestFileDialog::new())}}}
-wrap_client! {struct BrowserClient;impl Client{fn request_handler(&self)->Option<RequestHandler>{Some(navigation::Navigation::new())}fn dialog_handler(&self)->Option<DialogHandler>{Some(native_tools::TestFileDialog::new())}fn focus_handler(&self)->Option<FocusHandler>{Some(ui::Focus::new())}fn find_handler(&self)->Option<FindHandler>{Some(ui::Finder::new())}fn drag_handler(&self)->Option<DragHandler>{Some(WindowDrag::new())}fn life_span_handler(&self)->Option<LifeSpanHandler>{Some(Life::new())}fn keyboard_handler(&self)->Option<KeyboardHandler>{Some(Keys::new())}fn display_handler(&self)->Option<DisplayHandler>{Some(Display::new())}fn load_handler(&self)->Option<LoadHandler>{Some(Loading::new())}fn download_handler(&self)->Option<DownloadHandler>{Some(Downloads::new())}}}
+wrap_client! {struct BrowserClient;impl Client{
+fn context_menu_handler(&self)->Option<ContextMenuHandler>{Some(navigation::PageMenu::new())}
+fn request_handler(&self)->Option<RequestHandler>{Some(navigation::Navigation::new())}fn dialog_handler(&self)->Option<DialogHandler>{Some(native_tools::TestFileDialog::new())}fn focus_handler(&self)->Option<FocusHandler>{Some(ui::Focus::new())}fn find_handler(&self)->Option<FindHandler>{Some(ui::Finder::new())}fn drag_handler(&self)->Option<DragHandler>{Some(WindowDrag::new())}fn life_span_handler(&self)->Option<LifeSpanHandler>{Some(Life::new())}fn keyboard_handler(&self)->Option<KeyboardHandler>{Some(Keys::new())}fn display_handler(&self)->Option<DisplayHandler>{Some(Display::new())}fn load_handler(&self)->Option<LoadHandler>{Some(Loading::new())}fn download_handler(&self)->Option<DownloadHandler>{Some(Downloads::new())}}}
 fn tab_event(browser: Option<&mut Browser>, f: impl FnOnce(&mut Tab, &mut Preferences, bool)) {
     if let Some(b) = browser {
         let bid = b.identifier();
@@ -1849,14 +1852,14 @@ wrap_task! {struct CloseTab{browser:Browser}impl Task{fn execute(&self){if let S
 fn rect_json(r: Rect) -> Json {
     json!({"x":r.x,"y":r.y,"width":r.width,"height":r.height})
 }
-wrap_task! {struct NativePointer{x:i32,y:i32,id:u32,move_only:bool}impl Task{
+wrap_task! {struct NativePointer{x:i32,y:i32,id:u32,move_only:bool,right:bool}impl Task{
  fn execute(&self){
     let mut window=None;
     with_engine(|e|{if e.select_window(self.id){window=e.window.clone();}});
     if let Some(w)=window{
         let b=w.client_area_bounds_in_screen();
         w.send_mouse_move(b.x+self.x,b.y+self.y);
-        if !self.move_only {w.send_mouse_events(MouseButtonType::LEFT,1,1);}
+        if !self.move_only {w.send_mouse_events(if self.right {MouseButtonType::RIGHT} else {MouseButtonType::LEFT},1,1);}
     }
  }
 }}
