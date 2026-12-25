@@ -168,7 +168,7 @@ async function launch() {
       return false;
     }
   }, "launch");
-  shell = await waitForShell(browser);
+  shell = await waitForShell(browser, { acceptCampus: false });
   shell.on("pageerror", (e) => errors.push(e.message));
   await shell.locator("#account-button").waitFor();
 }
@@ -190,7 +190,7 @@ async function physicalClick(page, selector, insideLogin = false) {
     y: Math.round(box.y + box.height / 2 + offset.y),
   });
 }
-async function loginPopup() {
+async function loginPanel() {
   await physicalClick(shell, "#account-button");
   await shell.locator("#login-viewport").waitFor();
   const web = await until(
@@ -234,16 +234,36 @@ async function loginPopup() {
 try {
   await launch();
   assert.equal((await api("state")).tabs.length, 1);
-  // Cancel must remove only the temporary login view, keeping the browser open.
+  const consent = shell.locator("#campus-consent");
+  await consent.waitFor();
+  assert(await consent.locator('[value="allow"]').isDisabled());
+  assert.equal(profileReads, 0);
+  await assert.rejects(api("auth.open"), /consent_required/);
+  await api("preferences.patch", { campus_consent: true });
+  assert.equal((await api("state")).prefs.campus_consent, null);
+  await consent.locator('[value="decline"]').click();
+  await consent.waitFor({ state: "detached" });
+  await stop();
+  await launch();
+  assert.equal(await shell.locator("#campus-consent").count(), 0);
+  assert.equal((await api("state")).prefs.campus_consent, false);
+  await assert.rejects(api("campus.services"), /consent_required/);
+  await assert.rejects(stat(join(profile, "campus-credentials.json")), {
+    code: "ENOENT",
+  });
   await physicalClick(shell, "#account-button");
+  await shell.locator("#consent-check").check();
+  await shell.locator('#campus-consent [value="allow"]').click();
+  await shell.locator("#campus-consent").waitFor({ state: "detached" });
+
   await shell.locator("#login-viewport").waitFor();
-  await physicalClick(shell, '[data-action="dialog-close"]');
+  await physicalClick(shell, '[data-action="close-login"]');
   await until(
     async () => !(await api("state")).auth.login_open,
     "cancel login",
   );
   assert.equal((await api("state")).tabs.length, 1);
-  await loginPopup();
+  await loginPanel();
   await until(
     async () => (await shell.locator("#login-viewport").count()) === 0,
     "dialog cleanup",
@@ -282,7 +302,15 @@ try {
     "本机测试账号",
   );
   await profilePanel.screenshot({ path: join(shots, "account-dark.png") });
-  await api("ui.popup.close");
+  const reads = profileReads;
+  await api("auth.open");
+  await until(
+    async () =>
+      profileReads > reads && (await api("state")).auth.status === "connected",
+    "revalidate active session",
+  );
+  assert.deepEqual((await api("debug.window")).auxiliary, []);
+  assert.equal(await shell.locator("#login-viewport").count(), 0);
   let saved = JSON.parse(
     await readFile(join(profile, "campus-credentials.json"), "utf8"),
   );
@@ -303,6 +331,7 @@ try {
     const s = await api("state");
     return s.auth.status === "connected" && profileReads > before;
   }, "startup fetch using saved session without opening a website");
+  assert.equal(await shell.locator("#campus-consent").count(), 0);
   assert.equal((await api("state")).tabs.length, 1);
   assert(
     !browser

@@ -28,6 +28,7 @@ await writeFile(
   JSON.stringify({
     language: "en-US",
     auto_update_check: false,
+    campus_consent: false,
     canvas_auto_sync: false,
     mcp_enabled: true,
     notes: "regular-only",

@@ -124,6 +124,7 @@ struct Engine {
     canvas_generation: u64,
     auxiliary: Vec<AuxiliaryView>,
     auth_open: bool,
+    login_requested: Option<u32>,
     auth_bounds: Rect,
     bootstrap_attempted: bool,
 }
@@ -146,8 +147,11 @@ fn strarg<'a>(v: &'a Json, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 impl Engine {
+    fn campus_enabled(&self) -> bool {
+        !self.bridge.private && self.prefs.campus_consent == Some(true)
+    }
     fn manager(&self) -> Option<CookieManager> {
-        if self.bridge.private {
+        if !self.campus_enabled() {
             return None;
         }
         cookie_manager_get_global_manager(None)
@@ -185,6 +189,9 @@ impl Engine {
         }
     }
     fn auth_meta(&self) -> Json {
+        if !self.campus_enabled() {
+            return json!({"status":"signed_out","name":"jAccount","login_open":false,"cookie_count":0,"saved_at":null});
+        }
         let count = self.vault.cookies.iter().filter(|c| c.valid()).count();
         let status = if self.auth_open {
             "signing_in"
@@ -207,7 +214,9 @@ impl Engine {
         if self.closing || self.closing_windows.contains(&self.current_window) {
             return Err("窗口正在关闭".into());
         }
-        self.auth_open = visible;
+        if visible && !self.auxiliary.is_empty() {
+            self.close_auxiliary();
+        }
         if self.auxiliary.is_empty() {
             let mut client = BrowserClient::new();
             let mut delegate = ContentDelegate::new();
@@ -231,6 +240,7 @@ impl Engine {
                 created: Instant::now(),
             });
         }
+        self.auth_open = visible;
         self.visibility();
         Ok(())
     }
@@ -247,17 +257,26 @@ impl Engine {
             }
         }
         self.auth_open = false;
+        self.login_requested = None;
         self.visibility();
     }
     fn start_canvas(&mut self, reply: Option<Reply>, params: Json) {
         let interactive = params["interactive"].as_bool().unwrap_or(false);
-        if interactive && (self.canvas.status == "needs_login" || self.vault.cookies.is_empty()) {
-            let _ = self.start_auxiliary(true);
+        if interactive && !self.auth_open {
+            self.bootstrap_attempted = true;
+            if self.vault.cookies.is_empty() || self.canvas.status == "needs_login" {
+                let opened = self.start_auxiliary(true);
+                if let Some(reply) = reply {
+                    let _ = reply.send(match opened {
+                        Ok(()) => json!({"ok":true, "login_open":true}),
+                        Err(error) => json!({"error":error}),
+                    });
+                }
+                return;
+            }
+            self.login_requested = Some(self.current_window);
         }
-        if self.vault.cookies.is_empty()
-            && !(self.auth_open && self.auth_window == self.current_window)
-            && self.auxiliary.is_empty()
-        {
+        if self.vault.cookies.is_empty() {
             self.canvas.attempted = Some(Instant::now());
             if let Some(reply) = reply {
                 let _ = reply.send(json!({"ok":false,"login_required":true}));
@@ -312,7 +331,7 @@ impl Engine {
                 self.canvas.receiver = None;
                 self.canvas.attempted = None;
             } else {
-                if !response.cookies.is_empty() {
+                if response.value["result"]["status"] == "ready" && !response.cookies.is_empty() {
                     if let Err(message) = self.vault.merge(&response.cookies) {
                         self.canvas.message = message
                     }
@@ -324,10 +343,16 @@ impl Engine {
                 } else {
                     json!({"data":self.canvas.data,"updated_at":self.canvas.revision})
                 };
+                let requested = self.login_requested.take();
                 if self.canvas.status == "ready" {
                     self.bootstrap_attempted = false;
                     self.close_auxiliary();
+                } else if let Some(owner) = requested {
+                    if self.canvas.status == "needs_login" && self.select_window(owner) {
+                        let _ = self.start_auxiliary(true);
+                    }
                 } else if self.canvas.status == "needs_login"
+                    && !self.auth_open
                     && self.vault.has_jaccount()
                     && !self.bootstrap_attempted
                 {
@@ -344,7 +369,9 @@ impl Engine {
         {
             self.close_auxiliary();
         }
-        if self.prefs.canvas_auto_sync && self.canvas.due() {
+        if (self.prefs.canvas_auto_sync || self.auth_open || self.login_requested.is_some())
+            && self.canvas.due()
+        {
             self.start_canvas(None, json!({}));
         }
     }
@@ -376,6 +403,20 @@ impl Engine {
         let Some(mut value) = value_create() else {
             return;
         };
+        for key in [
+            "credentials_enable_service",
+            "profile.password_manager_enabled",
+        ] {
+            let key = CefString::from(key);
+            if context.can_set_preference(Some(&key)) != 0 {
+                value.set_bool(0);
+                context.set_preference(
+                    Some(&key),
+                    Some(&mut value),
+                    Some(&mut CefString::from("")),
+                );
+            }
+        }
         let size = i32::from(self.prefs.font_size);
         for (key, pixels) in [
             ("webkit.webprefs.default_font_size", size),
@@ -757,6 +798,18 @@ impl Engine {
                 self.events.remove(0);
             }
         }
+        if !self.campus_enabled()
+            && (c.method.starts_with("canvas.")
+                || (c.method.starts_with("auth.") && c.method != "auth.consent")
+                || (c.method.starts_with("campus.")
+                    && !(c.params["service"] == "dining"
+                        && matches!(c.method.as_str(), "campus.query" | "campus.refresh"))))
+        {
+            let _ = c.reply.send(
+                json!({"error":"请先允许校园服务使用本机登录会话","status":"consent_required"}),
+            );
+            return;
+        }
         if self.ui_command(&c, id) {
             return;
         }
@@ -811,6 +864,7 @@ impl Engine {
                             self.bridge
                                 .enabled
                                 .store(p.mcp_enabled, std::sync::atomic::Ordering::Relaxed);
+                            p.campus_consent = self.prefs.campus_consent;
                             p.history = self.prefs.history.clone();
                             self.prefs = p;
                             self.apply_web_appearance();
@@ -1357,11 +1411,42 @@ impl Engine {
                     json!({"error":"该服务还没有同步数据，请先在原站登录并刷新连接","status":"not_connected"})
                 }
             }
+            "auth.consent" if !self.bridge.private && !c.external => {
+                let Some(allow) = c.params["allow"].as_bool() else {
+                    let _ = c.reply.send(json!({"error":"请选择是否启用校园服务"}));
+                    return;
+                };
+                let previous = self.prefs.campus_consent.replace(allow);
+                if let Err(error) = self.save_profile() {
+                    self.prefs.campus_consent = previous;
+                    result = json!({"error":error});
+                } else if allow {
+                    if previous != Some(true) {
+                        self.canvas = CanvasAdapter::load(&self.bridge.profile, true);
+                        if !self.canvas.data.is_null() {
+                            self.campus["canvas"] =
+                                json!({"data":self.canvas.data,"updated_at":self.canvas.revision});
+                        }
+                    }
+                    self.capture_dirty = true;
+                    self.bootstrap_attempted = false;
+                    self.canvas.attempted = None;
+                } else {
+                    self.close_auxiliary();
+                    self.capture = None;
+                    self.canvas = CanvasAdapter::load(&self.bridge.profile, false);
+                    self.campus = json!({});
+                    self.vault = CredentialVault::empty(&self.bridge.profile);
+                }
+            }
             "auth.open" => {
                 self.close_popup();
-                self.bootstrap_attempted = true;
-                if let Err(e) = self.start_auxiliary(true) {
-                    result = json!({"error":e});
+                self.start_canvas(Some(c.reply), json!({"interactive":true}));
+                return;
+            }
+            "auth.restart" if self.auth_open && self.auth_window == self.current_window => {
+                if let Err(error) = self.start_auxiliary(true) {
+                    result = json!({"error":error});
                 }
             }
             "auth.close" => {
@@ -1498,10 +1583,10 @@ wrap_request_context_handler! {struct ShellReady;impl RequestContextHandler{
 
  create_initial_window();
  with_engine(|e|e.restore_session());
- with_engine(|e|{if !e.bridge.private {e.import_cookies(&e.vault.cookies);e.capture_cookies();}});
+ with_engine(|e|{if e.campus_enabled() {e.import_cookies(&e.vault.cookies);e.capture_cookies();}});
  let mut task=Poll::new();post_delayed_task(ThreadId::UI,Some(&mut task),16);
 }}}
-wrap_task! {struct Poll;impl Task{fn execute(&self){let mut again=false;with_engine(|e|{if e.closing{return}again=true;if !e.bridge.private {e.poll_canvas();}for _ in 0..32{match e.rx.try_recv(){Ok(c)=>e.handle(c),Err(_)=>break}}let expired:Vec<_>=e.pending.iter().filter(|(_,p)|p.deadline<Instant::now()).map(|(id,_)|*id).collect();for id in expired{if let Some(p)=e.pending.remove(&id){let _=p.reply.send(json!({"error":"页面操作超时"}));}}});if again{let mut task=Poll::new();post_delayed_task(ThreadId::UI,Some(&mut task),16);}}}}
+wrap_task! {struct Poll;impl Task{fn execute(&self){let mut again=false;with_engine(|e|{if e.closing{return}again=true;if e.campus_enabled() {e.poll_canvas();}for _ in 0..32{match e.rx.try_recv(){Ok(c)=>e.handle(c),Err(_)=>break}}let expired:Vec<_>=e.pending.iter().filter(|(_,p)|p.deadline<Instant::now()).map(|(id,_)|*id).collect();for id in expired{if let Some(p)=e.pending.remove(&id){let _=p.reply.send(json!({"error":"页面操作超时"}));}}});if again{let mut task=Poll::new();post_delayed_task(ThreadId::UI,Some(&mut task),16);}}}}
 fn set_window_icons(window: &Window) {
     fn icon(normal: &[u8], retina: &[u8]) -> Option<Image> {
         let image = image_create()?;
@@ -1650,9 +1735,15 @@ wrap_load_handler! {struct Loading;impl LoadHandler{
                 .filter(|b|Some(b.identifier())==id).and_then(|b|b.host()){
                 host.set_focus(1);
             }
-            if e.bridge.private {return;}
+            if !e.campus_enabled() {return;}
             let normal=e.tabs.values().find(|t|t.browser().is_some_and(|b|Some(b.identifier())==id)).map(|t|t.url.clone());
             let auxiliary=e.auxiliary.iter().find(|v|v.view.browser().is_some_and(|b|Some(b.identifier())==id)).map(|v|v.url.clone());
+            if auxiliary.is_some() {
+                if let Some(frame) = e.auxiliary.iter().filter_map(|v|v.view.browser())
+                    .find(|b|Some(b.identifier())==id).and_then(|b|b.main_frame()){
+                    navigation::layout_login(&frame);
+                }
+            }
             if normal.as_ref().or(auxiliary.as_ref()).is_some_and(|u|reqwest::Url::parse(u).ok()
                 .and_then(|u|u.host_str().map(str::to_owned)).is_some_and(|h|campus_domain(&h))){
                 e.capture_dirty=true;
@@ -1685,8 +1776,13 @@ wrap_dev_tools_message_observer! {struct DevObserver;impl DevToolsMessageObserve
 
 pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
     ENGINE.with(|s| {
-        let canvas = CanvasAdapter::load(&bridge.profile);
-        let vault = CredentialVault::load(&bridge.profile);
+        let enabled = !bridge.private && prefs.campus_consent == Some(true);
+        let canvas = CanvasAdapter::load(&bridge.profile, enabled);
+        let vault = if enabled {
+            CredentialVault::load(&bridge.profile)
+        } else {
+            CredentialVault::empty(&bridge.profile)
+        };
         let campus = if canvas.data.is_null() {
             json!({})
         } else {
@@ -1747,6 +1843,7 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             canvas_generation: 0,
             auxiliary: vec![],
             auth_open: false,
+            login_requested: None,
             auth_bounds: Rect {
                 x: 100,
                 y: 120,

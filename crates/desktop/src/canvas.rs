@@ -37,10 +37,11 @@ pub fn login_url() -> String {
     }
 }
 impl CanvasAdapter {
-    pub fn load(profile: &std::path::Path) -> Self {
+    pub fn load(profile: &std::path::Path, enabled: bool) -> Self {
         let path = profile.join("canvas-cache.json");
-        let saved: Value = fs::read(&path)
-            .ok()
+        let saved: Value = enabled
+            .then(|| fs::read(&path).ok())
+            .flatten()
             .and_then(|v| serde_json::from_slice(&v).ok())
             .unwrap_or(json!({}));
         Self {
@@ -163,7 +164,7 @@ mod tests {
     fn private_feed_is_redacted_and_account_switch_clears_previous_data() {
         let folder = std::env::temp_dir().join(format!("gc-canvas-cache-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&folder).unwrap();
-        let mut adapter = CanvasAdapter::load(&folder);
+        let mut adapter = CanvasAdapter::load(&folder, true);
         adapter.source = json!({"user_id":"one","feed_url":"https://oc.sjtu.edu.cn/feeds/calendars/PRIVATE.ics","ics":"BEGIN:VCALENDAR"});
         adapter.data = json!({"user_id":"one","assignments":[{"title":"Private old task"}]});
         assert!(!adapter.public_source().to_string().contains("PRIVATE"));
@@ -179,7 +180,7 @@ mod tests {
     fn transient_feed_failure_keeps_same_users_offline_calendar() {
         let folder = std::env::temp_dir().join(format!("gc-canvas-cache-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&folder).unwrap();
-        let mut adapter = CanvasAdapter::load(&folder);
+        let mut adapter = CanvasAdapter::load(&folder, true);
         adapter.source = json!({"user_id":"one","feed_url":"https://oc.sjtu.edu.cn/feeds/calendars/PRIVATE.ics","ics":"BEGIN:VCALENDAR","ics_updated_at":23});
         adapter.finish(json!({"result":{"status":"ready","user_id":"one","ics":"","feed_url":null,"warnings":[]}}));
         assert_eq!(adapter.source["ics"], "BEGIN:VCALENDAR");

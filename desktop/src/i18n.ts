@@ -140,8 +140,29 @@ const en: Record<string, string> = {
   最近调用: "Recent tool calls",
   "尚无外部调用。": "No external calls yet.",
   校园账号登录: "Campus sign-in",
-  "jAccount · 账号密码或扫码登录": "jAccount · password or QR sign-in",
-  登录后自动保存会话并关闭: "Session saved automatically after sign-in",
+  校园服务: "Campus services",
+  校园服务与隐私: "Campus services and privacy",
+  "允许后，在 Gesus 登录交大网站即可同步课表、学分和 Canvas 待办。":
+    "Sign in to an SJTU site in Gesus to sync your schedule, credits and Canvas tasks.",
+  密码只交给学校: "Sign in directly with SJTU",
+  "账号密码和扫码验证由交大统一认证页面处理。Gesus 不保存密码。":
+    "SJTU handles password and QR sign-in. Gesus does not save your password.",
+  校园数据保存在本机: "Local storage",
+  "Gesus 仅使用本浏览器中的校园登录 Cookie 请求学校接口。会话和同步结果缓存在本机，不上传到 Gesus 服务器。":
+    "Gesus uses campus session cookies from this browser to contact SJTU services. Sessions and synced data are cached on this device and never uploaded to a Gesus server.",
+  "可随时在设置的“隐私与安全”中更改。停用后仍可浏览网页，已有网站登录和本机缓存会保留。":
+    "Change this anytime in Privacy and security. Turning it off keeps browsing, website sign-ins and existing local caches available.",
+  我已知情并同意启用校园服务:
+    "I understand and agree to enable campus services",
+  仅浏览网页: "Browse only",
+  同意并继续: "Agree and continue",
+  停用校园服务: "Turn off campus services",
+  "已启用 · 管理授权": "On · Manage consent",
+  "未启用 · 查看授权": "Off · Review consent",
+  刷新登录页: "Reload sign-in",
+  学校登录页面: "SJTU sign-in",
+  "由学校验证，Gesus 不保存密码。":
+    "SJTU verifies your sign-in. Gesus does not save passwords.",
   "GC 与交大的学期和教学周": "GC and SJTU terms and teaching weeks",
   学院安排和个人日程: "College and personal events",
   "Canvas 与本机待办、圆环进度和最近反馈":

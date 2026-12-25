@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 // The debugging endpoint can accept connections before the shell has
 // navigated. A page event alone misses targets that start at about:blank.
-export async function waitForShell(browser) {
+export async function waitForShell(browser, { acceptCampus = true } = {}) {
   const deadline = Date.now() + 15000;
   while (browser.isConnected() && Date.now() < deadline) {
     for (const context of browser.contexts()) {
@@ -14,7 +14,16 @@ export async function waitForShell(browser) {
           !url.searchParams.has("surface")
         );
       });
-      if (shell) return shell;
+      if (shell) {
+        await shell.locator("#account-button").waitFor();
+        const consent = shell.locator("#campus-consent");
+        if (acceptCampus && (await consent.isVisible())) {
+          await consent.locator("input").check();
+          await consent.locator('[value="allow"]').click();
+          await consent.waitFor({ state: "detached" });
+        }
+        return shell;
+      }
     }
     await delay(50);
   }

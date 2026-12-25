@@ -2205,26 +2205,90 @@ dialog::backdrop {
   height: 25px;
   color: var(--accent);
 }
-.login-dialog {
-  width: min(760px, calc(100vw - 28px));
-  max-width: none;
-  padding: 20px;
-}
-.login-caption {
+#campus-consent header,
+#campus-login header,
+#campus-login small,
+#campus-consent label {
   display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+#campus-consent header > svg,
+#campus-login header > svg {
+  color: var(--accent);
+  width: 22px;
+  height: 22px;
+}
+#campus-consent h2,
+#campus-login h2 {
+  font-size: 1.1rem;
+  margin: 0;
+  flex: 1;
+}
+#campus-consent section {
+  background: var(--surface);
+  padding: 16px 18px;
+  border-radius: 14px;
+}
+#campus-consent p {
+  margin: 12px 0;
   color: var(--muted);
-  font-size: 11px;
-  gap: 8px;
-  margin-bottom: 12px;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+#campus-consent section p {
+  margin: 4px 0 14px;
+}
+#campus-consent section p:last-child {
+  margin-bottom: 0;
+}
+#campus-consent label {
+  cursor: pointer;
+  margin: 18px 0;
+  font-weight: 600;
+}
+#campus-consent input {
+  height: 18px;
+  width: 18px;
+  accent-color: var(--accent);
+  flex: none;
+}
+#campus-consent button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#campus-login {
+  position: fixed;
+  z-index: 100;
+  right: 12px;
+  top: clamp(44px, 9vh, 88px);
+  width: min(400px, 95vw);
+  height: min(500px, calc(100vh - clamp(44px, 9vh, 88px) - 12px));
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  box-shadow: 0 10px 32px #182a4924;
+}
+#campus-login header {
+  padding: 0 0 8px 6px;
+}
+#campus-login small {
+  color: var(--muted);
+  padding: 10px 6px 0;
+  font-size: 12px;
+}
+#campus-login small svg {
+  width: 16px;
+  height: 16px;
 }
 #login-viewport {
-  height: min(590px, calc(100vh - 180px));
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  border: 1px solid var(--edge);
-  border-radius: 9px;
-  background: #fff;
+  background: white;
 }
 @keyframes pulse {
   to {
