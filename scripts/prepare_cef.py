@@ -17,6 +17,7 @@ from versioning import ROOT
 
 CEF = "158.0.7+g8900448+chromium-158.0.8127.108"
 RELEASE = f"{CEF}-r2"
+WINDOWS_RELEASE = "v158.0.7-6"
 FFMPEG = "0.121.0"
 TARGETS = {
     "x86_64-unknown-linux-gnu": ("linux", "x64"),
@@ -31,8 +32,8 @@ CEF_SHA256 = {
     "linuxarm64": "99967aa139def90a079c92cf450ea0ccdd9fc5eb2bd3573a731837bf07cdbea5",
     "macosarm64": "81f3c6a7bd5bfd7bcb421b52cf119d1c0f216715e60b459e35d5ba33b9146dca",
     "macosx64": "3057ce47d3fa17bc2407df3b73aeeff8373701c96ac5d0e31461693336a80f40",
-    "windows64": "5c3465bce753e882a1aa8f79066d2b85043c5c488b189e6f0f4ae119f077c3d8",
-    "windowsarm64": "7bb071a3a0408a18d54634191992d9dbfd32a8a3f35b256cff49def8ec29db25",
+    "windows64": "ca84419feecfe77e0b42c46ff8a92dd6b0ae836c4e956b95c54b41849ffa4e8c",
+    "windowsarm64": "56b9fdb6b3d26d3b3b2510d7854acb039f9bd96776f04804bec454a1d543cdd6",
 }
 FFMPEG_SHA256 = {
     "x64": "38fc9c42f528da48cec2b20dc73fc109a0095ead15e23d62ad47e20f75ad0ab6",
@@ -67,14 +68,24 @@ def prepare(target: str | None = None) -> Path:
     relative = Path(version) / f"cef_{system}_{target.split('-')[0]}"
     sdk = cache / relative
     base = f"cef_binary_{CEF}_{platform}_minimal"
-    metadata = {"type": "minimal", "name": base + ".tar.bz2", "sha256": CEF_SHA256[platform]}
+    if system == "windows":
+        repo, release = "Devolutions/cef-distro", WINDOWS_RELEASE
+        filename = f"cef-{version}-windows-{arch}.tar.xz"
+    else:
+        repo, release = "vetra-browser/cef-builds", RELEASE
+        filename = base + ".tar.bz2"
+    metadata = {
+        "type": "minimal",
+        "name": base + (".tar.xz" if system == "windows" else ".tar.bz2"),
+        "sha256": CEF_SHA256[platform],
+    }
     if system == "linux":
         metadata["ffmpeg_sha256"] = FFMPEG_SHA256[arch]
     if sdk.exists() and "CEF_PATH" not in os.environ:
         # A direct Cargo build may have populated this path with the upstream SDK.
         manifest = sdk / "archive.json"
         if not manifest.exists() or json.loads(manifest.read_text()).get("sha256") != metadata["sha256"]:
-            cache = cache / RELEASE
+            cache = cache / release
             sdk = cache / relative
     os.environ["CEF_PATH"] = str(cache)
     if sdk.exists():
@@ -87,7 +98,7 @@ def prepare(target: str | None = None) -> Path:
     sdk.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=sdk.parent) as directory:
         temp = Path(directory)
-        archive = download(temp, "vetra-browser/cef-builds", RELEASE, metadata["name"], metadata["sha256"])
+        archive = download(temp, repo, release, filename, metadata["sha256"])
         with archive.open("rb") as stream:
             metadata["sha1"] = hashlib.file_digest(stream, "sha1").hexdigest()
         with tarfile.open(archive) as stream:

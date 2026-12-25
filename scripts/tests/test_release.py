@@ -306,9 +306,10 @@ class Packaging(unittest.TestCase):
                 platform = system + (arch if system == "macos" or arch == "arm64" else "64")
                 sdk = Path(temporary) / CEF.split("+")[0] / f"cef_{system}_{target.split('-')[0]}"
                 sdk.mkdir(parents=True)
+                extension = "xz" if system == "windows" else "bz2"
                 metadata = {
                     "type": "minimal",
-                    "name": f"cef_binary_{CEF}_{platform}_minimal.tar.bz2",
+                    "name": f"cef_binary_{CEF}_{platform}_minimal.tar.{extension}",
                     "sha256": CEF_SHA256[platform],
                 }
                 if system == "linux":
