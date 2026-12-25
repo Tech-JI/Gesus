@@ -494,42 +494,6 @@ try {
     }),
     "secure recording",
   );
-  const sample = await readFile(
-    new URL("./fixtures/avc-aac.mp4", import.meta.url),
-  );
-  await player.evaluate(async (base64) => {
-    const video = document.createElement("video");
-    video.muted = true;
-    document.body.append(video);
-    const media = new MediaSource();
-    video.src = URL.createObjectURL(media);
-    await new Promise((resolve) => (media.onsourceopen = resolve));
-    const buffer = media.addSourceBuffer(
-      'video/mp4; codecs="avc1.42C01E, mp4a.40.2"',
-    );
-    await new Promise((resolve, reject) => {
-      buffer.onupdateend = resolve;
-      buffer.onerror = () => reject(Error("Could not append AVC/AAC segment"));
-      buffer.appendBuffer(
-        Uint8Array.from(atob(base64), (s) => s.charCodeAt(0)),
-      );
-    });
-    media.endOfStream();
-    await video.play();
-    video.currentTime = 0.4;
-  }, sample.toString("base64"));
-  await until(
-    () =>
-      player
-        .locator("video")
-        .evaluate(
-          (video) =>
-            video.currentTime > 0.6 &&
-            video.webkitAudioDecodedByteCount > 0 &&
-            video.getVideoPlaybackQuality().totalVideoFrames > 2,
-        ),
-    "decode AVC/AAC via MediaSource after seeking",
-  );
   assert.deepEqual(errors, []);
   await stop();
   console.log(

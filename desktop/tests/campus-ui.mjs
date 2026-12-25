@@ -12,6 +12,7 @@ export async function campusUI(browser, url, dir) {
   await page.clock.install({ time: new Date("2026-12-24T04:00:00Z") });
   page.setDefaultTimeout(5500);
   const prefs = defaults();
+  prefs.campus_consent = true;
   prefs.widgets = prefs.widgets.map(sizeWidget);
   prefs.todos = [
     { id: "a", text: "Library", done: false },

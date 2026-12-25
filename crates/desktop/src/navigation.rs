@@ -153,6 +153,13 @@ wrap_task! {
         }
     }
 }
+pub(super) fn layout_login(frame: &Frame) {
+    let url = CefString::from(&frame.url()).to_string();
+    if url.split(['?', '#']).next() == Some("https://jaccount.sjtu.edu.cn/jaccount/jalogin") {
+        frame.execute_java_script(Some(&CefString::from(include_str!("login.js"))), None, 0);
+    }
+}
+
 pub(super) fn upgrade_lecture_requests(frame: &Frame) {
     if frame.is_main() == 0
         || !CefString::from(&frame.url())

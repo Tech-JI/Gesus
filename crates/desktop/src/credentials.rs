@@ -161,6 +161,14 @@ pub struct CredentialVault {
     path: PathBuf,
 }
 impl CredentialVault {
+    pub fn empty(profile: &Path) -> Self {
+        Self {
+            cookies: vec![],
+            saved_at: None,
+            revision: 0,
+            path: profile.join("campus-credentials.json"),
+        }
+    }
     pub fn load(profile: &Path) -> Self {
         let path = profile.join("campus-credentials.json");
         let saved: serde_json::Value = fs::read(&path)

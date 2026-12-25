@@ -213,7 +213,9 @@ impl Engine {
                 let mut value = serde_json::to_value(&self.prefs).unwrap();
                 if let (Some(target), Some(patch)) = (value.as_object_mut(), c.params.as_object()) {
                     for (key, value) in patch {
-                        if target.contains_key(key) && key != "history" {
+                        if target.contains_key(key)
+                            && !matches!(key.as_str(), "history" | "campus_consent")
+                        {
                             target.insert(key.clone(), value.clone());
                         }
                     }

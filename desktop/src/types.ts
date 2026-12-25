@@ -37,6 +37,7 @@ export interface Preferences {
   restore_tabs: boolean;
   mcp_enabled: boolean;
   auto_update_check: boolean;
+  campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
   release_repository: string;
   search_engine: string;

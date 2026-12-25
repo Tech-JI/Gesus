@@ -1,3 +1,8 @@
+import {
+  askCampusConsent,
+  displayLogin,
+  publishLoginBounds,
+} from "./campus-account";
 import { installHistory } from "./history";
 import { installPointerTabs } from "./pointer-tabs";
 import { TAB_MIME, parseTabDrag, legacyTabMarker } from "./tab-drag";
@@ -598,31 +603,22 @@ async function openLogin() {
     );
     return;
   }
-  await api("auth.open");
-  showLoginDialog();
+  if (!prefs.campus_consent) {
+    requestConsent(true);
+    return;
+  }
+  ($("#dialog") as HTMLDialogElement).close();
+  await command("auth.open");
 }
-function showLoginDialog() {
-  showDialog(
-    "校园账号登录",
-    `<div class="login-caption"><span>jAccount · 账号密码或扫码登录</span><span>登录后自动保存会话并关闭</span></div><div id="login-viewport" aria-label="学校登录页面"></div>`,
-  );
-  $("#dialog").classList.add("login-dialog");
-  publishLoginBounds();
-}
-function publishLoginBounds() {
-  const el = document.getElementById("login-viewport");
-  if (!el) return;
-  const r = el.getBoundingClientRect();
-  void api("auth.viewport", {
-    x: Math.round(r.x),
-    y: Math.round(r.y),
-    width: Math.round(r.width),
-    height: Math.round(r.height),
-  }).catch(() => {});
+function requestConsent(login = false) {
+  askCampusConsent(!!prefs.campus_consent, async (allowed) => {
+    await refresh();
+    render();
+    if (allowed && login) await openLogin();
+  });
 }
 function showDialog(title: string, body: string) {
   void api("overlay", { visible: true }).catch(() => {});
-  $("#dialog").classList.remove("login-dialog");
   $("#dialog-title").textContent = t(title);
   $("#dialog-body").innerHTML = body;
   localize($("#dialog"));
@@ -637,23 +633,14 @@ async function refresh() {
     if (sequence < appliedSequence) return;
     appliedSequence = sequence;
     state = next;
-    if (next.auth?.login_open && !document.getElementById("login-viewport"))
-      showLoginDialog();
-    if (
-      next.auth &&
-      !next.auth.login_open &&
-      document.getElementById("login-viewport")
-    ) {
-      ($("#dialog") as HTMLDialogElement).close();
-      $("#dialog-body").innerHTML = "";
-      $("#dialog").classList.remove("login-dialog");
-    }
+    displayLogin(!!next.auth?.login_open);
     void processCanvasSource();
     const campusNext = JSON.stringify([
       next.canvas?.revision,
       next.canvas?.status,
       next.auth?.status,
       next.auth?.login_open,
+      next.prefs.campus_consent,
       next.campus?.canvas?.data.normalized_at,
       next.downloads,
       next.prefs.bookmarks,
@@ -761,6 +748,7 @@ async function processCanvasSource() {
   if (
     !state.native ||
     !state.canvas ||
+    !state.prefs.campus_consent ||
     canvasProcessing ||
     canvasSourceRevision === state.canvas.revision ||
     !["ready", "cached"].includes(state.canvas.status)
@@ -936,6 +924,13 @@ async function start() {
   window.__GC_OPEN_POPUP__ = openPopup;
   render();
   bind();
+  if (
+    state.native &&
+    !state.private &&
+    prefs.campus_consent == null &&
+    (state.window_id ?? 1) === 1
+  )
+    requestConsent();
   installHistory(
     () => prefs.history,
     showDialog,
@@ -1110,11 +1105,6 @@ function bind() {
   });
   document.getElementById("dialog")!.addEventListener("close", () => {
     void api("overlay", { visible: false }).catch(() => {});
-    if (document.getElementById("login-viewport")) {
-      void api("auth.close").catch(() => {});
-      $("#dialog-body").innerHTML = "";
-      $("#dialog").classList.remove("login-dialog");
-    }
   });
   addEventListener("resize", () => {
     placeDocks();
@@ -1449,6 +1439,15 @@ function bind() {
           `<section class="private-info"><p>本窗口不记录浏览历史，不读取普通窗口的登录状态。</p><p>临时 Cookie 和网站存储仅供本窗口使用，关窗后清除。</p><p>校园同步、扩展和 MCP 已停用。</p><p>下载的文件会保留。网站和网络管理员仍可能看到你的访问。</p></section>`,
         );
         break;
+      case "campus-privacy":
+        requestConsent();
+        break;
+      case "restart-login":
+        await command("auth.restart");
+        break;
+      case "close-login":
+        await command("auth.close");
+        break;
       case "account":
         if (
           !state.native ||
@@ -1501,6 +1500,10 @@ function bind() {
         );
         break;
       case "canvas-refresh": {
+        if (state.native && !prefs.campus_consent) {
+          requestConsent(true);
+          break;
+        }
         toast("正在同步 Canvas 日历与待办…");
         const range = periodRange(todoState.day, todoState.mode);
         const v = await command("campus.refresh", {
@@ -1972,6 +1975,11 @@ function bind() {
     }
   });
   document.addEventListener("keydown", (e) => {
+    if (document.getElementById("campus-consent")) return;
+    if (e.key === "Escape" && state.auth?.login_open) {
+      void command("auth.close");
+      return;
+    }
     const ctrl = e.ctrlKey || e.metaKey,
       key = e.key.toLowerCase();
     if (
