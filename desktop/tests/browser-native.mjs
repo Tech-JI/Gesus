@@ -395,8 +395,12 @@ try {
   await shell.locator(".widget-grid").waitFor();
   await shell.screenshot({ path: join(profile, "home-dark-english.png") });
   await click(shell, '[data-action="menu"]');
-  const english = await popup("menu");
+  const english = shell.locator("#browser-menu");
   await english.locator('[data-cmd="new"]').waitFor();
+  await english.locator('[data-cmd="more"]').click();
+  await english.locator('[data-cmd="extensions"]').waitFor();
+  await english.locator('[data-cmd="menu-back"]').click();
+  assert(await english.evaluate((el) => el.scrollHeight === el.clientHeight));
   assert.equal(
     await english.locator('[data-cmd="new"] span').innerText(),
     "New tab",
@@ -407,7 +411,8 @@ try {
       "root",
       join(profile, "native-menu-dark.png"),
     ]);
-  await api("ui.popup.close");
+  await shell.keyboard.press("Escape");
+  await english.waitFor({ state: "detached" });
   await api("preferences.patch", { show_bookmarks_bar: true });
   await until(
     () => shell.locator("#bookmark-bar").isVisible(),

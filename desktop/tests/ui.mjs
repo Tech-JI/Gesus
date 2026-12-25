@@ -458,8 +458,40 @@ try {
   await go("home");
   await page.locator(".hero").waitFor();
   assert((await page.locator(".hero").innerText()).includes("Hello, GCer."));
-  await page.locator('[data-action="menu"]').click();
-  const menu = page.frameLocator("#preview-popup");
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 720, height: 480 });
+  const trigger = page.locator('[data-action="menu"]');
+  await trigger.click();
+  const menu = page.locator("#browser-menu");
+  const checkMenu = async () => {
+    assert(
+      await menu.evaluate((panel) => {
+        const rect = panel.getBoundingClientRect();
+        return (
+          rect.bottom <= innerHeight &&
+          rect.right <= innerWidth &&
+          panel.scrollHeight === panel.clientHeight &&
+          Array.from(
+            panel.querySelectorAll("section:not([hidden]), button"),
+          ).every(
+            (el) =>
+              el.scrollHeight <= el.clientHeight &&
+              el.scrollWidth <= el.clientWidth,
+          )
+        );
+      }),
+    );
+  };
+  await checkMenu();
+  await menu.locator('[data-cmd="more"]').press("ArrowRight");
+  await menu.locator('[data-cmd="devtools"]').waitFor();
+  await checkMenu();
+  await page.keyboard.press("ArrowLeft");
+  await menu.locator('[data-cmd="exit"]').waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await menu.count(), 0);
+  await page.setViewportSize(originalViewport);
+  await trigger.click();
   await menu.locator('[data-cmd="new"]').waitFor();
   assert.equal(
     await menu.locator('[data-cmd="new"] span').innerText(),

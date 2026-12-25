@@ -319,6 +319,7 @@ const en: Record<string, string> = {
   密码和自动填充: "Passwords and autofill",
   开发者工具: "Developer tools",
   更多工具: "More tools",
+  返回主菜单: "Back to main menu",
   帮助: "Help",
   固定标签页: "Pin tab",
   取消固定: "Unpin tab",

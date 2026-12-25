@@ -7,7 +7,7 @@ import { icon, escapeHTML as esc } from "./icons";
 import { downloadText, exportBookmarks, readBookmarks } from "./bookmark-files";
 import { t, setLanguage, localize, locale, accountStatus } from "./i18n";
 import { settingsView, managerView, downloadRows } from "./browser-pages";
-import { surfaceKind, startSurface } from "./surface";
+import { surfaceKind, startSurface, showMainMenu } from "./surface";
 import { api } from "./native";
 import {
   availableWidget,
@@ -520,6 +520,7 @@ function render() {
     ? tab.url.slice(5).split("/")[0]
     : "web";
   const changed = next !== route;
+  if (changed) document.getElementById("browser-menu")?.hidePopover();
   route = next;
   $("#content").dataset.route = route;
   if (route === "settings")
@@ -818,7 +819,7 @@ function timeText() {
 }
 async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
   const widths: Record<string, number> = {
-    menu: 332,
+    menu: 312 + Math.max(0, prefs.font_size - 16) * 18,
     account: 344,
     bookmark: 370,
     tabs: 420,
@@ -827,7 +828,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     tab: 300,
   };
   const heights: Record<string, number> = {
-    menu: state.private ? 370 : 686,
+    menu: state.private ? 348 : 446,
     account: 340,
     bookmark: 345,
     tabs: 430,
@@ -835,9 +836,13 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     downloads: 440,
     tab: 330,
   };
-  const width = widths[kind] || 340,
-    height = Math.min(heights[kind] || 400, innerHeight - 16);
   const rect = anchor?.getBoundingClientRect();
+  const available =
+    kind === "menu" && rect && rect.bottom < innerHeight / 2
+      ? Math.max(340, innerHeight - rect.bottom - 14)
+      : innerHeight - 16;
+  const width = widths[kind] || 340,
+    height = Math.min(heights[kind] || 400, available, innerHeight - 16);
   const x = Math.max(
     8,
     Math.min(
@@ -849,6 +854,11 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     4,
     Math.min(innerHeight - height - 8, rect ? rect.bottom + 6 : 90),
   );
+  if (kind === "menu" && state.native && route !== "web") await refresh();
+  if (kind === "menu" && route !== "web" && route !== "extensions") {
+    showMainMenu({ ...state, prefs }, x, y, width, height);
+    return;
+  }
   await flush();
   if (state.native) {
     await api("ui.popup.open", {
@@ -1115,6 +1125,7 @@ function bind() {
   });
   addEventListener("resize", () => {
     placeDocks();
+    document.getElementById("browser-menu")?.hidePopover();
     document.getElementById("preview-popup")?.remove();
     if (state.native) void api("ui.popup.close").catch(() => {});
   });

@@ -137,8 +137,8 @@ export async function campusUI(browser, url, dir) {
             groups: [
               {
                 name: "Engineering Foundation",
-                required: 8,
-                counted: 4,
+                required: 12,
+                counted: 6,
                 sufficient: false,
                 issues: [
                   "Only 1 out of at least 2 courses have been chosen among PHYS 1, PHYS 2.",
@@ -277,6 +277,14 @@ export async function campusUI(browser, url, dir) {
         .locator(".credit-meter i")
         .evaluateAll((bars) => bars.map((bar) => bar.style.width));
     assert.deepEqual(await widths(widget), ["50%", "100%"]);
+    const tracks = await widget.locator(".credit-meter").evaluateAll((meters) =>
+      meters.map((meter) => {
+        const { left, right } = meter.getBoundingClientRect();
+        return [left, right];
+      }),
+    );
+    assert(tracks[0][1] > tracks[0][0]);
+    assert.deepEqual(tracks[0], tracks[1]);
     await widget.locator("[data-study=report]").click();
     const report = page.locator(".credit-report");
     assert.match(await report.innerText(), /0 \/ 0 · Met/);

@@ -180,18 +180,15 @@ try {
   };
   const menu = async (app) => {
     await app.shell.locator("[data-action=menu]").click();
-    const panel = await until(
-      () => app.pages().find((p) => p.url().includes("surface=menu")),
-      "menu",
-    );
+    const panel = app.shell.locator("#browser-menu");
     await panel.locator("[data-cmd=new-private]").waitFor({ timeout: 5000 });
     return panel;
   };
   const standardMenu = await menu(normal);
-  await intercept(standardMenu, () =>
+  await intercept(normal.shell, () =>
     standardMenu.locator("[data-cmd=new-private]").click(),
   );
-  await until(() => standardMenu.isClosed(), "menu close");
+  await standardMenu.waitFor({ state: "detached" });
   await intercept(normal.shell, () =>
     normal.shell.keyboard.press("Control+Shift+n"),
   );
