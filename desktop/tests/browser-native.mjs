@@ -199,6 +199,33 @@ try {
       String(tab_id),
     "shell tab state",
   );
+  // The native page and suggestions are separate views. The address input
+  // must retain focus across edits and the page must stay visible underneath.
+  await click(shell, "#address");
+  const address = shell.locator("#address");
+  await address.fill("ca");
+  const suggestions = await popup("address");
+  await suggestions.locator("#address-option-1").waitFor();
+  const popupState = await api("debug.window");
+  assert.equal(
+    popupState.popup.rect.width,
+    Math.round((await shell.locator("#address-form").boundingBox()).width),
+  );
+  assert(popupState.views.some((v) => v.id === tab_id && v.visible));
+  assert(
+    await address.evaluate(
+      (el) => document.hasFocus() && el === document.activeElement,
+    ),
+  );
+  await shell.keyboard.type("n");
+  await shell.keyboard.press("ArrowDown");
+  await suggestions
+    .locator('#address-option-1[aria-selected="true"]')
+    .waitFor();
+  assert.equal(await address.inputValue(), "https://oc.sjtu.edu.cn/");
+  await shell.keyboard.press("Escape");
+  await until(async () => !(await api("debug.window")).popup, "address close");
+  assert.equal(await address.inputValue(), "can");
   await click(shell, '[data-action="menu"]');
   const readingMenu = await popup("menu");
   await click(readingMenu, '[data-cmd="reading-add"]', true);

@@ -239,6 +239,7 @@ const en: Record<string, string> = {
   删除: "Delete",
   编辑: "Edit",
   搜索: "Search",
+  前往: "Go to",
   全部: "All",
   名称: "Name",
   网址: "URL",

@@ -1,3 +1,4 @@
+import { startAddressSurface } from "./address";
 import { api } from "./native";
 import { icon, escapeHTML as esc } from "./icons";
 import { t, setLanguage, locale, accountStatus } from "./i18n";
@@ -218,6 +219,7 @@ async function find(next = false, forward = true) {
   });
 }
 export async function startSurface() {
+  if (surfaceKind === "address") return startAddressSurface();
   document.body.dataset.surface = surfaceKind;
   state = await api("state");
   render();

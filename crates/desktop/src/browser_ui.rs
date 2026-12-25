@@ -145,10 +145,11 @@ impl Engine {
         }
     }
     pub(super) fn open_popup(&mut self, params: &Json) -> Result<(), String> {
-        self.close_popup();
         let kind = strarg(params, "kind");
+        let address_list = kind == "address";
         if ![
             "menu",
+            "address",
             "account",
             "bookmark",
             "tab",
@@ -165,7 +166,14 @@ impl Engine {
             .as_ref()
             .map(|v| v.bounds())
             .ok_or("窗口尚未就绪")?;
-        let width = params["width"].as_i64().unwrap_or(360).clamp(240, 500) as i32;
+        let width = if address_list {
+            params["width"]
+                .as_i64()
+                .unwrap_or(360)
+                .clamp(1, bounds.width.max(1) as i64) as i32
+        } else {
+            params["width"].as_i64().unwrap_or(360).clamp(240, 500) as i32
+        };
         let height = (params["height"].as_i64().unwrap_or(480) as i32)
             .clamp(70, (bounds.height - 8).max(70));
         let rect = Rect {
@@ -178,6 +186,18 @@ impl Engine {
             width,
             height,
         };
+        // Resizing the same suggestion view preserves keyboard focus while typing.
+        if address_list {
+            if let Some(list) = self
+                .popup
+                .as_ref()
+                .filter(|p| p.kind == kind && p.overlay.is_valid() != 0)
+            {
+                list.overlay.set_bounds(Some(&rect));
+                return Ok(());
+            }
+        }
+        self.close_popup();
         let address = format!(
             "{}?window={}&surface={kind}&tab={}",
             self.bridge.shell_url,
@@ -195,7 +215,16 @@ impl Engine {
             Some(&mut delegate),
         )
         .ok_or("无法打开面板")?;
-        let overlay = self.attach_content(&view)?;
+        let overlay = if address_list {
+            // Mouse input goes to the list, while the shell retains IME and key events.
+            self.window
+                .as_ref()
+                .ok_or("窗口尚未初始化")?
+                .add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0)
+                .ok_or("无法打开地址建议")?
+        } else {
+            self.attach_content(&view)?
+        };
         overlay.set_bounds(Some(&rect));
         overlay.set_visible(1);
         self.popup = Some(Popup {
@@ -335,7 +364,16 @@ impl Engine {
                     result = json!({"error":e});
                 }
             }
-            "ui.popup.close" if !c.external => self.close_popup(),
+            "ui.popup.close" if !c.external => {
+                if c.params["kind"].is_null()
+                    || self
+                        .popup
+                        .as_ref()
+                        .is_some_and(|p| p.kind == c.params["kind"])
+                {
+                    self.close_popup();
+                }
+            }
             "ui.downloads.choose" if !c.external => {
                 if let Some(host) = self
                     .shell
@@ -539,6 +577,6 @@ wrap_find_handler! {pub(super) struct Finder;impl FindHandler{
  fn on_find_result(&self,_browser:Option<&mut Browser>,_identifier:i32,count:i32,_rect:Option<&Rect>,active:i32,_final_update:i32){with_engine(|e|e.find_result=json!({"count":count,"active":active}));}
 }}
 wrap_focus_handler! {pub(super) struct Focus;impl FocusHandler{
- fn on_got_focus(&self,browser:Option<&mut Browser>){let id=browser.as_ref().map(|b|b.identifier());let mut close=false;with_engine(|e|{if let Some(owner)=id.and_then(|id|e.browser_window(id)){e.select_window(owner);}close=e.popup.as_ref().is_some_and(|p|p.created.elapsed()>Duration::from_millis(180)&&p.kind!="find"&&p.view.browser().is_some_and(|b|Some(b.identifier())!=id));});if close{let mut task=DismissPopup::new(self_current_window());post_task(ThreadId::UI,Some(&mut task));}}
+ fn on_got_focus(&self,browser:Option<&mut Browser>){let id=browser.as_ref().map(|b|b.identifier());let mut close=false;with_engine(|e|{if let Some(owner)=id.and_then(|id|e.browser_window(id)){e.select_window(owner);}close=e.popup.as_ref().is_some_and(|p|p.created.elapsed()>Duration::from_millis(180)&&p.kind!="find"&&p.kind!="address"&&p.view.browser().is_some_and(|b|Some(b.identifier())!=id));});if close{let mut task=DismissPopup::new(self_current_window());post_task(ThreadId::UI,Some(&mut task));}}
 }}
 wrap_task! {pub(super) struct DismissPopup{id:u32}impl Task{fn execute(&self){with_engine(|e|{if e.select_window(self.id){e.close_popup();}});}}}

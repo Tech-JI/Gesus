@@ -3,6 +3,7 @@ import {
   displayLogin,
   publishLoginBounds,
 } from "./campus-account";
+import { installAddress } from "./address";
 import { installHistory } from "./history";
 import { installPointerTabs } from "./pointer-tabs";
 import { TAB_MIME, parseTabDrag, legacyTabMarker } from "./tab-drag";
@@ -632,6 +633,7 @@ async function refresh() {
     const next = (await api("state")) as BrowserState;
     if (sequence < appliedSequence) return;
     appliedSequence = sequence;
+    if (state.active !== next.active) $("#address").blur();
     state = next;
     displayLogin(!!next.auth?.login_open);
     void processCanvasSource();
@@ -882,7 +884,7 @@ async function start() {
   const action = (name: string, ico: string, label: string, id = "") =>
     `<button type="button" ${id ? `id="${id}"` : ""} class="iconbutton" data-action="${name}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
   $("#app").innerHTML =
-    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><datalist id="address-results"></datalist><input id="address" list="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
+    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><input id="address" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
       ["home", "home", "首页"],
       ["calendar", "calendar", "校历"],
       ["bookmarks", "star", "书签"],
@@ -992,42 +994,12 @@ async function start() {
 }
 function bind() {
   window.addEventListener("gesus:tab-transfer", () => void refresh());
-  const address = $("#address") as HTMLInputElement;
-  address.addEventListener("focus", () => address.select());
-  address.addEventListener("blur", () => {
-    address.value = displayAddress();
-  });
-  address.addEventListener("keydown", (e) => {
-    if (e.isComposing) return;
-    if (e.key === "Escape") {
-      address.value = displayAddress();
-      address.select();
-    }
-    if (e.key === "Enter" && e.altKey) {
-      e.preventDefault();
-      const url = address.value.trim();
-      address.blur();
-      if (url) void navigate(url, true);
-    }
-  });
-  address.addEventListener("input", () => {
-    const query = address.value.trim().toLowerCase();
-    const found = new Map<string, string>();
-    if (query)
-      for (const link of [...prefs.bookmarks, ...prefs.history]) {
-        if (
-          (link.title + " " + link.url).toLowerCase().includes(query) &&
-          !found.has(link.url)
-        )
-          found.set(link.url, link.title);
-        if (found.size === 8) break;
-      }
-    $("#address-results").innerHTML = [...found]
-      .map(
-        ([url, title]) => `<option value="${esc(url)}">${esc(title)}</option>`,
-      )
-      .join("");
-  });
+  const closeSuggestions = installAddress(
+    () => prefs,
+    displayAddress,
+    navigate,
+    () => state.native && (route === "web" || route === "extensions"),
+  );
 
   widgetBusy = installWidgetGestures(
     $("#content"),
@@ -2021,6 +1993,7 @@ function bind() {
     }
     if (key === "l") {
       e.preventDefault();
+      closeSuggestions();
       if (!prefs.toolbar.visible) {
         prefs.toolbar.visible = true;
         save();

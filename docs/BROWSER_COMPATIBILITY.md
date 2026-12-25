@@ -5,7 +5,7 @@ Gesus uses CEF 158. This table describes the application controls and integratio
 | Area             | Behavior                                                                                                                                                                                                                                                        |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tabs and windows | Create, close, reopen, reorder, detach, merge, duplicate, pin, mute, search and switch tabs. Closing the final tab closes its window.                                                                                                                           |
-| Navigation       | Address or search input, local history and bookmark suggestions via a datalist, back, forward, reload, stop, zoom, fullscreen and an optional bookmarks bar. Suggestion popups depend on the host engine.                                                       |
+| Navigation       | Address or search input with ranked local bookmark and history suggestions. Back, forward, reload, stop, zoom, fullscreen and an optional bookmarks bar.                                                                                                        |
 | Saved pages      | Bookmark editor, folder management, HTML import and export, searchable reading list and history. Removing a folder moves its bookmarks to the bar. History removal leaves downloads and site sessions intact.                                                   |
 | Bookmark import  | Merges unique HTTP(S) URLs, skips credentials and unsupported schemes, and uses a single folder level. Nested folder paths, icons and source timestamps are not preserved.                                                                                      |
 | Downloads        | System or chosen destination, optional prompt, filename collision handling, pause, resume, cancel, open, reveal and persistent records. Removing a record leaves the file on disk.                                                                              |
@@ -30,7 +30,9 @@ Remove a single visit, check multiple rows or select all visible search results.
 
 | Keys                                            | Action                                                                  |
 | ----------------------------------------------- | ----------------------------------------------------------------------- |
-| Ctrl+L, Alt+Enter, Escape                       | Focus address, open typed address in a new tab, restore current address |
+| Ctrl+L, Alt+Enter                              | Focus the address bar, open the current entry in a new tab              |
+| Up, Down, Enter                                 | Select an address suggestion and open it                                |
+| Escape                                          | Dismiss suggestions, then restore the current page address              |
 | Alt+Left, Alt+Right, F5                         | Back, forward, reload                                                   |
 | Ctrl+Shift+N                                    | Open a new private window                                               |
 | Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+N            | New tab, close tab, restore closed tab, new window                      |

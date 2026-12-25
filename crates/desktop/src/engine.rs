@@ -1891,7 +1891,7 @@ fn handle_shortcut(event: Option<&KeyEvent>) -> i32 {
         && [KeyEventType::RAWKEYDOWN, KeyEventType::KEYDOWN].contains(&event.type_)
     {
         let mut popup = false;
-        with_engine(|e| popup = e.popup.is_some());
+        with_engine(|e| popup = e.popup.as_ref().is_some_and(|p| p.kind != "address"));
         if popup {
             let owner = self_current_window();
             let mut task = ui::DismissPopup::new(owner);
