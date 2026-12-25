@@ -56,11 +56,14 @@ async function physicalClick(page, selector, content = false, button = "left") {
     "visible native click target " + selector,
   );
   const layout = await api("debug.window");
-  await api("debug.pointer", {
-    button,
-    x: Math.round(box.x + box.width / 2 + (content ? layout.requested.x : 0)),
-    y: Math.round(box.y + box.height / 2 + (content ? layout.requested.y : 0)),
-  });
+  const x = Math.round(
+    box.x + box.width / 2 + (content ? layout.requested.x : 0),
+  );
+  const y = Math.round(
+    box.y + box.height / 2 + (content ? layout.requested.y : 0),
+  );
+  await api("debug.pointer", { button, x, y });
+  return { x: x + layout.window.x, y: y + layout.window.y };
 }
 async function boundsMatch(tab) {
   return until(async () => {
@@ -166,8 +169,26 @@ try {
     ]);
   }
   for (const newWindow of [false, true]) {
-    await physicalClick(web, "#link", true, "right");
+    const theme = newWindow ? "dark" : "light";
+    await api("preferences.patch", { theme });
+    const { x, y } = await physicalClick(web, "#link", true, "right");
     await new Promise((r) => setTimeout(r, 400));
+    if (process.platform === "linux") {
+      const gutter = execFileSync("import", [
+        "-window",
+        "root",
+        "-crop",
+        `1x92+${x + 10}+${y + 8}`,
+        "-depth",
+        "8",
+        "gray:-",
+      ]);
+      assert.equal(gutter.length, 92);
+      assert(
+        gutter.every((v) => (theme === "dark" ? v < 128 : v > 128)),
+        `The ${theme} menu and separator should share a background`,
+      );
+    }
     if (
       process.platform === "linux" &&
       process.env.GC_CAPTURE_ROOT === "1" &&
@@ -210,6 +231,7 @@ try {
       );
     }
   }
+  await api("preferences.patch", { theme: "system" });
   await physicalClick(web, "#hit", true);
   await web.locator("#hit").filter({ hasText: "点击成功" }).waitFor();
   await physicalClick(shell, '[data-action="menu"]');

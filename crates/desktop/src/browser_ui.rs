@@ -249,8 +249,10 @@ impl Engine {
                                 self.prefs = previous;
                                 result = json!({"error":error});
                             } else {
-                                if self.prefs.font_size != previous.font_size {
-                                    self.apply_web_fonts();
+                                if self.prefs.font_size != previous.font_size
+                                    || self.prefs.theme != previous.theme
+                                {
+                                    self.apply_web_appearance();
                                 }
                                 self.bridge.enabled.store(
                                     self.prefs.mcp_enabled,

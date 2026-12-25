@@ -356,13 +356,24 @@ impl Engine {
         let profile_dir = (!self.bridge.private).then_some(&self.bridge.profile);
         json!({"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":self.prefs,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":self.campus,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)})
     }
-    fn apply_web_fonts(&self) {
+    fn apply_web_appearance(&self) {
         let context = if self.bridge.private {
             self.private_context.clone()
         } else {
             request_context_get_global_context()
         };
-        let (Some(context), Some(mut value)) = (context, value_create()) else {
+        let Some(context) = context else {
+            return;
+        };
+        let mode = match self.prefs.theme.as_str() {
+            "light" => ColorVariant::LIGHT,
+            "dark" => ColorVariant::DARK,
+            _ => ColorVariant::SYSTEM,
+        };
+        if context.chrome_color_scheme_mode() != mode {
+            context.set_chrome_color_scheme(mode, 0);
+        }
+        let Some(mut value) = value_create() else {
             return;
         };
         let size = i32::from(self.prefs.font_size);
@@ -802,7 +813,7 @@ impl Engine {
                                 .store(p.mcp_enabled, std::sync::atomic::Ordering::Relaxed);
                             p.history = self.prefs.history.clone();
                             self.prefs = p;
-                            self.apply_web_fonts();
+                            self.apply_web_appearance();
                             self.persist();
                             result = json!({"ok":true,"prefs":self.prefs});
                         }
@@ -1457,7 +1468,7 @@ fn create_shell_context() {
 }
 wrap_request_context_handler! {struct ShellReady;impl RequestContextHandler{
  fn on_request_context_initialized(&self,context:Option<&mut RequestContext>){
- with_engine(|e|{e.ui_context=context.as_deref().cloned();e.apply_web_fonts();});
+ with_engine(|e|{e.ui_context=context.as_deref().cloned();e.apply_web_appearance();});
 
  let create=CreateWindow::new(1,crate::privacy::initial_link(),None,None);create.execute();
  with_engine(|e|e.restore_session());

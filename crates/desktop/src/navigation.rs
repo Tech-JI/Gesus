@@ -15,23 +15,6 @@ fn web_link(params: &ContextMenuParams) -> Option<String> {
     gesus_core::allowed_url(&url).then_some(url)
 }
 
-fn style_menu(menu: &MenuModel, dark: bool) {
-    let (bg, text, muted, hover) = if dark {
-        (0xff292c32, 0xffe8eaed, 0xff9298a4, 0xff364461)
-    } else {
-        (0xffffffff, 0xff202124, 0xff80868b, 0xffdce7fb)
-    };
-    menu.set_color_at(-1, MenuColorType::BACKGROUND, bg);
-    menu.set_color_at(-1, MenuColorType::BACKGROUND_HOVERED, hover);
-    menu.set_color_at(-1, MenuColorType::TEXT, text);
-    menu.set_color_at(-1, MenuColorType::TEXT_HOVERED, text);
-    for i in 0..menu.count() {
-        if menu.is_enabled_at(i) == 0 {
-            menu.set_color_at(i as i32, MenuColorType::TEXT, muted);
-        }
-    }
-}
-
 fn populate_menu(menu: &MenuModel, params: &ContextMenuParams, english: bool) {
     use sys::cef_menu_id_t::*;
     let label = |zh: &str, en: &str| CefString::from(if english { en } else { zh });
@@ -95,15 +78,9 @@ wrap_context_menu_handler! {
         ) {
             let (Some(browser), Some(params), Some(menu)) = (browser, params, model) else { return };
             with_engine(|e| {
-                let Some(view) = e.tabs.values().filter_map(|t| t.view.as_ref())
-                    .find(|v| v.browser().is_some_and(|b| b.identifier() == browser.identifier())) else { return };
-                let dark = match e.prefs.theme.as_str() {
-                    "dark" => true,
-                    "light" => false,
-                    _ => view.theme_color(sys::cef_color_id_t::CEF_ColorMenuBackground as i32) & 0xff < 128,
-                };
-                populate_menu(menu, params, e.prefs.language == "en-US");
-                style_menu(menu, dark);
+                if e.tabs.values().filter_map(Tab::browser).any(|b| b.identifier() == browser.identifier()) {
+                    populate_menu(menu, params, e.prefs.language == "en-US");
+                }
             });
         }
 
