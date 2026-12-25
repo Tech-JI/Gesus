@@ -30,7 +30,7 @@ if subprocess.check_output(["dpkg", "--print-architecture"], text=True).strip() 
     raise SystemExit("Build Debian packages on a runner matching the target architecture")
 if arch not in ("amd64", "arm64"):
     raise SystemExit(f"Unsupported Debian architecture: {arch}")
-stage = args.stage.resolve() if args.stage else Path(tempfile.mkdtemp(prefix="gesus-deb-", dir="/tmp"))
+stage = args.stage.resolve() if args.stage else Path(tempfile.mkdtemp(prefix="gesus-deb-"))
 if any(stage.iterdir()):
     raise SystemExit(f"Staging directory must be empty: {stage}")
 app = stage / "opt/gesus"
@@ -39,6 +39,7 @@ required = [
     "gesus-bin",
     "gesus-mcp",
     "libcef.so",
+    "libffmpeg.so",
     "chrome-sandbox",
     "icudtl.dat",
     "resources.pak",
@@ -71,7 +72,15 @@ for f in app.rglob("*"):
     elif f.parent.name == "locales":
         f.chmod(0o644)
 # Strip the package copies only. Original development binaries remain intact.
-for binary in ["gesus-bin", "gesus-mcp", "libcef.so", "libvk_swiftshader.so", "libvulkan.so.1"]:
+binaries = [
+    "gesus-bin",
+    "gesus-mcp",
+    "libcef.so",
+    "libffmpeg.so",
+    "libvk_swiftshader.so",
+    "libvulkan.so.1",
+]
+for binary in binaries:
     if (app / binary).exists():
         subprocess.run(["strip", "--strip-unneeded", str(app / binary)], check=True)
 # Chromium's packaged SUID helper is root-owned by dpkg-deb --root-owner-group.
@@ -99,7 +108,14 @@ for size in (16, 32):
     shutil.copyfile(ROOT / f"crates/desktop/resources/gesus-{size}.png", small)
 docs = stage / "usr/share/doc/gesus"
 docs.mkdir(parents=True)
-for name in ["README.md", "LICENSE", "THIRD_PARTY.md", "cef-rs-LICENSE-MIT.txt", "CREDITS.html"]:
+for name in [
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY.md",
+    "cef-rs-LICENSE-MIT.txt",
+    "CREDITS.html",
+    "LICENSE.txt",
+]:
     if (bundle / name).exists():
         shutil.copyfile(bundle / name, docs / name)
 # Derive ABI requirements from the actual package binaries on the build system.
@@ -109,7 +125,7 @@ source.mkdir()
     "Source: gesus\nSection: web\nPriority: optional\nMaintainer: TechJI\n\nPackage: gesus\nArchitecture: any\nDescription: Gesus campus browser\n"
 )
 cmd = ["dpkg-shlibdeps", "-O", "--ignore-missing-info", "-l" + str(app)]
-for name in ["gesus-bin", "gesus-mcp", "libcef.so", "libvk_swiftshader.so", "libvulkan.so.1"]:
+for name in binaries:
     if (app / name).exists():
         cmd += ["-e" + str(app / name)]
 deps = subprocess.run(cmd, cwd=stage, check=True, text=True, capture_output=True)

@@ -3,7 +3,7 @@ import { chromium } from "playwright-core";
 import { waitForShell } from "./fixtures/shell.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,13 +11,6 @@ import assert from "node:assert/strict";
 const profile = await mkdtemp(join(tmpdir(), "gesus-chrome-"));
 const downloads = join(profile, "test-downloads");
 await mkdir(downloads);
-if (process.platform === "linux") {
-  await writeFile(
-    join(profile, "xdg-open"),
-    '#!/bin/sh\nprintf "%s" "$1" > "$GESUS_PROFILE/opened-url"\n',
-    { mode: 0o700 },
-  );
-}
 let origin;
 const mock = createServer((req, res) => {
   if (req.url.startsWith("/file")) {
@@ -96,9 +89,6 @@ async function launch() {
       env: {
         ...process.env,
         GESUS_PROFILE: profile,
-        ...(process.platform === "linux"
-          ? { PATH: profile + ":" + process.env.PATH }
-          : {}),
         LD_LIBRARY_PATH: dirname(bin),
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -484,7 +474,6 @@ try {
       body: "<!doctype html><title>Lecture fixture</title><p>Recording</p>",
     });
   });
-  assert(await shell.locator("#lecture-help").isHidden());
   await api("browser.navigate", { url: lecture });
   const player = await until(
     () => context.pages().find((p) => p.url() === lecture),
@@ -505,19 +494,42 @@ try {
     }),
     "secure recording",
   );
-  await shell.locator("#lecture-help").click();
-  const handoff = shell.locator('[data-action="lecture-open"]');
-  assert.equal(await handoff.getAttribute("data-url"), lecture);
-  if (process.platform === "linux") {
-    await handoff.click();
-    await until(
-      async () =>
-        (await readFile(join(profile, "opened-url"), "utf8").catch(
-          () => "",
-        )) === lecture,
-      "preserve the player fragment",
+  const sample = await readFile(
+    new URL("./fixtures/avc-aac.mp4", import.meta.url),
+  );
+  await player.evaluate(async (base64) => {
+    const video = document.createElement("video");
+    video.muted = true;
+    document.body.append(video);
+    const media = new MediaSource();
+    video.src = URL.createObjectURL(media);
+    await new Promise((resolve) => (media.onsourceopen = resolve));
+    const buffer = media.addSourceBuffer(
+      'video/mp4; codecs="avc1.42C01E, mp4a.40.2"',
     );
-  }
+    await new Promise((resolve, reject) => {
+      buffer.onupdateend = resolve;
+      buffer.onerror = () => reject(Error("Could not append AVC/AAC segment"));
+      buffer.appendBuffer(
+        Uint8Array.from(atob(base64), (s) => s.charCodeAt(0)),
+      );
+    });
+    media.endOfStream();
+    await video.play();
+    video.currentTime = 0.4;
+  }, sample.toString("base64"));
+  await until(
+    () =>
+      player
+        .locator("video")
+        .evaluate(
+          (video) =>
+            video.currentTime > 0.6 &&
+            video.webkitAudioDecodedByteCount > 0 &&
+            video.getVideoPlaybackQuality().totalVideoFrames > 2,
+        ),
+    "decode AVC/AAC via MediaSource after seeking",
+  );
   assert.deepEqual(errors, []);
   await stop();
   console.log(

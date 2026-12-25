@@ -110,8 +110,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cef-cache
-          key: cef-${{ matrix.label }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cef-${{ matrix.label }}-
+          key: cef-media-${{ matrix.label }}-${{ hashFiles('scripts/prepare_cef.py', 'Cargo.lock') }}
+      - run: python scripts/prepare_cef.py --target ${{ matrix.target }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev libnss3 libatk-bridge2.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libasound2t64 libgtk-3-0t64 dpkg-dev desktop-file-utils xvfb
       - name: Restage CEF runtime files after restoring the Rust cache

@@ -343,13 +343,6 @@ function chrome() {
     .forEach((e) =>
       e.classList.toggle("selected", e.getAttribute("data-route") === route),
     );
-  const playback = $("#lecture-help");
-  playback.hidden =
-    !state.native ||
-    !tab?.url.startsWith(
-      "https://v.sjtu.edu.cn/jy-application-resourcemanage-ui/#/play-center?",
-    );
-  playback.textContent = t("播放帮助");
   const account = $("#account-button");
   if (state.private) {
     account.title = t("隐私浏览");
@@ -901,7 +894,7 @@ async function start() {
   const action = (name: string, ico: string, label: string, id = "") =>
     `<button type="button" ${id ? `id="${id}"` : ""} class="iconbutton" data-action="${name}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
   $("#app").innerHTML =
-    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><datalist id="address-results"></datalist><input id="address" list="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}"><button type="button" id="lecture-help" data-action="lecture-help" hidden></button>${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
+    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><datalist id="address-results"></datalist><input id="address" list="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
       ["home", "home", "首页"],
       ["calendar", "calendar", "校历"],
       ["bookmarks", "star", "书签"],
@@ -1434,30 +1427,6 @@ function bind() {
         prefs.font_size = defaults().font_size;
         theme();
         save();
-        break;
-      case "lecture-help": {
-        const video = document.createElement("video");
-        const formats = [
-          'video/mp4; codecs="avc1.42E01E"',
-          'audio/mp4; codecs="mp4a.40.2"',
-        ];
-        const supported = formats.every(
-          (type) =>
-            video.canPlayType(type) &&
-            window.MediaSource?.isTypeSupported(type),
-        );
-        showDialog(
-          "播放帮助",
-          `<p>如果列表为空或资源获取失败，请先登录交大视频，再回到此页刷新。</p>
-          ${supported ? "" : "<p>当前内核缺少 H.264 或 AAC 支持。请用支持这些格式的浏览器打开课程，可能需要重新登录。</p>"}
-          <div class="surface-actions"><button class="tonal" data-open="https://v.sjtu.edu.cn/">交大视频首页</button>
-          ${state.private ? "" : `<button class="filled" data-action="lecture-open" data-url="${esc(current().url)}">用系统浏览器打开</button>`}</div>`,
-        );
-        break;
-      }
-      case "lecture-open":
-        if (await command("ui.lecture.open", { url: b.dataset.url }))
-          b.closest("dialog")?.close();
         break;
       case "dining":
         openDining(showDialog, state.native);

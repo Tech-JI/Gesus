@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -15,6 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from cef_locales import LANGUAGES
+from versioning import current_version
+
+SAMPLE = Path(__file__).resolve().parents[1] / "desktop/tests/fixtures/avc-aac.mp4"
 
 
 class Page(BaseHTTPRequestHandler):
@@ -22,8 +26,20 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
+        sample = base64.b64encode(SAMPLE.read_bytes()).decode()
         self.wfile.write(
-            b"<!doctype html><title>Gesus package smoke</title><main><h1>Packaged renderer works</h1><input aria-label='smoke input'></main>"
+            f"""<!doctype html><title>Gesus package smoke</title>
+            <main><h1>Starting playback</h1><input aria-label="smoke input">
+            <video muted playsinline src="data:video/mp4;base64,{sample}"></video></main>
+            <script>
+            const video = document.querySelector("video");
+            const status = document.querySelector("h1");
+            video.onended = () => {{
+              status.textContent = video.getVideoPlaybackQuality().totalVideoFrames > 2 &&
+                video.webkitAudioDecodedByteCount > 0 ? "AVC and AAC decoded" : "Missing frames or audio";
+            }};
+            video.play().catch(error => status.textContent = error.message);
+            </script>""".encode()
         )
 
     def log_message(self, *_):
@@ -33,7 +49,7 @@ class Page(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", default=current_version().version)
     args = parser.parse_args()
     bundle = args.bundle.resolve()
     if (bundle / "Gesus.app").exists():
@@ -52,9 +68,9 @@ def main() -> None:
             profile = Path(temporary)
             (profile / "preferences.json").write_text(json.dumps({"language": language}))
             env = os.environ | {"GESUS_PROFILE": str(profile)}
-            flags = ["--disable-gpu", "--force-device-scale-factor=1"]
+            flags = ["--force-device-scale-factor=1"]
             if os.name != "nt" and not (bundle / "Gesus.app").exists():
-                flags += ["--ozone-platform=x11"]
+                flags += ["--disable-gpu", "--ozone-platform=x11"]
             with (profile / "native.log").open("wb") as log:
                 process = subprocess.Popen([str(binary), *flags], cwd=bundle, env=env, stdout=log, stderr=log)
                 try:
@@ -94,11 +110,11 @@ def main() -> None:
                     )["tab_id"]
                     for _ in range(100):
                         snapshot = api("browser.snapshot", {"tab_id": tab})
-                        if "Packaged renderer works" in json.dumps(snapshot):
+                        if "AVC and AAC decoded" in json.dumps(snapshot):
                             break
                         time.sleep(0.2)
                     else:
-                        raise RuntimeError("Packaged renderer failed to load the fixture")
+                        raise RuntimeError(f"Packaged renderer could not play AVC/AAC: {snapshot}")
                     api("window.close")
                     if process.wait(timeout=30) != 0:
                         raise RuntimeError("Browser did not exit cleanly")
