@@ -1,0 +1,40 @@
+name: Bug report
+description: Report reproducible browser or dashboard behavior
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security issues, follow SECURITY.md. Omit cookies, tokens, personal calendar links, profiles and private URLs.
+  - type: input
+    id: environment
+    attributes:
+      label: Gesus version, OS and CPU architecture
+      placeholder: Development build on Ubuntu 24.04 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did this happen?
+      options:
+        - Desktop application
+        - UI preview
+        - Build or packaging
+        - MCP bridge
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest example that shows the problem in a fresh profile.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -16 336 336" width="1024" height="1024">
+  <title>Gesus · Blue Tiger</title>
+  <defs>
+    <linearGradient id="blue" x2="0.25" y2="1">
+      <stop stop-color="#54aaff"/>
+      <stop offset="1" stop-color="#2470e9"/>
+    </linearGradient>
+    <linearGradient id="yellow" x2="0.2" y2="1">
+      <stop stop-color="#ffe568"/>
+      <stop offset="1" stop-color="#ffbd24"/>
+    </linearGradient>
+    <path id="head" d="M71 90C37 67 52 16 93 17Q112 17 123 32Q173 15 224 32C250 1 300 22 294 64Q292 80 275 92C307 177 254 228 173 228S41 175 71 90Z"/>
+    <path id="scarf" d="M98 199C76 235 122 277 184 273C253 268 285 225 268 188Z"/>
+    <path id="tail" d="M182 222Q194 254 188 293Q215 301 240 287Q237 245 224 208Z"/>
+    <path id="sleeve" d="M100 206C72 215 47 267 67 286C84 303 124 284 149 248L127 215Z"/>
+    <path id="paw" fill-rule="evenodd" d="M116 228C110 221 98 213 100 207C102 199 110 202 119 212C113 200 106 190 114 187C122 183 126 194 132 207C129 193 126 182 134 181C143 179 143 194 146 205C146 192 149 184 156 186C163 188 159 203 158 210C178 204 189 219 181 231C177 254 151 267 130 255Q116 247 116 228ZM173 229C169 219 157 218 152 226C145 239 159 247 173 229Z"/>
+    <path id="spark" d="M25 196Q34 215 51 217Q37 225 36 244Q27 226 11 224Q25 217 25 196Z"/>
+    <path id="whiskers" d="M108 148Q75 123 39 143M104 159Q69 143 41 168M103 170Q67 165 44 193M240 148Q269 123 309 135M244 159Q276 142 308 162M245 170Q282 165 308 191"/>
+  </defs>
+  <g stroke="#101d38" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <g stroke="#fff" stroke-width="14">
+      <use href="#spark"/>
+      <use href="#scarf"/>
+      <use href="#tail"/>
+      <use href="#sleeve"/>
+      <g transform="rotate(-12 173 134)">
+        <use href="#head"/>
+        <use href="#whiskers"/>
+      </g>
+    </g>
+    <use href="#spark" fill="url(#yellow)" stroke-width="5"/>
+    <use href="#scarf" fill="url(#yellow)"/>
+    <path d="M121 240Q209 279 269 205Q260 239 226 250L221 226Z" stroke="none" fill="#efa421"/>
+    <use href="#tail" fill="url(#yellow)"/>
+    <path d="M188 232L227 222L232 240L191 250Z" fill="#f4a325" stroke="none"/>
+    <path stroke-width="4.5" d="M211 259C205 254 197 261 199 270S214 280 213 267L208 268M229 257C219 250 212 269 224 272Q228 273 231 269"/>
+    <use href="#sleeve" fill="url(#blue)"/>
+    <path fill="#134fa8" stroke="none" d="M78 239Q85 281 131 265Q106 289 78 288Q57 279 78 239ZM88 225L120 228L82 237Z"/>
+    <g transform="rotate(-12 173 134)">
+      <use href="#head" fill="url(#blue)"/>
+      <path fill="#b9e7ff" stroke-width="5" d="M84 71C63 51 83 27 104 46ZM262 71C282 51 263 27 241 46Z"/>
+      <path fill="#12499d" stroke="none" d="M121 59Q170 18 222 59Q172 43 121 59ZM139 78Q172 49 202 78Q172 71 139 78ZM70 104Q89 90 108 93Q88 104 66 130ZM276 104Q253 90 237 93Q261 109 281 130Z"/>
+      <g fill="#fff" stroke-width="5">
+        <ellipse cx="134" cy="114" rx="25" ry="41"/>
+        <ellipse cx="214" cy="114" rx="25" ry="41"/>
+      </g>
+      <ellipse cx="211" cy="119" rx="17" ry="31" fill="#101d38" stroke="none"/>
+      <circle cx="205" cy="106" r="8" stroke="none" fill="#fff"/>
+      <path d="M122 105L144 109L124 121" stroke-width="7"/>
+      <path fill="white" stroke-width="5" d="M173 139C124 116 81 136 84 177C87 210 130 228 173 228C221 228 264 209 264 174C264 137 223 118 173 139Z"/>
+      <use href="#whiskers" stroke-width="5"/>
+      <path d="M164 170C161 194 165 207 174 207C184 207 187 191 184 170L174 163Z" fill="#ff8490" stroke-width="5"/>
+      <path d="M173 145V163C159 176 133 171 128 151M173 163C189 176 216 170 220 151M119 156L133 147M215 147L228 154" stroke-width="5.5"/>
+      <ellipse cx="173" cy="136" rx="18" ry="13" fill="url(#yellow)" stroke-width="5"/>
+    </g>
+    <circle cx="161" cy="230" r="13" fill="url(#yellow)" stroke="none"/>
+    <use href="#paw" fill="white" stroke-width="5.5"/>
+    <path d="M157 210L150 214M181 231Q175 225 171 232" stroke-width="5"/>
+  </g>
+</svg>

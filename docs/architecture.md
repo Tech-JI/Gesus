@@ -1,0 +1,45 @@
+# Architecture
+
+| Location               | Responsibility                                                          |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `crates/core`          | Profile selection, settings, URL validation and version comparison      |
+| `crates/desktop`       | CEF lifecycle, windows, native views, campus adapters and local control |
+| `crates/mcp`           | Optional stdio client bridge to a running instance                      |
+| `desktop/src`          | TypeScript browser shell, dashboard, localization and calendar worker   |
+| `desktop/public/fonts` | Embedded typefaces and licenses                                         |
+| `desktop/tests`        | Unit tests, Playwright checks and local native fixtures                 |
+| `scripts`              | Launch, repository checks, packaging, smoke tests and release tooling   |
+
+## Build and runtime
+
+Rust launches the bundled CEF runtime, manages native windows and sessions, and implements the campus and MCP adapters. Vite compiles the TypeScript shell into static assets that run inside Chromium. Python coordinates development builds, packaging and regression tests. Installed builds run without Python or Node.js.
+
+## Windows and navigation
+
+Each window owns a shell, active tab, dock geometry and transient panels. Regular windows share a profile, downloads and campus adapters. Alloy BrowserViews render ordinary websites. The extension manager uses a persistent Chrome BrowserView. Detaching a tab moves the existing view so its page state survives the transfer.
+
+The trusted shell has a persistent CEF request context under `Shell` inside the profile, separate from the sites and extensions context. Startup waits for context initialization before creating the shell. The extension manager reapplies each window’s content bounds during native layout, keeping its Chrome view below the browser controls. Switching to an internal page hides the retained view.
+
+The shell renders internal `gc://` routes. Each tab keeps internal history alongside Chromium's web history. Returning from an internal page can reveal a retained live view. The native shell receives an embedded build through a session-specific loopback URL. Requests to the command endpoint require the session token.
+
+## Private sessions
+
+Each private window runs in its own `--private` process. A regular parent passes the interface language and search provider, leaving profile paths, startup URLs and debugging flags behind. The process uses fresh preferences and a unique temporary root for Chromium installation files, locks and the trusted shell. Normal shutdown removes the temporary root. A forced termination can leave temporary runtime files behind.
+
+The engine creates an explicit off-the-record request context for web content and checks its cache path before opening the window. Web views require that context. A separate shell context avoids sharing a CEF theme observer. Private sessions skip cookie capture, Canvas polling, session restore, history and download metadata writes. The local command server exposes only the actions required for private browsing to the authenticated shell. It rejects external calls and never publishes a control file.
+
+The Linux private-window test runs a regular and a private process against the same loopback fixture. It checks HttpOnly cookies, local storage, popups, absence of fixture markers in the temporary profile, normal shutdown and a fresh session.
+
+## Dashboard
+
+`model.ts` defines the available widgets and size bounds. `widget-gestures.ts` previews pointer changes and commits them on release. Widths use two, three or six tracks on a six-column grid. Rows are 48 pixels tall with 12-pixel gaps. The packer in `layout.ts` tracks the first free row of each column. It respects a manually chosen starting column and otherwise chooses the highest available position. A drop preview uses the same algorithm. A short settling animation follows the release velocity unless reduced motion is enabled. The task divider stores its preferred percentage separately from card geometry. CSS reserves space for the list and switches to a stacked view below 365 pixels. Narrow windows collapse to one column without replacing stored widths. Container queries adapt the contents to each widget. The Rust validator applies the same limits to saved settings. Layout files contain dock settings, theme, selected shortcut IDs and widget geometry.
+
+`hall.ts` projects the GCHome Longbin Hall model onto a canvas. It caches the architectural strokes, draws particles separately and releases observers and animation callbacks when the page changes.
+
+## Data boundaries
+
+The profile contains Chromium data, history, bookmarks, preferences, cached campus credentials and Canvas data. Set `GESUS_PROFILE` to override the default directory. The legacy `GC_BROWSER_PROFILE` and existing GC Browser profiles remain supported.
+
+The campus adapter observes SJTU cookies and uses matching sessions for synchronization. A worker normalizes Canvas and ICS events. Announcement dismissals are keyed by Canvas user and announcement ID. Local course drafts, tasks and notes belong to the browser profile. A shared device should use separate profiles for separate people.
+
+The optional `gesus-mcp` executable reads the running profile's `control.json` and communicates over stdio with its client. Page operations use snapshot revisions and element references. Treat page contents as untrusted input. Keep the bridge disabled unless a trusted local client needs it.

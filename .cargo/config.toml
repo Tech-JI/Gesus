@@ -1,0 +1,3 @@
+[env]
+# Reuse the pinned CEF runtime across check/build/MCP feature graphs.
+CEF_PATH = { value = "target/cef-cache", relative = true }

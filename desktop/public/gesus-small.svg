@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Gesus · Blue Tiger</title>
+  <g transform="rotate(-9 64 64)" stroke="#101d38" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#439bff" d="M15 51C-5 33 19 4 39 23Q64 13 89 23C109 4 133 33 113 51C129 95 97 114 64 114S-1 95 15 51Z"/>
+    <path stroke="none" fill="#bce8ff" d="M22 39Q12 25 30 30ZM106 39Q116 25 98 30Z"/>
+    <path stroke="none" fill="#10469c" d="M34 37Q64 13 94 37Q64 30 34 37ZM15 52L31 47L11 65ZM113 52L97 47L117 65Z"/>
+    <ellipse fill="#fff" cx="44" cy="57" rx="12" ry="18" stroke-width="3"/>
+    <ellipse fill="#fff" cx="84" cy="57" rx="12" ry="18" stroke-width="3"/>
+    <ellipse fill="#101d38" stroke="none" cx="83" cy="60" rx="8" ry="14"/>
+    <circle fill="#fff" stroke="none" cx="80" cy="53" r="4"/>
+    <path d="M38 53L49 56L39 62" fill="none"/>
+    <path fill="#fff" stroke-width="4" d="M64 68C-1 49 9 114 64 114S129 49 64 68Z"/>
+    <path fill="#ff7b80" stroke-width="3" d="M57 83Q55 104 65 104Q73 104 71 83L64 78Z"/>
+    <path fill="none" stroke-width="4" d="M41 77Q51 90 64 79Q77 90 87 77M64 78V70M5 76L25 78M103 78L123 76"/>
+    <ellipse fill="#ffca32" cx="64" cy="68" rx="10" ry="7" stroke-width="3"/>
+  </g>
+</svg>

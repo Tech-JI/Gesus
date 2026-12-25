@@ -1,0 +1,2063 @@
+import { installHistory } from "./history";
+import { installPointerTabs } from "./pointer-tabs";
+import { TAB_MIME, parseTabDrag, legacyTabMarker } from "./tab-drag";
+import "./style.css";
+import "./browser.css";
+import { icon, escapeHTML as esc } from "./icons";
+import { downloadText, exportBookmarks, readBookmarks } from "./bookmark-files";
+import { t, setLanguage, localize, locale, accountStatus } from "./i18n";
+import { settingsView, managerView, downloadRows } from "./browser-pages";
+import { surfaceKind, startSurface } from "./surface";
+import { api } from "./native";
+import {
+  availableWidget,
+  catalog,
+  defaults,
+  reorder,
+  sanitizeLayout,
+} from "./model";
+import { shanghaiDay, shiftMonth } from "./calendar";
+import { calendarView } from "./calendar-view";
+import { todoView, type TodoViewState } from "./canvas-view";
+import { addDays } from "./calendar";
+import { periodRange, type CanvasData } from "./canvas-data";
+let todoState: TodoViewState = {
+  day: shanghaiDay(),
+  mode: "week",
+  tab: "tasks",
+  adding: false,
+};
+let canvasSourceRevision = -1,
+  canvasProcessing = false,
+  campusSignature = "",
+  campusRenderPending = false;
+
+import { teachingWeeks, upcomingView } from "./dashboard";
+import { shortcuts, shortcutIcon } from "./shortcuts";
+import { mountHall } from "./hall";
+import { pack } from "./layout";
+import { installWidgetGestures } from "./widget-gestures";
+import { limits, sizeWidget } from "./model";
+import "./dashboard.css";
+import "./campus.css";
+import { installActivity, activityBody, syncActivity } from "./activities-view";
+import { diningBody, openDining, updateDining } from "./dining";
+import { installStudy, studyClick, studyWidget, syncStudy } from "./study-view";
+function updateCampus() {
+  if (state.private) return;
+  if (!["home", "campus"].includes(route)) return;
+  if (state.native) void updateDining();
+  syncStudy();
+  syncActivity();
+}
+let disposeHall: (() => void) | undefined;
+let widgetBusy = () => false;
+let focusEnd = 0;
+import type { BrowserState, Preferences, Edge, Widget } from "./types";
+let calendarSelected = shanghaiDay(),
+  calendarMonth = calendarSelected.slice(0, 7);
+let state: BrowserState,
+  prefs: Preferences,
+  editing = false,
+  route = "",
+  tabSignature = "",
+  saveTimer: ReturnType<typeof setTimeout>,
+  focusSeconds = 1500,
+  focusRunning = false;
+let isPointerTabDrag = () => false;
+let tabBoundsSignature = "";
+let localNow = new Date();
+let settingsSection = "appearance",
+  bookmarkFolder = "*";
+let renderedRevision = 0;
+let renderedURL = "",
+  chromeSignature = "";
+let basePrefs: Preferences,
+  dirtyPrefs = new Set<keyof Preferences>();
+let saveQueue: Promise<unknown> = Promise.resolve();
+const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
+function toast(s: string) {
+  $("#toast").textContent = t(s);
+  $("#toast").classList.add("show");
+  setTimeout(() => $("#toast").classList.remove("show"), 3500);
+}
+async function command(method: string, params: unknown = {}) {
+  try {
+    if (
+      method === "window.close" ||
+      (method === "browser.tabs" &&
+        (params as { action?: string }).action === "close")
+    )
+      await flush();
+    const v = await api(method, params);
+    await refresh();
+    return v;
+  } catch (e) {
+    toast(String(e));
+    return null;
+  }
+}
+function save() {
+  clearTimeout(saveTimer);
+  for (const key of Object.keys(prefs) as (keyof Preferences)[]) {
+    if (
+      key !== "history" &&
+      JSON.stringify(prefs[key]) !== JSON.stringify(basePrefs?.[key])
+    )
+      dirtyPrefs.add(key);
+  }
+  saveTimer = setTimeout(flush, 200);
+}
+function flush() {
+  clearTimeout(saveTimer);
+  if (!dirtyPrefs.size) return saveQueue;
+  const patch = Object.fromEntries(
+    [...dirtyPrefs].map((key) => [key, structuredClone(prefs[key])]),
+  );
+  saveQueue = saveQueue.then(async () => {
+    try {
+      const result = await api("preferences.patch", patch);
+      for (const [key, value] of Object.entries(patch)) {
+        if (
+          JSON.stringify(prefs[key as keyof Preferences]) ===
+          JSON.stringify(value)
+        ) {
+          dirtyPrefs.delete(key as keyof Preferences);
+          (basePrefs as any)[key] = structuredClone(result.prefs[key]);
+        }
+      }
+    } catch (e) {
+      toast("保存失败，" + String(e));
+    }
+  });
+  return saveQueue;
+}
+function theme() {
+  setLanguage(prefs.language);
+  const selected =
+    prefs.theme === "system"
+      ? matchMedia("(prefers-color-scheme:dark)").matches
+        ? "dark"
+        : "light"
+      : prefs.theme;
+  if (document.documentElement.dataset.theme !== selected)
+    document.documentElement.dataset.theme = selected;
+}
+function current() {
+  return state.tabs.find((t) => t.id === state.active) || state.tabs[0];
+}
+async function navigate(url: string, newTab = false) {
+  const method = newTab ? "browser.tabs" : "browser.navigate";
+  await command(method, newTab ? { action: "create", url } : { url });
+}
+function placeDocks() {
+  if (!prefs) return;
+  const rect = { x: 0, y: 40, width: innerWidth, height: innerHeight - 40 };
+  document.documentElement.dataset.tabsEdge = prefs.tabs.visible
+    ? prefs.tabs.edge
+    : "hidden";
+  for (const key of ["tabs", "toolbar", "sidebar"] as const) {
+    const d = prefs[key],
+      el = $("#" + key);
+    el.hidden = !d.visible;
+    if (!d.visible) continue;
+    el.dataset.edge = d.edge;
+    if (key === "tabs" && d.edge === "top") {
+      Object.assign(el.style, {
+        left: "44px",
+        top: "0",
+        width: Math.max(80, innerWidth - 188) + "px",
+        height: "40px",
+      });
+      continue;
+    }
+    el.dataset.edge = d.edge;
+    const vertical = d.edge === "left" || d.edge === "right";
+    const thickness = vertical
+      ? key === "tabs"
+        ? 192
+        : key === "toolbar"
+          ? 62
+          : 68
+      : key === "tabs"
+        ? 40
+        : key === "toolbar"
+          ? 46
+          : 48;
+    let x = rect.x,
+      y = rect.y,
+      w = rect.width,
+      h = rect.height;
+    if (vertical) {
+      w = thickness;
+      if (d.edge === "right") x += rect.width - w;
+      else rect.x += w;
+      rect.width -= w;
+    } else {
+      h = thickness;
+      if (d.edge === "bottom") y += rect.height - h;
+      else rect.y += h;
+      rect.height -= h;
+    }
+    Object.assign(el.style, {
+      left: x + "px",
+      top: y + "px",
+      width: w + "px",
+      height: h + "px",
+    });
+  }
+  const bookmarks = $("#bookmark-bar");
+  bookmarks.hidden = !prefs.show_bookmarks_bar;
+  if (prefs.show_bookmarks_bar) {
+    Object.assign(bookmarks.style, {
+      left: rect.x + "px",
+      top: rect.y + "px",
+      width: rect.width + "px",
+      height: "30px",
+    });
+    rect.y += 30;
+    rect.height -= 30;
+  }
+  const content = $("#content");
+  Object.assign(content.style, {
+    left: rect.x + "px",
+    top: rect.y + "px",
+    width: Math.max(0, rect.width) + "px",
+    height: Math.max(0, rect.height) + "px",
+  });
+  void api("viewport", rect).catch(() => {});
+  const page = content.firstElementChild as HTMLElement | null;
+  if (page) page.style.zoom = String((current()?.zoom || 100) / 100);
+
+  publishLoginBounds();
+  requestAnimationFrame(publishTabBounds);
+}
+function publishTabBounds() {
+  const bar = $("#tabs").getBoundingClientRect();
+  const payload = {
+    bar: { x: bar.x, y: bar.y, width: bar.width, height: bar.height },
+    tabs: [...document.querySelectorAll<HTMLElement>("#tabs [data-tab]")].map(
+      (el) => ({
+        id: Number(el.dataset.tab),
+        ...el.getBoundingClientRect().toJSON(),
+      }),
+    ),
+  };
+  const signature = JSON.stringify(payload);
+  if (signature === tabBoundsSignature) return;
+  tabBoundsSignature = signature;
+  void api("tabs.geometry", payload).catch(() => {});
+}
+function displayAddress() {
+  const url = current()?.url || "gc://home";
+  return state.private && url === "gc://home" ? "" : url;
+}
+function chrome() {
+  if (isPointerTabDrag()) return;
+  chromeSignature = JSON.stringify([
+    state.tabs,
+    state.active,
+    state.auth,
+    prefs.show_bookmarks_bar,
+    prefs.bookmarks,
+    prefs.language,
+  ]);
+  const tab = current();
+  $("#sidebar").innerHTML = [
+    ["home", "home", "首页"],
+    ["calendar", "calendar", "校历"],
+    ["bookmarks", "star", "书签"],
+    ["history", "history", "历史"],
+    ["downloads", "download", "下载"],
+    ["settings", "settings", "设置"],
+  ]
+    .map(
+      ([id, ico, label]) =>
+        `<button data-route="${id}" title="${t(label)}">${icon(ico)}<small>${t(label)}</small></button>`,
+    )
+    .join("");
+  for (const [selector, label] of [
+    ["#back", "后退"],
+    ["#forward", "前进"],
+    ["#reload", "刷新"],
+    ["#bookmark-button", "收藏当前页面"],
+    ['[data-action="menu"]', "浏览器菜单"],
+    ['[data-action="downloads-popup"]', "下载"],
+    [".tab-search", "搜索标签页"],
+  ]) {
+    const button = $(selector);
+    button.title = t(label);
+    button.setAttribute("aria-label", t(label));
+  }
+  $("#address").setAttribute("aria-label", t("网址或搜索"));
+  const titles: Record<string, string> = {
+    home: state.private ? "空白页" : "学院首页",
+    settings: "设置",
+    calendar: "校历",
+    bookmarks: "书签管理器",
+    history: "浏览历史",
+    downloads: "下载",
+    automation: "高级设置",
+    reading: "稍后阅读",
+  };
+  $("#tabs").innerHTML =
+    state.tabs
+      .map((row) => {
+        const label = row.url.startsWith("gc://")
+          ? t(titles[row.url.slice(5).split("/")[0]] || row.title)
+          : row.title;
+        return `<div class="tab ${row.id === state.active ? "active" : ""} ${row.pinned ? "pinned" : ""}" data-tab="${row.id}" draggable="false" title="${esc(label)}"><span class="favicon ${row.loading ? "is-loading" : ""}">${row.loading ? icon("reload") : state.private ? icon(row.url.startsWith("gc://") ? "shield" : "globe") : row.url.startsWith("gc://") ? '<img src="./gesus-small.svg" alt="">' : row.favicon ? `<img referrerpolicy="no-referrer" src="${esc(row.favicon)}" alt="">` : icon("globe")}</span><span class="tab-title" data-user-content>${esc(label || row.url)}</span>${row.muted ? `<span class="tab-muted">${icon("mute")}</span>` : ""}<button data-close="${row.id}" aria-label="${t("关闭")} ${esc(label)}">${icon("close")}</button></div>`;
+      })
+      .join("") +
+    `<button class="newtab iconbutton" data-action="new" aria-label="${t("新建标签页")}">${icon("plus")}</button>`;
+  $("#bookmark-bar").innerHTML =
+    prefs.bookmarks
+      .filter((b) => !b.folder)
+      .map(
+        (b) =>
+          `<button data-open="${esc(b.url)}" title="${esc(b.url)}">${icon("globe")}<span data-user-content>${esc(b.title)}</span></button>`,
+      )
+      .join("") +
+    `<button class="all-bookmarks" data-route="bookmarks">${icon("folder")}<span>${t("书签管理器")}</span></button>`;
+  $("#bookmark-button").classList.toggle(
+    "is-bookmarked",
+    prefs.bookmarks.some((b) => b.url === tab?.url),
+  );
+  if (document.activeElement?.id !== "address")
+    ($("#address") as HTMLInputElement).value = displayAddress();
+  ($("#back") as HTMLButtonElement).disabled = !tab?.back;
+  ($("#forward") as HTMLButtonElement).disabled = !tab?.forward;
+  $("#reload").innerHTML = icon(tab?.loading ? "close" : "reload");
+  $("#reload").title = t(tab?.loading ? "停止加载" : "刷新");
+  $("#reload").setAttribute("aria-label", $("#reload").title);
+  document
+    .querySelectorAll("[data-route]")
+    .forEach((e) =>
+      e.classList.toggle("selected", e.getAttribute("data-route") === route),
+    );
+  const account = $("#account-button");
+  if (state.private) {
+    account.title = t("隐私浏览");
+  } else {
+    account.dataset.status = state.auth?.status || "signed_out";
+    account.title = `${state.auth?.name || "jAccount"} · ${accountStatus(state.auth?.status)}`;
+  }
+  account.setAttribute("aria-label", account.title);
+  localize($("#toolbar"));
+  $("#status").textContent = state.native
+    ? "本机配置 · Chromium"
+    : "网页预览 · 未连接桌面引擎";
+  $("#currentpage").textContent = tab?.loading
+    ? "正在加载…"
+    : tab?.url.startsWith("gc://")
+      ? "Gesus"
+      : tab?.url || "";
+  requestAnimationFrame(publishTabBounds);
+}
+function widgetHead(w: Widget) {
+  const l = limits(w.id);
+  return `<div class="widget-head"><h2>${catalog[w.id].title}</h2>${
+    editing
+      ? `<div class="widget-controls"><button class="drag-handle" title="拖拽组件排序" aria-label="拖拽组件排序">⠿</button><button data-move="${w.id}" data-direction="-1" title="向前移动">←</button><button data-move="${w.id}" data-direction="1" title="向后移动">→</button><select data-width="${w.id}" aria-label="组件宽度">${[
+          1, 2, 3,
+        ]
+          .slice(0, l.width)
+          .map(
+            (n) =>
+              `<option value="${n}" ${w.width === n ? "selected" : ""}>${["紧凑", "宽", "整行"][n - 1]}</option>`,
+          )
+          .join(
+            "",
+          )}</select><select data-height="${w.id}" aria-label="组件高度">${Array.from(
+          { length: l.max - l.min + 1 },
+          (_, i) => l.min + i,
+        )
+          .map(
+            (n) =>
+              `<option value="${n}" ${w.height === n ? "selected" : ""}>${n * 60 - 12}px</option>`,
+          )
+          .join(
+            "",
+          )}</select><button data-hide="${w.id}" title="隐藏组件">×</button></div>`
+      : w.id === "activities"
+        ? `<button class="textbutton" data-action="activity-settings" aria-label="${locale() === "en-US" ? "Activity preferences" : "第二课堂偏好"}">${icon("settings")}</button>`
+        : w.id === "schedule"
+          ? `<button class="textbutton" data-study="log">${locale() === "en-US" ? "GC registration" : "GC 选课记录"} ↗</button>`
+          : w.id === "links"
+            ? `<button class="textbutton" data-action="edit-shortcuts">自定义入口</button>`
+            : w.id === "notes"
+              ? '<span class="widget-marker">自动保存</span>'
+              : ""
+  }</div>`;
+}
+function renderWidget(id: string): string {
+  const day = localNow.toLocaleDateString("sv-SE", {
+    timeZone: "Asia/Shanghai",
+  });
+  switch (id) {
+    case "calendar":
+      return teachingWeeks(day);
+    case "upcoming":
+      return upcomingView(day, state.campus?.canvas?.data.events || []);
+    case "assignments":
+      return todoView(state, prefs, todoState, day);
+    case "activities":
+      return activityBody(state, prefs);
+    case "dining":
+      return diningBody(state.native);
+    case "schedule":
+    case "degree":
+      return studyWidget(id);
+    case "links":
+      return `<div class="shortcut-row" style="--count:${Math.max(1, prefs.quick_links.length)}">${
+        prefs.quick_links
+          .map((id) => shortcuts.find((s) => s.id === id))
+          .filter(Boolean)
+          .map(
+            (s) =>
+              `<button ${s!.id === "jwb-dining" ? 'data-action="dining"' : `data-open="${s!.url}"`} title="${s!.label}">${shortcutIcon(s!.id)}<span>${s!.label}</span></button>`,
+          )
+          .join("") || '<button data-action="edit-shortcuts">添加入口</button>'
+      }</div>`;
+    case "notes":
+      return `<textarea id="notes" aria-label="本机便签" placeholder="想法、备忘、下一件小事…">${esc(prefs.notes)}</textarea>`;
+    case "todos":
+      return `<div class="todos">${prefs.todos.map((t) => `<div><label><input type="checkbox" data-todo="${esc(t.id)}" ${t.done ? "checked" : ""}><span class="${t.done ? "done" : ""}">${esc(t.text)}</span></label><button data-edit-todo="${esc(t.id)}" title="编辑">${icon("edit")}</button><button data-delete-todo="${esc(t.id)}" aria-label="删除待办">×</button></div>`).join("")}</div><form id="todo-form"><input id="todo-text" placeholder="添加一件小事…" aria-label="新待办" maxlength="300"><button aria-label="添加待办">＋</button></form>`;
+    case "clock":
+      return `<div class="clock" id="clock">${localNow.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</div><p class="micro">${localNow.toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" })}</p>`;
+    case "focus":
+      return `<div class="clock" id="focus-time">${timeText()}</div><div class="focus-actions"><button class="filled" data-action="focus">${focusRunning ? "暂停" : "开始专注"}</button><button class="tonal" data-action="focus-reset">重置</button></div><p class="micro">25 分钟 · 仅本次会话计时</p>`;
+    case "countdown":
+      return `<div class="countdown">${prefs.countdown_date ? Math.round((Date.parse(prefs.countdown_date) - Date.parse(day)) / 86400000) : "—"}<small>天</small></div><input class="minimal" id="countdown-title" placeholder="期待的日子" value="${esc(prefs.countdown_title)}"><input type="date" id="countdown-date" aria-label="倒计时日期" value="${esc(prefs.countdown_date)}"><button class="textbutton" data-action="clear-countdown">清空倒计时</button>`;
+    case "bookmarks":
+      return (
+        linkList(prefs.bookmarks.slice(0, 12)) +
+        `<button class="textbutton section-link" data-route="bookmarks">书签管理器</button>`
+      );
+    case "reading":
+      return (
+        linkList(
+          prefs.reading.slice(0, 12),
+          "在网页菜单中选择“加入稍后阅读”。",
+        ) +
+        `<button class="textbutton section-link" data-route="reading">${t("全部")}</button>`
+      );
+    case "downloads":
+      return (
+        downloadRows(state, true) +
+        `<button class="textbutton section-link" data-route="downloads">${t("全部")}</button>`
+      );
+    case "connections":
+      return `<div class="service-status"><div><span>jAccount</span><small>${accountStatus(state.auth?.status)}</small></div><div><span>Canvas ICS</span><small>${state.canvas?.subscribed ? t("● ICS 已接入") : t("○ ICS 未接入")}</small></div></div><button class="tonal" data-action="account">${t("校园账号")}</button>`;
+    case "search":
+      return `<form class="widget-search" id="widget-search"><input placeholder="搜索，或输入网址" aria-label="首页搜索"><button class="filled">搜索 ↗</button></form>`;
+    default:
+      return "";
+  }
+}
+function linkList(
+  links: { title: string; url: string }[],
+  text = "收藏的网页会显示在这里。",
+) {
+  return links.length
+    ? `<div class="linklist">${links.map((l) => `<button data-open="${esc(l.url)}"><span data-user-content>${esc(l.title)}</span><span>${icon("external")}</span></button>`).join("")}</div>`
+    : `<p class="micro">${text}</p>`;
+}
+function home() {
+  const positioned = pack(prefs.widgets);
+  return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : ""}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? '<div class="edit-notice">拖动标题放入空位，拉动边框调整大小，Esc 取消。<button class="textbutton" data-action="presets">选择布局预设</button></div>' : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
+    .filter((w) => w.enabled && availableWidget(w.id))
+    .map(sizeWidget)
+    .map(
+      (w) =>
+        `<section class="widget" data-widget="${w.id}" data-width="${w.width}" style="--rows:${w.height};--col:${positioned.get(w.id)!.x};--row:${positioned.get(w.id)!.y};--split:${w.split || 24}%">${widgetHead(w)}<div class="widget-body">${renderWidget(w.id)}</div>${["e", "s", "se"].map((edge) => `<i aria-hidden="true" data-resize="${edge}"></i>`).join("")}</section>`,
+    )
+    .join(
+      "",
+    )}</div>${!prefs.widgets.some((w) => w.enabled && availableWidget(w.id)) ? '<div class="empty-large"><h2>留一点空间给自己。</h2><p>从组件库中选择需要的信息。</p><button class="filled" data-action="library">添加组件</button></div>' : ""}`;
+}
+function settings() {
+  return settingsView(prefs, state, settingsSection);
+}
+function automation() {
+  return `<div class="pagehead"><div class="eyebrow">SETTINGS / ADVANCED</div><h1>外部工具，连接这里。</h1><p>浏览器提供接口，由你选择的客户端调用。</p></div><section class="panel"><div class="setting-row"><span>MCP 控制接口<small>仅本机连接，默认关闭</small></span><input type="checkbox" data-pref="mcp_enabled" ${prefs.mcp_enabled ? "checked" : ""}></div><p>安装目录中的 gesus-mcp 通过标准输入输出连接当前本机配置。</p>${state.mcp_path ? `<pre id="mcp-config">${esc(JSON.stringify({ mcpServers: { gesus: { command: state.mcp_path, args: ["--profile", state.profile_dir] } } }, null, 2))}</pre><button class="tonal" data-action="copy-mcp">${locale() === "en-US" ? "Copy configuration" : "复制客户端配置"}</button>` : `<p>${locale() === "en-US" ? "Install gesus-mcp alongside the desktop executable." : "请将 gesus-mcp 安装在浏览器可执行文件旁。"}</p>`}<p class="micro">${locale() === "en-US" ? "Only connect trusted clients. They can read pages, source, resources and academic records, and interact with websites as you." : "仅连接可信客户端。启用后可读取页面、源码、资源及个人教务信息，也能以你的身份操作网站。"}</p><button class="outlined" data-action="stop-agent">停止并关闭接口</button></section><section class="panel"><h2>最近调用</h2>${
+    state.events.length
+      ? state.events
+          .slice(-12)
+          .reverse()
+          .map(
+            (e) =>
+              `<div class="logrow"><time>${new Date(e.time * 1000).toLocaleTimeString()}</time><code>${esc(e.method)}</code><span>标签 ${e.tab_id}</span></div>`,
+          )
+          .join("")
+      : '<p class="micro">尚无外部调用。</p>'
+  }</section>`;
+}
+function listPage(kind: string) {
+  return managerView(kind, { ...state, prefs }, bookmarkFolder);
+}
+function render() {
+  campusRenderPending = false;
+  const tab = current();
+  renderedRevision = tab?.revision;
+  renderedURL = tab?.url || "";
+  const next = tab?.url.startsWith("gc://")
+    ? tab.url.slice(5).split("/")[0]
+    : "web";
+  const changed = next !== route;
+  route = next;
+  $("#content").dataset.route = route;
+  if (route === "settings")
+    settingsSection = current().url.split("/")[3] || "appearance";
+  const content = $("#content");
+  disposeHall?.();
+  disposeHall = undefined;
+  const managerFilter = !changed
+    ? document.querySelector<HTMLInputElement>("#manager-search")?.value
+    : "";
+  if (state.private && route !== "web" && route !== "downloads") {
+    content.replaceChildren();
+    if (changed) $("#address").focus();
+  } else if (route === "web") {
+    content.innerHTML = state.native
+      ? ""
+      : `<div class="empty-large"><h1>真实网页由桌面引擎加载。</h1><p>${esc(tab.url)}</p><p class="micro">此处是布局预览，桌面版使用独立 Chromium 网页视图。</p></div>`;
+  } else if (route === "home")
+    content.innerHTML = `<div class="home-content">${home()}</div>`;
+  else if (route === "calendar")
+    content.innerHTML = `<div class="page-content calendar-page">${calendarView(calendarMonth, calendarSelected, shanghaiDay(localNow), false, state.campus?.canvas?.data.events || [], state.canvas)}</div>`;
+  else if (route === "settings")
+    content.innerHTML = `<div class="page-content">${settings()}</div>`;
+  else if (route === "automation")
+    content.innerHTML = `<div class="page-content automation-page">${automation()}</div>`;
+  else if (route === "campus")
+    content.innerHTML = `<div class="home-content">${home()}</div>`;
+  else content.innerHTML = `<div class="page-content">${listPage(route)}</div>`;
+  if (changed) content.scrollTop = 0;
+  chrome();
+  localize(content);
+  placeDocks();
+  const canvas = content.querySelector<HTMLCanvasElement>(".hall canvas");
+  if (canvas) disposeHall = mountHall(canvas, content);
+  updateCampus();
+  const filter = content.querySelector<HTMLInputElement>("#manager-search");
+  if (filter && managerFilter) {
+    filter.value = managerFilter;
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+function library() {
+  showDialog(
+    "组件库",
+    `<p class="dialog-intro">选择你需要的信息，添加后可以拖动排列。</p><div class="catalog">${Object.entries(
+      catalog,
+    )
+      .filter(([id]) => availableWidget(id))
+      .map(([id, c]) => {
+        const w = prefs.widgets.find((w) => w.id === id);
+        return `<button class="catalog-card ${w?.enabled ? "enabled" : ""}" data-toggle-widget="${id}"><span>${w?.enabled ? "✓" : "＋"}</span><div><b>${c.title}</b><small>${c.description}</small></div></button>`;
+      })
+      .join("")}</div>`,
+  );
+}
+let beforePreset: Widget[] | undefined;
+function presets() {
+  showDialog(
+    "选择首页布局",
+    `<div class="presets">${[
+      ...(beforePreset
+        ? [["restore", "恢复上一布局", "撤销上次布局切换"]]
+        : []),
+      ["default", "默认布局", "课表与校园生活"],
+      ["study", "学习日", "作业、课表、学分与待办"],
+      ["overview", "校园总览", "教学周、近期安排、食堂与快捷入口"],
+      ["focus", "专注时刻", "专注计时、便签与稍后阅读"],
+      ["blank", "从空白开始", "自己选择每一块内容"],
+    ]
+      .map(
+        ([id, n, t]) =>
+          `<button data-preset="${id}"><b>${n}</b><small>${t}</small></button>`,
+      )
+      .join("")}</div>`,
+  );
+}
+async function openLogin() {
+  if (!state.native) {
+    showDialog(
+      "校园账号登录",
+      "<p>请在桌面浏览器中登录，网页预览不会保存登录凭证。</p>",
+    );
+    return;
+  }
+  await api("auth.open");
+  showLoginDialog();
+}
+function showLoginDialog() {
+  showDialog(
+    "校园账号登录",
+    `<div class="login-caption"><span>jAccount · 账号密码或扫码登录</span><span>登录后自动保存会话并关闭</span></div><div id="login-viewport" aria-label="学校登录页面"></div>`,
+  );
+  $("#dialog").classList.add("login-dialog");
+  publishLoginBounds();
+}
+function publishLoginBounds() {
+  const el = document.getElementById("login-viewport");
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  void api("auth.viewport", {
+    x: Math.round(r.x),
+    y: Math.round(r.y),
+    width: Math.round(r.width),
+    height: Math.round(r.height),
+  }).catch(() => {});
+}
+function showDialog(title: string, body: string) {
+  void api("overlay", { visible: true }).catch(() => {});
+  $("#dialog").classList.remove("login-dialog");
+  $("#dialog-title").textContent = t(title);
+  $("#dialog-body").innerHTML = body;
+  localize($("#dialog"));
+  ($("#dialog") as HTMLDialogElement).showModal();
+}
+let requestSequence = 0,
+  appliedSequence = 0;
+async function refresh() {
+  const sequence = ++requestSequence;
+  try {
+    const next = (await api("state")) as BrowserState;
+    if (sequence < appliedSequence) return;
+    appliedSequence = sequence;
+    state = next;
+    if (next.auth?.login_open && !document.getElementById("login-viewport"))
+      showLoginDialog();
+    if (
+      next.auth &&
+      !next.auth.login_open &&
+      document.getElementById("login-viewport")
+    ) {
+      ($("#dialog") as HTMLDialogElement).close();
+      $("#dialog-body").innerHTML = "";
+      $("#dialog").classList.remove("login-dialog");
+    }
+    void processCanvasSource();
+    const campusNext = JSON.stringify([
+      next.canvas?.revision,
+      next.canvas?.status,
+      next.auth?.status,
+      next.auth?.login_open,
+      next.campus?.canvas?.data.normalized_at,
+      next.downloads,
+      next.prefs.bookmarks,
+      next.prefs.bookmark_folders,
+      next.prefs.reading,
+      route === "history" ? next.prefs.history : undefined,
+      route === "automation" ? next.events : undefined,
+      next.prefs.show_bookmarks_bar,
+      next.prefs.language,
+    ]);
+    const campusChanged = campusNext !== campusSignature;
+    campusRenderPending ||= campusChanged;
+    campusSignature = campusNext;
+    const layoutChanged = (
+      ["tabs", "toolbar", "sidebar", "show_bookmarks_bar"] as const
+    ).some(
+      (k) =>
+        !dirtyPrefs.has(k) &&
+        JSON.stringify(prefs[k]) !== JSON.stringify(next.prefs[k]),
+    );
+    for (const key of Object.keys(next.prefs) as (keyof Preferences)[]) {
+      if (!dirtyPrefs.has(key)) {
+        if (
+          [
+            "course_drafts",
+            "widgets",
+            "todos",
+            "quick_links",
+            "dismissed_announcements",
+            "notes",
+            "countdown_title",
+            "countdown_date",
+          ].includes(key) &&
+          JSON.stringify(prefs[key]) !== JSON.stringify(next.prefs[key])
+        )
+          campusRenderPending = true;
+        (prefs as any)[key] = structuredClone(next.prefs[key]);
+        (basePrefs as any)[key] = structuredClone(next.prefs[key]);
+      }
+    }
+    theme();
+    if (layoutChanged) placeDocks();
+    if (
+      chromeSignature !==
+      JSON.stringify([
+        next.tabs,
+        next.active,
+        next.auth,
+        prefs.show_bookmarks_bar,
+        prefs.bookmarks,
+        prefs.language,
+      ])
+    )
+      chrome();
+    const signature = JSON.stringify([next.tabs, next.active]);
+    if (signature !== tabSignature) {
+      const oldRoute = route;
+      tabSignature = signature;
+      const newRoute = current()?.url.startsWith("gc://")
+        ? current().url.slice(5).split("/")[0]
+        : "web";
+      if (
+        newRoute !== oldRoute ||
+        (current()?.url.startsWith("gc://") &&
+          (current().url !== renderedURL ||
+            renderedRevision !== current().revision))
+      )
+        render();
+      else {
+        const page = $("#content").firstElementChild as HTMLElement | null;
+        if (page) page.style.zoom = String((current()?.zoom || 100) / 100);
+        chrome();
+      }
+    } else if (
+      campusRenderPending &&
+      !widgetBusy() &&
+      !document.querySelector("#canvas-add-task") &&
+      !isPointerTabDrag() &&
+      [
+        "home",
+        "calendar",
+        "campus",
+        "downloads",
+        "reading",
+        "automation",
+        "bookmarks",
+        "history",
+      ].includes(route) &&
+      !(
+        $("#content").contains(document.activeElement) &&
+        document.activeElement?.matches(
+          "input,textarea,select,[contenteditable]",
+        )
+      )
+    ) {
+      const scroll = $("#content").scrollTop;
+      render();
+      $("#content").scrollTop = scroll;
+    }
+  } catch (e) {
+    if (!state) throw e;
+  }
+}
+async function processCanvasSource() {
+  if (
+    !state.native ||
+    !state.canvas ||
+    canvasProcessing ||
+    canvasSourceRevision === state.canvas.revision ||
+    !["ready", "cached"].includes(state.canvas.status)
+  )
+    return;
+  canvasProcessing = true;
+  let worker: Worker | undefined;
+  try {
+    const { source, revision } = await api("canvas.source");
+    if (!source?.user_id) return;
+    worker = new Worker(new URL("./canvas-worker.ts", import.meta.url), {
+      type: "module",
+    });
+    const data = await new Promise<CanvasData>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(Error("Canvas 数据解析超时")),
+        12000,
+      );
+      worker!.onmessage = (e) => {
+        clearTimeout(timer);
+        e.data.error ? reject(Error(e.data.error)) : resolve(e.data.data);
+      };
+      worker!.onerror = () => {
+        clearTimeout(timer);
+        reject(Error("Canvas 解析器未能启动"));
+      };
+      worker!.postMessage({
+        source,
+        today: shanghaiDay(localNow),
+        origin: source.origin || "https://oc.sjtu.edu.cn",
+      });
+    });
+    const saved = await api("canvas.store", { revision, data });
+    if (!saved.stale) canvasSourceRevision = revision;
+  } catch (e) {
+    toast(String(e));
+    canvasSourceRevision = state.canvas.revision;
+  } finally {
+    worker?.terminate();
+    canvasProcessing = false;
+  }
+}
+function timeText() {
+  return (
+    String(Math.floor(focusSeconds / 60)).padStart(2, "0") +
+    ":" +
+    String(focusSeconds % 60).padStart(2, "0")
+  );
+}
+async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
+  const widths: Record<string, number> = {
+    menu: 332,
+    account: 344,
+    bookmark: 370,
+    tabs: 420,
+    find: 430,
+    downloads: 400,
+    tab: 300,
+  };
+  const heights: Record<string, number> = {
+    menu: state.private ? 370 : 686,
+    account: 340,
+    bookmark: 345,
+    tabs: 430,
+    find: 62,
+    downloads: 440,
+    tab: 330,
+  };
+  const width = widths[kind] || 340,
+    height = Math.min(heights[kind] || 400, innerHeight - 16);
+  const rect = anchor?.getBoundingClientRect();
+  const x = Math.max(
+    8,
+    Math.min(
+      innerWidth - width - 8,
+      rect ? rect.right - width : innerWidth - width - 8,
+    ),
+  );
+  const y = Math.max(
+    4,
+    Math.min(innerHeight - height - 8, rect ? rect.bottom + 6 : 90),
+  );
+  await flush();
+  if (state.native) {
+    await api("ui.popup.open", {
+      kind,
+      width,
+      height,
+      x,
+      y,
+      ...(tab_id ? { tab_id } : {}),
+    });
+    return;
+  }
+  document.getElementById("preview-popup")?.remove();
+  const frame = document.createElement("iframe");
+  frame.id = "preview-popup";
+  frame.title = t("浏览器菜单");
+  frame.src =
+    location.pathname + "?surface=" + kind + "&tab=" + (tab_id || state.active);
+  Object.assign(frame.style, {
+    position: "fixed",
+    left: x + "px",
+    top: y + "px",
+    width: width + "px",
+    height: height + "px",
+  });
+  document.body.append(frame);
+}
+function editBookmark(url = "") {
+  const link = prefs.bookmarks.find((b) => b.url === url);
+  showDialog(
+    link ? "编辑书签" : "添加书签",
+    `<form id="bookmark-manager-form"><input type="hidden" name="old_url" value="${esc(url)}"><label class="field-label">${t("名称")}<input name="title" required maxlength="500" value="${esc(link?.title || "")}"></label><label class="field-label">${t("网址")}<input name="url" required value="${esc(link?.url || "")}"></label><label class="field-label">${t("文件夹")}<select name="folder"><option value="">${t("书签栏")}</option>${prefs.bookmark_folders.map((f) => `<option value="${esc(f)}" ${link?.folder === f ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label><div class="surface-actions">${link ? `<button type="button" class="textbutton" data-delete-bookmark="${esc(url)}">${t("删除")}</button>` : ""}<button class="filled">${t("保存")}</button></div></form>`,
+  );
+}
+async function start() {
+  state = await api("state");
+  prefs = state.prefs;
+  basePrefs = structuredClone(prefs);
+  theme();
+  const action = (name: string, ico: string, label: string, id = "") =>
+    `<button type="button" ${id ? `id="${id}"` : ""} class="iconbutton" data-action="${name}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
+  $("#app").innerHTML =
+    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><datalist id="address-results"></datalist><input id="address" list="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
+      ["home", "home", "首页"],
+      ["calendar", "calendar", "校历"],
+      ["bookmarks", "star", "书签"],
+      ["history", "history", "历史"],
+      ["downloads", "download", "下载"],
+      ["settings", "settings", "设置"],
+    ]
+      .map(
+        ([id, ico, label]) =>
+          `<button data-route="${id}" title="${t(label)}">${icon(ico)}<small>${t(label)}</small></button>`,
+      )
+      .join(
+        "",
+      )}</nav><main id="content"></main><footer hidden><span id="status"></span><span id="currentpage"></span></footer><dialog id="dialog"><div class="dialog-head"><h2 id="dialog-title"></h2><button class="iconbutton" data-action="dialog-close" aria-label="${t("关闭")}">${icon("close")}</button></div><div id="dialog-body"></div></dialog><div id="toast" role="status"></div>`;
+  if (state.private) {
+    document.documentElement.setAttribute("data-private", "");
+    document.title = "Gesus · " + t("隐私浏览");
+    const badge = $("#account-button");
+    badge.dataset.action = "privacy-info";
+    badge.innerHTML = icon("shield") + `<span>${t("隐私浏览")}</span>`;
+    $("#bookmark-button").hidden = true;
+    $("#toolbar [data-route=home]").title = t("空白页");
+    ($("#address") as HTMLInputElement).placeholder = t("网址或搜索");
+  }
+  installActivity({
+    state: () => state,
+    prefs: () => prefs,
+    show: showDialog,
+    login: openLogin,
+    save,
+  });
+  installStudy({
+    state: () => state,
+    prefs: () => prefs,
+    save,
+    show: showDialog,
+    login: openLogin,
+  });
+  window.__GC_OPEN_POPUP__ = openPopup;
+  render();
+  bind();
+  installHistory(
+    () => prefs.history,
+    showDialog,
+    async () => {
+      await refresh();
+      render();
+    },
+    toast,
+  );
+  const poll = async () => {
+    await refresh();
+    window.setTimeout(poll, document.hidden ? 2500 : 700);
+  };
+  window.setTimeout(poll, 700);
+  if (state.private) return;
+  let dayKey = shanghaiDay(localNow);
+  setInterval(() => {
+    updateCampus();
+    const yesterday = dayKey;
+    localNow = new Date();
+    dayKey = shanghaiDay(localNow);
+    if (dayKey !== yesterday) {
+      if (todoState.day === yesterday) todoState.day = shanghaiDay(localNow);
+      if (calendarSelected === yesterday) {
+        calendarSelected = shanghaiDay(localNow);
+        calendarMonth = calendarSelected.slice(0, 7);
+      }
+      campusRenderPending = true;
+    }
+    if (focusRunning) {
+      focusSeconds = Math.max(0, Math.ceil((focusEnd - Date.now()) / 1000));
+      if (!focusSeconds) {
+        focusRunning = false;
+        toast("这一轮专注完成，休息一下。");
+        const action = document.querySelector('[data-action="focus"]');
+        if (action) action.textContent = t("开始专注");
+      }
+    }
+    const c = document.getElementById("clock");
+    if (c)
+      c.textContent = localNow.toLocaleTimeString(locale(), {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    const f = document.getElementById("focus-time");
+    if (f) f.textContent = timeText();
+  }, 1000);
+  if (prefs.auto_update_check && prefs.release_repository && state.native)
+    setTimeout(
+      () =>
+        void api("updates.check", { repository: prefs.release_repository })
+          .then((v) => {
+            if (v.available)
+              toast("发现新版本 " + v.version + "，可在设置中查看。");
+          })
+          .catch(() => {}),
+      12000,
+    );
+}
+function bind() {
+  window.addEventListener("gesus:tab-transfer", () => void refresh());
+  const address = $("#address") as HTMLInputElement;
+  address.addEventListener("focus", () => address.select());
+  address.addEventListener("blur", () => {
+    address.value = displayAddress();
+  });
+  address.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") {
+      address.value = displayAddress();
+      address.select();
+    }
+    if (e.key === "Enter" && e.altKey) {
+      e.preventDefault();
+      const url = address.value.trim();
+      address.blur();
+      if (url) void navigate(url, true);
+    }
+  });
+  address.addEventListener("input", () => {
+    const query = address.value.trim().toLowerCase();
+    const found = new Map<string, string>();
+    if (query)
+      for (const link of [...prefs.bookmarks, ...prefs.history]) {
+        if (
+          (link.title + " " + link.url).toLowerCase().includes(query) &&
+          !found.has(link.url)
+        )
+          found.set(link.url, link.title);
+        if (found.size === 8) break;
+      }
+    $("#address-results").innerHTML = [...found]
+      .map(
+        ([url, title]) => `<option value="${esc(url)}">${esc(title)}</option>`,
+      )
+      .join("");
+  });
+
+  widgetBusy = installWidgetGestures(
+    $("#content"),
+    () => prefs.widgets,
+    (next, motion) => {
+      const old = new Map(
+        [...document.querySelectorAll<HTMLElement>("[data-widget]")].map(
+          (el) => [el.dataset.widget, el.getBoundingClientRect()],
+        ),
+      );
+      prefs.widgets = next;
+      save();
+      render();
+      if (motion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        for (const el of document.querySelectorAll<HTMLElement>(
+          "[data-widget]",
+        )) {
+          const before =
+              motion.id === el.dataset.widget
+                ? motion.box
+                : old.get(el.dataset.widget),
+            after = el.getBoundingClientRect();
+          if (!before || (before.x === after.x && before.y === after.y))
+            continue;
+          el.animate(
+            [
+              {
+                transform: `translate(${before.x - after.x}px,${before.y - after.y}px)`,
+              },
+              ...(motion.id === el.dataset.widget
+                ? [
+                    {
+                      transform: `translate(${motion.vx}px,${motion.vy}px)`,
+                      offset: 0.76,
+                    },
+                  ]
+                : []),
+              { transform: "none" },
+            ],
+            {
+              duration: motion.id === el.dataset.widget ? 320 : 220,
+              easing: "cubic-bezier(.19,.78,.25,1)",
+            },
+          );
+        }
+      }
+    },
+  );
+  document.addEventListener("auxclick", (e) => {
+    if (e.button !== 1) return;
+    const target = e.target as HTMLElement,
+      tab = target.closest<HTMLElement>("[data-tab]"),
+      link = target.closest<HTMLElement>("[data-open]");
+    if (tab) {
+      e.preventDefault();
+      void command("browser.tabs", {
+        action: "close",
+        tab_id: Number(tab.dataset.tab),
+      });
+    } else if (link) {
+      e.preventDefault();
+      void navigate(link.dataset.open!, true);
+    }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!(e.target as HTMLElement).closest("#preview-popup"))
+      document.getElementById("preview-popup")?.remove();
+  });
+  document.addEventListener("contextmenu", (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
+    if (tab) {
+      e.preventDefault();
+      void openPopup("tab", tab, Number(tab.dataset.tab));
+    }
+  });
+  document.getElementById("dialog")!.addEventListener("close", () => {
+    void api("overlay", { visible: false }).catch(() => {});
+    if (document.getElementById("login-viewport")) {
+      void api("auth.close").catch(() => {});
+      $("#dialog-body").innerHTML = "";
+      $("#dialog").classList.remove("login-dialog");
+    }
+  });
+  addEventListener("resize", () => {
+    placeDocks();
+    document.getElementById("preview-popup")?.remove();
+    if (state.native) void api("ui.popup.close").catch(() => {});
+  });
+  matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => {
+    theme();
+  });
+  isPointerTabDrag = installPointerTabs(
+    () => state,
+    command,
+    () => {
+      chrome();
+      requestAnimationFrame(publishTabBounds);
+    },
+  );
+  $("#tabs").addEventListener("scroll", publishTabBounds);
+  const handleClick = async (e: MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (
+      state.native &&
+      ["needs_login", "signed_out"].includes(state.auth?.status || "") &&
+      !editing &&
+      !target.closest("#dialog") &&
+      target.closest(
+        '[data-action="canvas-refresh"],[data-open^="https://oc.sjtu.edu.cn/"]',
+      )
+    ) {
+      e.preventDefault();
+      await openLogin();
+      return;
+    }
+    const b = (e.target as HTMLElement).closest<HTMLElement>(
+      "button,[data-tab]",
+    );
+    if (!b) return;
+    if (b.dataset.settingsSection) {
+      settingsSection = b.dataset.settingsSection;
+      void navigate("gc://settings/" + settingsSection);
+      return;
+    }
+    if (b.dataset.settingsOpen) {
+      settingsSection = b.dataset.settingsOpen;
+      void navigate("gc://settings/" + settingsSection);
+      return;
+    }
+    if (b.dataset.bookmarkFolder !== undefined) {
+      bookmarkFolder = b.dataset.bookmarkFolder;
+      render();
+      return;
+    }
+    if (b.dataset.editBookmark !== undefined) {
+      editBookmark(b.dataset.editBookmark);
+      return;
+    }
+    if (b.dataset.deleteBookmark) {
+      await api("browser.bookmarks", {
+        action: "delete",
+        url: b.dataset.deleteBookmark,
+      });
+      ($("#dialog") as HTMLDialogElement).close();
+      await refresh();
+      render();
+      return;
+    }
+    if (b.dataset.deleteReading) {
+      prefs.reading = prefs.reading.filter(
+        (link) => link.url !== b.dataset.deleteReading,
+      );
+      save();
+      render();
+      return;
+    }
+    if (b.dataset.deleteHistory) {
+      await api("browser.history", {
+        action: "delete",
+        url: b.dataset.deleteHistory,
+        time: Number(b.dataset.time),
+      });
+      await refresh();
+      render();
+      return;
+    }
+    if (b.dataset.download) {
+      await api("browser.downloads", {
+        action: b.dataset.download,
+        id: b.dataset.id,
+      });
+      await refresh();
+      render();
+      return;
+    }
+    if (b.dataset.close) {
+      e.stopPropagation();
+      void command("browser.tabs", {
+        action: "close",
+        tab_id: Number(b.dataset.close),
+      });
+      return;
+    }
+    if (b.dataset.tab) {
+      void command("browser.tabs", {
+        action: "activate",
+        tab_id: Number(b.dataset.tab),
+      });
+      return;
+    }
+    if (
+      b.dataset.canvasTab ||
+      b.dataset.canvasStep ||
+      b.hasAttribute("data-canvas-today")
+    ) {
+      if (b.dataset.canvasTab)
+        todoState.tab = b.dataset.canvasTab as TodoViewState["tab"];
+      else if (b.hasAttribute("data-canvas-today"))
+        todoState.day = shanghaiDay(localNow);
+      else {
+        const amount = Number(b.dataset.canvasStep);
+        todoState.day =
+          todoState.mode === "month"
+            ? shiftMonth(todoState.day.slice(0, 7), amount) + "-01"
+            : addDays(
+                todoState.day,
+                amount * (todoState.mode === "week" ? 7 : 1),
+              );
+      }
+      const scroll = $("#content").scrollTop;
+      render();
+      $("#content").scrollTop = scroll;
+      const range = periodRange(todoState.day, todoState.mode),
+        covered = state.canvas?.range;
+      if (
+        state.native &&
+        covered &&
+        (range.start < covered.start || range.end > covered.end)
+      ) {
+        void api("campus.refresh", {
+          service: "canvas",
+          interactive: true,
+          start_date: addDays(range.start, -7),
+          end_date: addDays(range.end, 35),
+        }).catch((e) => toast(String(e)));
+      }
+      return;
+    }
+    if (
+      b.dataset.calendarDay ||
+      b.dataset.calendarStep ||
+      b.hasAttribute("data-calendar-today")
+    ) {
+      if (b.dataset.calendarDay) {
+        calendarSelected = b.dataset.calendarDay;
+        calendarMonth = calendarSelected.slice(0, 7);
+      } else if (b.dataset.calendarStep) {
+        calendarMonth = shiftMonth(
+          calendarMonth,
+          Number(b.dataset.calendarStep),
+        );
+        calendarSelected = calendarMonth + "-01";
+      } else {
+        calendarSelected = shanghaiDay(localNow);
+        calendarMonth = calendarSelected.slice(0, 7);
+      }
+      const scroll = $("#content").scrollTop;
+      render();
+      $("#content").scrollTop = scroll;
+      return;
+    }
+    if (b.dataset.meal) {
+      void updateDining(b.dataset.meal);
+      return;
+    }
+    if (b.dataset.study) {
+      studyClick(b);
+      return;
+    }
+    if (b.dataset.action === "copy-mcp") {
+      const code = $("#mcp-config");
+      try {
+        await navigator.clipboard.writeText(code.innerText);
+        toast(locale() === "en-US" ? "Configuration copied" : "配置已复制");
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        toast(
+          locale() === "en-US" ? "Press Ctrl+C to copy" : "按 Ctrl+C 复制配置",
+        );
+      }
+      return;
+    }
+    if (b.dataset.eventDay) {
+      calendarSelected = b.dataset.eventDay;
+      calendarMonth = calendarSelected.slice(0, 7);
+      void navigate("gc://calendar");
+      return;
+    }
+    if (b.dataset.route) {
+      void navigate("gc://" + b.dataset.route);
+      return;
+    }
+    if (b.dataset.open) {
+      b.closest("dialog")?.close();
+      void navigate(b.dataset.open, !b.dataset.open.startsWith("gc://"));
+      return;
+    }
+    if (b.dataset.hide) {
+      prefs.widgets.find((w) => w.id === b.dataset.hide)!.enabled = false;
+      save();
+      render();
+      return;
+    }
+    if (b.dataset.move) {
+      const visible = prefs.widgets.filter(
+          (w) => w.enabled && availableWidget(w.id),
+        ),
+        from = visible.findIndex((w) => w.id === b.dataset.move),
+        to = from + Number(b.dataset.direction);
+      if (to >= 0 && to < visible.length)
+        prefs.widgets = reorder(
+          prefs.widgets,
+          b.dataset.move,
+          visible[to].id,
+        ).map((w) =>
+          w.id === b.dataset.move || w.id === visible[to].id
+            ? { ...w, column: 0 }
+            : w,
+        );
+      save();
+      render();
+      return;
+    }
+    if (b.dataset.toggleWidget) {
+      const id = b.dataset.toggleWidget,
+        w = prefs.widgets.find((w) => w.id === id);
+      if (w) w.enabled = !w.enabled;
+      else
+        prefs.widgets.push({
+          id,
+          width: catalog[id].defaultWidth,
+          enabled: true,
+        });
+      save();
+      render();
+      library();
+      return;
+    }
+    if (b.dataset.preset) {
+      const sets: Record<string, [string, number, number][]> = {
+        study: [
+          ["links", 3, 2],
+          ["assignments", 2, 6],
+          ["schedule", 2, 6],
+          ["degree", 2, 5],
+          ["todos", 2, 5],
+        ],
+        overview: [
+          ["links", 3, 2],
+          ["calendar", 2, 3],
+          ["upcoming", 2, 3],
+          ["schedule", 2, 5],
+          ["dining", 2, 5],
+        ],
+        focus: [
+          ["focus", 1, 5],
+          ["notes", 1, 5],
+          ["reading", 1, 5],
+        ],
+        blank: [],
+      };
+      const prev = structuredClone(prefs.widgets);
+      prefs.widgets =
+        b.dataset.preset === "restore" && beforePreset
+          ? beforePreset
+          : b.dataset.preset === "default"
+            ? defaults().widgets
+            : sets[b.dataset.preset].map(([id, width, height]) => ({
+                id,
+                width,
+                height,
+                enabled: true,
+              }));
+      beforePreset = prev;
+      save();
+      render();
+      ($("#dialog") as HTMLDialogElement).close();
+      return;
+    }
+    if (b.dataset.editTodo) {
+      const task = prefs.todos.find((t) => t.id === b.dataset.editTodo);
+      if (task)
+        showDialog(
+          "编辑待办",
+          `<form id="edit-task" data-id="${esc(task.id)}"><label class="field-label">任务名称<input required name="title" maxlength="300" value="${esc(task.text)}"></label><label class="field-label">任务日期<input type="date" name="date" value="${esc(task.due_at?.slice(0, 10))}"></label><button class="filled">保存</button></form>`,
+        );
+      return;
+    }
+    if (b.dataset.deleteTodo) {
+      prefs.todos = prefs.todos.filter((t) => t.id !== b.dataset.deleteTodo);
+      save();
+      render();
+      return;
+    }
+    switch (b.dataset.action) {
+      case "dining":
+        openDining(showDialog, state.native);
+        break;
+      case "default-shortcuts":
+        prefs.quick_links = defaults().quick_links;
+        save();
+        render();
+        ($("#dialog") as HTMLDialogElement).close();
+        break;
+      case "edit-shortcuts":
+        showDialog(
+          "自定义快捷入口",
+          `<div class="shortcut-options">${shortcuts.map((s) => `<label><input type="checkbox" data-shortcut="${s.id}" ${(prefs.quick_links || []).includes(s.id) ? "checked" : ""}>${shortcutIcon(s.id)}<span>${s.label}</span></label>`).join("")}</div><button class="textbutton" data-action="default-shortcuts">恢复默认入口</button>`,
+        );
+        break;
+      case "privacy-info":
+        showDialog(
+          "隐私浏览",
+          `<section class="private-info"><p>本窗口不记录浏览历史，不读取普通窗口的登录状态。</p><p>临时 Cookie 和网站存储仅供本窗口使用，关窗后清除。</p><p>校园同步、扩展和 MCP 已停用。</p><p>下载的文件会保留。网站和网络管理员仍可能看到你的访问。</p></section>`,
+        );
+        break;
+      case "account":
+        if (
+          !state.native ||
+          (state.auth &&
+            ["connected", "checking", "saved", "offline"].includes(
+              state.auth.status,
+            ))
+        )
+          await openPopup("account", b);
+        else await openLogin();
+        break;
+      case "downloads-popup":
+        await openPopup("downloads", b);
+        break;
+      case "extensions":
+        await command("ui.extensions.open");
+        break;
+      case "customize-home":
+        await navigate("gc://home");
+        editing = true;
+        render();
+        break;
+      case "search-tabs":
+        await openPopup("tabs", b);
+        break;
+      case "restore-announcements": {
+        const prefix = state.campus?.canvas?.data.user_id + ":";
+        prefs.dismissed_announcements = prefs.dismissed_announcements.filter(
+          (key) => !key.startsWith(prefix),
+        );
+        save();
+        render();
+        break;
+      }
+      case "canvas-add":
+        todoState.adding = true;
+        render();
+        document
+          .querySelector<HTMLInputElement>('#canvas-add-task [name="title"]')
+          ?.focus();
+        break;
+      case "canvas-cancel-add":
+        todoState.adding = false;
+        render();
+        break;
+      case "canvas-settings":
+        showDialog(
+          "Canvas 待办与订阅",
+          `<div class="panel"><label><input type="checkbox" data-pref="canvas_auto_sync" ${prefs.canvas_auto_sync ? "checked" : ""}> 登录后自动接入并刷新 Canvas</label><p>ICS 订阅只在本机保存。日历和待办可在离线时查看，完成状态以最近一次 Canvas 查询为准。</p><p>Canvas 作业请打开原站完成，本机勾选只改变自己添加的任务。</p><button class="tonal" data-action="account">校园账号</button></div>`,
+        );
+        break;
+      case "canvas-refresh": {
+        toast("正在同步 Canvas 日历与待办…");
+        const range = periodRange(todoState.day, todoState.mode);
+        const v = await command("campus.refresh", {
+          service: "canvas",
+          interactive: true,
+          start_date: addDays(range.start, -7),
+          end_date: addDays(range.end, 35),
+        });
+        if (v) {
+          render();
+          if (v.login_required) await openLogin();
+          else toast(v.syncing ? "已开始后台同步" : "Canvas 同步完成");
+        }
+        break;
+      }
+      case "new":
+        void command("browser.tabs", { action: "create", url: "gc://home" });
+        break;
+      case "back":
+      case "forward":
+      case "reload":
+        void command("browser.navigate", {
+          tab_id: state.active,
+          action:
+            b.dataset.action === "reload" && current().loading
+              ? "stop"
+              : b.dataset.action,
+        });
+        break;
+      case "edit":
+        editing = !editing;
+        render();
+        break;
+      case "library":
+        library();
+        break;
+      case "presets":
+        presets();
+        break;
+      case "dialog-close":
+        ($("#dialog") as HTMLDialogElement).close();
+        break;
+      case "reset-chrome": {
+        const d = defaults();
+        prefs.tabs = d.tabs;
+        prefs.toolbar = d.toolbar;
+        prefs.sidebar = d.sidebar;
+        save();
+        render();
+        break;
+      }
+      case "clear-countdown":
+        prefs.countdown_date = "";
+        prefs.countdown_title = "";
+        save();
+        render();
+        break;
+      case "focus":
+        focusRunning = !focusRunning;
+        if (!focusSeconds) focusSeconds = 1500;
+        if (focusRunning) focusEnd = Date.now() + focusSeconds * 1000;
+        render();
+        break;
+      case "focus-reset":
+        focusRunning = false;
+        focusSeconds = 1500;
+        render();
+        break;
+      case "bookmark":
+        await openPopup("bookmark", b);
+        break;
+      case "menu":
+        await openPopup("menu", b);
+        break;
+      case "choose-download-directory": {
+        const value = await api("ui.downloads.choose");
+        if (value.path) {
+          prefs.download_directory = value.path;
+          basePrefs.download_directory = value.path;
+          render();
+        }
+        break;
+      }
+      case "open-download-directory":
+        await api("ui.downloads.open_folder");
+        break;
+      case "add-bookmark":
+        editBookmark();
+        break;
+      case "edit-folder":
+        showDialog(
+          "编辑文件夹",
+          `<form id="bookmark-folder-form"><input type="hidden" name="old_name" value="${esc(bookmarkFolder)}"><label class="field-label">名称<input name="name" required maxlength="100" value="${esc(bookmarkFolder)}" autofocus></label><button class="filled">保存</button></form><p class="micro">删除文件夹后，书签将移至书签栏。</p><button class="outlined" data-action="delete-folder">删除文件夹</button>`,
+        );
+        break;
+      case "delete-folder":
+        await api("browser.bookmarks", {
+          action: "delete-folder",
+          old_name: bookmarkFolder,
+        });
+        bookmarkFolder = "*";
+        ($("#dialog") as HTMLDialogElement).close();
+        await refresh();
+        render();
+        break;
+      case "new-bookmark-folder":
+        showDialog(
+          "新建文件夹",
+          `<form id="bookmark-folder-form"><label class="field-label">${t("名称")}<input name="name" required maxlength="100" autofocus></label><button class="filled">${t("添加")}</button></form>`,
+        );
+        break;
+      case "devtools":
+        void command("browser.devtools");
+        break;
+      case "stop-agent":
+        if (state.native) await command("automation.stop");
+        prefs.mcp_enabled = false;
+        save();
+        render();
+        break;
+      case "update": {
+        const el = $("#update-result");
+        el.textContent = locale() === "en-US" ? "Checking…" : "正在检查…";
+        try {
+          const v = await api("updates.check", {
+            repository: prefs.release_repository,
+          });
+          el.innerHTML = v.unavailable
+            ? locale() === "en-US"
+              ? "Release repository is not publicly accessible yet."
+              : "发布仓库暂未公开或无法访问。"
+            : v.empty
+              ? locale() === "en-US"
+                ? "No published releases yet."
+                : "暂时还没有已发布的版本。"
+              : v.available
+                ? `<p>发现新版本 ${esc(v.version)}</p><button class="tonal" data-open="${esc(v.url)}">打开发布页下载 ↗</button>`
+                : locale() === "en-US"
+                  ? "Up to date."
+                  : "当前已是最新版本。";
+        } catch (err) {
+          el.textContent = String(err);
+        }
+        break;
+      }
+      case "export-bookmarks":
+        exportBookmarks(prefs);
+        break;
+      case "export": {
+        const data = {
+          theme: prefs.theme,
+          tabs: prefs.tabs,
+          toolbar: prefs.toolbar,
+          sidebar: prefs.sidebar,
+          widgets: prefs.widgets,
+          quick_links: prefs.quick_links,
+        };
+        downloadText(
+          "gesus-layout.json",
+          "application/json",
+          JSON.stringify(data, null, 2),
+        );
+        break;
+      }
+      case "minimize":
+      case "maximize":
+      case "close":
+        void command("window." + b.dataset.action);
+        break;
+    }
+  };
+  document.addEventListener("click", (e) => {
+    void handleClick(e).catch((error) => toast(String(error)));
+  });
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target as HTMLFormElement;
+    if (
+      form.id === "bookmark-manager-form" ||
+      form.id === "bookmark-folder-form"
+    ) {
+      e.preventDefault();
+      const values = Object.fromEntries(new FormData(form));
+      void api("browser.bookmarks", {
+        action:
+          form.id === "bookmark-folder-form"
+            ? values.old_name
+              ? "rename-folder"
+              : "folder"
+            : "save",
+        ...values,
+      })
+        .then(async () => {
+          if (values.old_name) bookmarkFolder = String(values.name).trim();
+          ($("#dialog") as HTMLDialogElement).close();
+          await refresh();
+          render();
+        })
+        .catch((err) => toast(String(err)));
+      return;
+    }
+    if (form.id === "edit-task") {
+      e.preventDefault();
+      const task = prefs.todos.find((v) => v.id === form.dataset.id),
+        data = new FormData(form);
+      const title = String(data.get("title") || "").trim(),
+        day = String(data.get("date") || "");
+      if (!task || !title) return;
+      task.text = title;
+      task.due_at = day ? day + "T23:59:00+08:00" : undefined;
+      if (day) todoState.day = day;
+      ($("#dialog") as HTMLDialogElement).close();
+      save();
+      render();
+      return;
+    }
+    if (form.id === "canvas-add-task") {
+      e.preventDefault();
+      const values = new FormData(form),
+        title = String(values.get("title") || "").trim(),
+        day = String(values.get("date") || "");
+      if (!title) return;
+      todoState.tab = "tasks";
+      if (day) todoState.day = day;
+      prefs.todos.push({
+        id: crypto.randomUUID(),
+        text: title,
+        done: false,
+        ...(day ? { due_at: day + "T23:59:00+08:00" } : {}),
+      });
+      todoState.adding = false;
+      save();
+      render();
+      return;
+    }
+    if (["address-form", "widget-search"].includes(form.id)) {
+      e.preventDefault();
+      const input = form.querySelector("input")!;
+      const value = input.value.trim();
+      if (!value) return;
+      input.blur();
+      void navigate(value);
+    }
+    if (form.id === "todo-form") {
+      e.preventDefault();
+      const input = $("#todo-text") as HTMLInputElement;
+      if (input.value.trim())
+        prefs.todos.push({
+          id: crypto.randomUUID(),
+          text: input.value.trim(),
+          done: false,
+        });
+      save();
+      render();
+    }
+  });
+  document.addEventListener("input", (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.id === "manager-search") {
+      for (const row of document.querySelectorAll<HTMLElement>(
+        ".manager-entry",
+      ))
+        row.hidden = !row.dataset.search?.includes(
+          el.value.trim().toLowerCase(),
+        );
+    }
+    if (el.id === "manager-search")
+      $("#manager-empty-search").hidden =
+        !el.value.trim() ||
+        !!document.querySelector(".manager-entry:not([hidden])");
+    if (el.id === "notes") {
+      prefs.notes = el.value;
+      save();
+    }
+    if (el.id === "countdown-title") {
+      prefs.countdown_title = el.value;
+      save();
+    }
+  });
+  document.addEventListener("change", async (e) => {
+    const el = e.target as HTMLInputElement | HTMLSelectElement;
+    if (el.id === "language") {
+      const value = el.value;
+      prefs.language = value;
+      dirtyPrefs.add("language");
+      saveQueue = saveQueue
+        .then(async () => {
+          await api("preferences.patch", { language: value });
+          basePrefs.language = value;
+          if (prefs.language === value) dirtyPrefs.delete("language");
+        })
+        .catch((error) => toast(String(error)));
+      setLanguage(value);
+      render();
+      await saveQueue;
+      return;
+    }
+    if (el.id === "canvas-period") {
+      todoState.mode = el.value as TodoViewState["mode"];
+      render();
+      return;
+    }
+    if (el.dataset.shortcut) {
+      prefs.quick_links = (el as HTMLInputElement).checked
+        ? [...prefs.quick_links, el.dataset.shortcut]
+        : prefs.quick_links.filter((id) => id !== el.dataset.shortcut);
+      save();
+      render();
+    }
+    if (el.dataset.dock) {
+      prefs[el.dataset.dock as "tabs" | "toolbar" | "sidebar"].edge =
+        el.value as Edge;
+      save();
+      render();
+    }
+    if (el.dataset.visible) {
+      prefs[el.dataset.visible as "tabs" | "toolbar" | "sidebar"].visible = (
+        el as HTMLInputElement
+      ).checked;
+      save();
+      render();
+    }
+    if (el.dataset.height) {
+      prefs.widgets.find((w) => w.id === el.dataset.height)!.height = Number(
+        el.value,
+      );
+      save();
+      render();
+    }
+    if (el.dataset.width) {
+      prefs.widgets.find((w) => w.id === el.dataset.width)!.width = Number(
+        el.value,
+      );
+      save();
+      render();
+    }
+    if (el.dataset.pref) {
+      (prefs as unknown as Record<string, unknown>)[el.dataset.pref] = (
+        el as HTMLInputElement
+      ).checked;
+      save();
+      if (el.dataset.pref === "show_bookmarks_bar") {
+        chrome();
+        placeDocks();
+      }
+    }
+    if (el.dataset.dismiss) {
+      prefs.dismissed_announcements = [
+        el.dataset.dismiss,
+        ...prefs.dismissed_announcements,
+      ].slice(0, 1000);
+      save();
+      render();
+    }
+    if (el.dataset.todo) {
+      prefs.todos.find((t) => t.id === el.dataset.todo)!.done = (
+        el as HTMLInputElement
+      ).checked;
+      save();
+      render();
+    }
+    if (el.id === "theme") {
+      prefs.theme = el.value;
+      theme();
+
+      save();
+    }
+    if (el.id === "search-engine") {
+      prefs.search_engine = el.value;
+      save();
+    }
+    if (el.id === "countdown-date") {
+      prefs.countdown_date = el.value;
+      save();
+      render();
+    }
+    if (el.id === "import-bookmarks") {
+      try {
+        const file = (el as HTMLInputElement).files?.[0];
+        if (!file) return;
+        const { patch, added } = await readBookmarks(file, prefs);
+        if (!added) {
+          toast("没有可导入的新书签");
+          return;
+        }
+        await api("preferences.patch", patch);
+        bookmarkFolder = "*";
+        await refresh();
+        render();
+        toast(t("已导入书签") + " · " + added);
+      } catch (err) {
+        toast(String(err));
+      } finally {
+        el.value = "";
+      }
+    }
+    if (el.id === "import-layout") {
+      try {
+        const file = (el as HTMLInputElement).files?.[0];
+        if (file) {
+          if (file.size > 100000) throw Error("布局文件过大");
+          Object.assign(prefs, sanitizeLayout(JSON.parse(await file.text())));
+          theme();
+          save();
+          render();
+          toast("布局已导入");
+        }
+      } catch (err) {
+        toast(String(err));
+      }
+    }
+  });
+  document.addEventListener("dragstart", (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
+    if (tab) {
+      e.preventDefault();
+      return;
+    }
+  });
+  document.addEventListener("dragover", (e) => {
+    if (
+      (e.target as HTMLElement).closest("#tabs") &&
+      [...(e.dataTransfer?.types || [])].some(
+        (type) => type === TAB_MIME || type === "text/plain",
+      )
+    )
+      e.preventDefault();
+  });
+  document.addEventListener("drop", (e) => {
+    const target = e.target as HTMLElement;
+    const payload = parseTabDrag(
+      e.dataTransfer?.getData(TAB_MIME) ||
+        e.dataTransfer?.getData("text/plain") ||
+        "",
+      state.drag_session || "preview",
+    );
+    if (
+      payload ||
+      legacyTabMarker(e.dataTransfer?.getData("text/plain") || "")
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (payload && target.closest("#tabs")) {
+        const tab = target.closest<HTMLElement>("[data-tab]");
+        const to = tab
+          ? state.tabs.findIndex((t) => t.id === Number(tab.dataset.tab))
+          : state.tabs.length;
+        if (state.native) {
+          void command("browser.tabs", {
+            action: "move",
+            source_tab_id: payload.tab,
+            index: to,
+          });
+        } else {
+          const order = state.tabs
+            .map((t) => t.id)
+            .filter((id) => id !== payload.tab);
+          order.splice(Math.min(to, order.length), 0, payload.tab);
+          void command("browser.tabs", { action: "reorder", order });
+        }
+      }
+      return;
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    const ctrl = e.ctrlKey || e.metaKey,
+      key = e.key.toLowerCase();
+    if (
+      key === "f5" ||
+      key === "browserback" ||
+      key === "browserforward" ||
+      (e.altKey && ["arrowleft", "arrowright"].includes(key))
+    ) {
+      e.preventDefault();
+      void command("browser.navigate", {
+        action:
+          key === "f5"
+            ? "reload"
+            : key === "browserback" || key === "arrowleft"
+              ? "back"
+              : "forward",
+      });
+      return;
+    }
+    if (key === "f12" || (ctrl && e.shiftKey && (key === "i" || key === "j"))) {
+      e.preventDefault();
+      void command("browser.devtools", { action: "toggle" });
+      return;
+    }
+    if (key === "f11") {
+      e.preventDefault();
+      void command("window.fullscreen");
+      return;
+    }
+    if (!ctrl) return;
+    if (
+      state.private &&
+      ([",", "h", "d"].includes(key) ||
+        (e.shiftKey && ["b", "t"].includes(key)))
+    ) {
+      e.preventDefault();
+      toast("隐私窗口中不可用");
+      return;
+    }
+    if (key === "l") {
+      e.preventDefault();
+      if (!prefs.toolbar.visible) {
+        prefs.toolbar.visible = true;
+        save();
+        placeDocks();
+      }
+      ($("#address") as HTMLInputElement).focus();
+      ($("#address") as HTMLInputElement).select();
+    } else if (key === "n") {
+      e.preventDefault();
+      if (state.native)
+        void command(
+          e.shiftKey || state.private ? "window.private" : "window.new",
+        );
+    } else if (key === "t") {
+      e.preventDefault();
+      void command(
+        "browser.tabs",
+        e.shiftKey
+          ? { action: "restore" }
+          : { action: "create", url: "gc://home" },
+      );
+    } else if (key === "w") {
+      e.preventDefault();
+      void command("browser.tabs", { action: "close", tab_id: state.active });
+    } else if (key === ",") {
+      e.preventDefault();
+      void navigate("gc://settings");
+    } else if (key === "h" || key === "j") {
+      e.preventDefault();
+      void navigate(key === "h" ? "gc://history" : "gc://downloads");
+    } else if (key === "d") {
+      e.preventDefault();
+      void openPopup("bookmark", $("#bookmark-button"));
+    } else if (key === "p") {
+      e.preventDefault();
+      void command("browser.print");
+    } else if (key === "r") {
+      e.preventDefault();
+      void command("browser.navigate", { action: "reload" });
+    } else if (key === "f") {
+      e.preventDefault();
+      void openPopup("find");
+    } else if (key === "a" && e.shiftKey) {
+      e.preventDefault();
+      void openPopup("tabs");
+    } else if (key === "b" && e.shiftKey) {
+      e.preventDefault();
+      prefs.show_bookmarks_bar = !prefs.show_bookmarks_bar;
+      save();
+      chrome();
+      placeDocks();
+    } else if (["=", "+", "-", "0"].includes(key)) {
+      e.preventDefault();
+      void command("browser.zoom", {
+        delta: key === "-" ? -1 : 1,
+        reset: key === "0",
+      });
+    } else if (key === "tab" || /^[1-9]$/.test(key)) {
+      e.preventDefault();
+      const currentIndex = state.tabs.findIndex((t) => t.id === state.active);
+      const index =
+        key === "tab"
+          ? (currentIndex + (e.shiftKey ? -1 : 1) + state.tabs.length) %
+            state.tabs.length
+          : key === "9"
+            ? state.tabs.length - 1
+            : Math.min(Number(key) - 1, state.tabs.length - 1);
+      void command("browser.tabs", {
+        action: "activate",
+        tab_id: state.tabs[index].id,
+      });
+    }
+  });
+}
+void (surfaceKind ? startSurface() : start()).catch((e) => {
+  document.getElementById("app")!.textContent =
+    "无法连接本机浏览器：" + String(e);
+});

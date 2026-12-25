@@ -1,0 +1,622 @@
+/* Shared detail panels and compact campus readings. */
+.about-brand small {
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.025em;
+}
+.automation-page pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.widget-grid .widget[data-widget="dining"] .widget-body,
+.widget-grid .widget[data-widget="schedule"] .widget-body,
+.widget-grid .widget[data-widget="degree"] .widget-body {
+  display: block;
+}
+.meal,
+.study,
+.credit-widget {
+  height: 100%;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.meal-meta,
+.study-line,
+.credit-total,
+.meal-plot small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+:is(.meal-meta, .study-line, .campus-state, .slot) .textbutton {
+  font-size: 11px;
+  min-height: 20px;
+  padding: 0 1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.meal-meta .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.meal-meta strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+.meal-halls,
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
+}
+.meal-halls button,
+.week-strip button {
+  background: var(--surface);
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 11px;
+  padding: 7px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+  overflow: hidden;
+  transition:
+    background 0.18s,
+    transform 0.18s;
+}
+.meal-halls button:hover,
+.week-strip button:hover {
+  background: var(--soft);
+  transform: translateY(-1px);
+}
+.meal-halls button[aria-pressed="true"],
+.week-strip button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 700;
+}
+.meal-halls b {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.meal-halls i {
+  height: 3px;
+  width: 75%;
+  background: linear-gradient(
+    to right,
+    var(--green) var(--fill),
+    var(--edge) var(--fill)
+  );
+  border-radius: 8px;
+}
+.meal-plot,
+.meal-fallback {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 44px;
+}
+.meal-plot svg {
+  flex: 1;
+  width: 100%;
+  height: 0;
+  min-height: 22px;
+  color: var(--green);
+}
+.meal-plot small {
+  font-size: 10px;
+}
+.meal-plot b {
+  color: var(--green);
+  font-weight: 500;
+}
+.meal-fallback {
+  justify-content: space-evenly;
+  color: var(--muted);
+}
+#dining-result .meal {
+  height: 238px;
+  margin-bottom: 15px;
+}
+#dining-result .meal-caption button {
+  display: none;
+}
+#dining-result .dining-floor-row {
+  border-radius: 9px;
+  background: var(--card);
+}
+.week-strip {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.week-strip small {
+  font-size: 11px;
+}
+.week-strip b {
+  font-size: 14px;
+  line-height: 1.15;
+}
+.week-strip span {
+  display: flex;
+  gap: 2px;
+  min-height: 3px;
+}
+.week-strip i {
+  width: 6px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.week-strip .draft {
+  background: var(--green);
+}
+.campus-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  min-height: 45px;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  height: 100%;
+  text-align: center;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 27px,
+    color-mix(in srgb, var(--edge) 55%, transparent) 27px 28px
+  );
+}
+.campus-state .ui-icon {
+  width: 24px;
+  height: 24px;
+}
+.reading-line {
+  width: 36%;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--surface),
+    var(--accent),
+    var(--surface)
+  );
+  background-size: 200%;
+  animation: reading 1.6s ease infinite;
+}
+@keyframes reading {
+  to {
+    background-position: 200% 0;
+  }
+}
+.study-list,
+.credit-groups {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  min-height: 48px;
+}
+.slot,
+.course-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--edge);
+  font-size: 12px;
+}
+.slot time {
+  font-size: 11px;
+  min-width: 50px;
+  color: var(--accent);
+  border-left: 3px solid currentColor;
+  padding-left: 7px;
+}
+.slot.draft time {
+  color: var(--green);
+}
+.slot div,
+.course-line span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.slot small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.slot strong,
+#study-warning {
+  color: var(--danger, #c25340);
+}
+.week-detail .study-line,
+.credit-report .study-line {
+  padding: 8px 0;
+  flex-wrap: wrap;
+}
+.credit-total strong {
+  font:
+    700 27px Georgia,
+    serif;
+  color: var(--ink);
+}
+.credit-meter {
+  height: 5px;
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.credit-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+}
+.credit-groups > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.credit-groups span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.credit-groups b {
+  font-size: 11px;
+}
+.credit-groups .credit-meter i {
+  background: var(--green);
+}
+.credit-report details {
+  padding: 11px;
+  background: var(--card);
+  border-radius: 10px;
+  margin-top: 7px;
+}
+.credit-report summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.credit-report summary span {
+  float: right;
+  color: var(--accent);
+  font-size: 12px;
+}
+.credit-report .micro {
+  margin: 9px 0;
+  line-height: 1.6;
+}
+.course-line code {
+  width: 110px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.course-line b {
+  min-width: 60px;
+  color: var(--accent);
+  text-align: right;
+}
+#study-search {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#study-search input {
+  flex: 1;
+  min-width: 0;
+}
+#study-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+#study-form label {
+  font-size: 12px;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+#study-form p {
+  grid-column: 1/-1;
+  font-size: 12px;
+}
+#study-form .study-line {
+  justify-content: flex-end;
+  align-items: end;
+}
+#catalog-results {
+  max-height: 195px;
+  overflow: auto;
+  font-size: 12px;
+}
+#catalog-results button {
+  display: block;
+  text-align: left;
+}
+:is(#study-form, #study-search, .week-detail) :is(input, select) {
+  border-radius: 8px;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  background: var(--card);
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+@container widget (width<440px) {
+  .meal-halls:not(.between) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .meal-halls:not(.between) button {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    padding: 4px 1px;
+  }
+  .meal-halls:not(.between) i {
+    grid-column: 1/-1;
+    margin: auto;
+  }
+  .meal-meta strong {
+    font-size: 12px;
+  }
+  .meal-halls,
+  .week-strip {
+    gap: 3px;
+  }
+  .meal-caption span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meal-caption button {
+    flex-shrink: 0;
+  }
+}
+@container widget (height<205px) {
+  .meal,
+  .study,
+  .credit-widget {
+    gap: 4px;
+  }
+  .meal-halls button,
+  .week-strip button {
+    padding: 3px 0;
+  }
+  .meal-caption {
+    font-size: 10px;
+  }
+  .meal-plot {
+    min-height: 30px;
+  }
+  .meal-plot svg {
+    min-height: 12px;
+  }
+}
+@container widget (height<165px) {
+  .meal-caption {
+    display: none;
+  }
+  .meal-plot small b:before {
+    content: "-1d · ";
+  }
+  .meal-halls:not(.between) i {
+    display: none;
+  }
+  .meal:has(.meal-halls:not(.between)) .meal-plot {
+    display: none;
+  }
+}
+@media (max-width: 610px) {
+  #dining-result .meal-halls {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .course-line code {
+    width: 70px;
+  }
+  .course-line {
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reading-line {
+    animation: none;
+  }
+}
+@container (width>=700px) {
+  .widget-grid .widget[data-width] {
+    grid-column-start: var(--col);
+    grid-column-end: span 2;
+    grid-row: var(--row) / span var(--rows);
+  }
+  .widget-grid .widget[data-width="2"] {
+    grid-column-end: span 3;
+  }
+  .widget-grid .widget[data-width="3"] {
+    grid-column-end: span 6;
+  }
+}
+.widget-grid .widget.dragging {
+  pointer-events: none;
+  opacity: 0.94;
+  z-index: 21;
+  border-color: var(--accent);
+  box-shadow: 0 18px 36px #10295628;
+  cursor: grabbing;
+  transition: none;
+  will-change: transform;
+}
+.widget-placement {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 20;
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: 14px;
+  transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.widget-grid:has(.dragging) {
+  cursor: grabbing;
+}
+.task-divider {
+  display: none;
+}
+@container widget (width>=365px) {
+  .better-todo {
+    grid-template-columns:
+      clamp(82px, var(--split, 24%), min(52%, 100% - 225px))
+      16px minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .better-todo .todo-rings {
+    width: min(100%, clamp(138px, 68cqh, 242px));
+    align-self: center;
+    margin: auto;
+    container-type: inline-size;
+  }
+  .better-todo .todo-rings strong {
+    font-size: clamp(14px, 17cqi, 32px);
+  }
+  .better-todo .todo-rings span {
+    font-size: clamp(9px, 9cqi, 14px);
+  }
+  .better-todo .todo-rings small {
+    font-size: clamp(8px, 7.6cqi, 12px);
+  }
+  .better-todo :is(.bc-tabs, .bc-task-list, .bc-add, #canvas-add-task) {
+    grid-column: 3;
+  }
+  .better-todo .task-divider {
+    display: grid;
+    position: relative;
+    grid-column: 2;
+    grid-row: 3/6;
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    border-radius: 5px;
+  }
+  .task-divider::before,
+  .task-divider::after {
+    content: "";
+    grid-area: 1/1;
+    width: 1px;
+    height: 90%;
+    background: var(--edge);
+    justify-self: center;
+    border-radius: 5px;
+  }
+  .task-divider::after {
+    height: 24px;
+    width: 3px;
+    background: var(--muted);
+    opacity: 0.5;
+    transition: all 0.18s;
+  }
+  .task-divider:is(:hover, :focus-visible, .adjusting)::after {
+    background: var(--accent);
+    opacity: 1;
+    height: 48px;
+  }
+  .better-todo:has(.adjusting) {
+    user-select: none;
+  }
+}
+.week-matrix {
+  display: grid;
+  grid-template-columns: 2em repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  margin: 10px 0 18px;
+  font-size: 11px;
+}
+.week-matrix > * {
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 22px;
+  padding: 4px 2px;
+  line-height: 1.25;
+  border-radius: 4px;
+}
+.week-matrix time,
+.week-matrix b {
+  color: var(--muted);
+}
+.week-matrix button {
+  background: var(--card);
+  color: transparent;
+}
+.week-matrix :is(button:hover, button:focus-visible),
+.week-matrix .registered {
+  background: var(--soft);
+  color: var(--accent);
+}
+.week-matrix .planned {
+  background: color-mix(in srgb, var(--green) 14%, var(--card));
+  color: var(--green);
+}
+.week-detail .study-line:first-child {
+  position: sticky;
+  top: -25px;
+  background: var(--bg);
+  z-index: 2;
+}
+.credit-rules {
+  font-size: 12px;
+  line-height: 1.7;
+}
+.credit-rules .course-options {
+  background: var(--surface);
+}
+.course-options code {
+  display: inline-block;
+  user-select: text;
+  margin: 6px 6px 0 0;
+  color: var(--accent);
+}
+.credit-report details[open] .credit-meter {
+  margin: 12px 0;
+}
+.gc-log .course-line small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.gc-log p {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.gc-log .course-line {
+  background: var(--card);
+  padding: 7px 12px;
+}
+@media (max-width: 670px) {
+  .week-matrix {
+    font-size: 10px;
+  }
+  .credit-report summary span {
+    float: none;
+    display: block;
+    margin-top: 3px;
+  }
+}

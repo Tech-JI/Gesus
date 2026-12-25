@@ -1,0 +1,183 @@
+name: CQ
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      force:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: cq-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      frontend: ${{ steps.paths.outputs.frontend }}
+      native: ${{ steps.paths.outputs.native }}
+      scripts: ${{ steps.paths.outputs.scripts }}
+      docs: ${{ steps.paths.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/ci.py policy
+      - id: paths
+        env:
+          # An amended push can leave the previous tip outside the checkout.
+          FORCE: ${{ inputs.force || github.event_name == 'workflow_dispatch' || github.event.forced == true }}
+        run: |
+          if [ "$FORCE" = true ]; then
+            python3 scripts/ci.py changes --force
+          else
+            python3 scripts/ci.py changes
+          fi
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - run: npm run format:check && npm run check && npm test
+        working-directory: desktop
+      - run: npx playwright-core install --with-deps chromium
+        working-directory: desktop
+      - run: npm run test:ui
+        working-directory: desktop
+        env:
+          GC_USE_BUNDLED_CHROMIUM: "1"
+          GC_SCREENSHOT_DIR: ${{ runner.temp }}/gesus-ui
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cq-ui-diagnostics
+          path: ${{ runner.temp }}/gesus-ui/*.png
+          retention-days: 3
+          if-no-files-found: ignore
+  native:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Rust cache pruning can leave an empty SDK directory without archive.json.
+      # Keep the CEF SDK outside Cargo's target tree and restore it independently.
+      CEF_PATH: ${{ github.workspace }}/.cef-cache
+      CARGO_PROFILE_DEV_DEBUG: "1"
+      GDK_SCALE: "1"
+      GDK_DPI_SCALE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: cq-linux-x64
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cef-cache
+          key: cef-linux-x64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cef-linux-x64-
+      - run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev libnss3 libatk-bridge2.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libasound2t64 libgtk-3-0t64 dpkg-dev desktop-file-utils xvfb imagemagick poppler-utils
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: dist
+        with:
+          path: desktop/dist
+          key: ui-${{ runner.os }}-${{ hashFiles('desktop/src/**', 'desktop/public/**', 'desktop/index.html', 'desktop/*.json', 'desktop/*.ts', '.node-version') }}
+      - if: steps.dist.outputs.cache-hit != 'true'
+        run: npm exec -- vite build
+        working-directory: desktop
+      - run: cargo fmt --all --check
+      # The Rust cache keeps build fingerprints but omits CEF's runtime
+      # files beside the executable. Restage them from the cached SDK.
+      - name: Restore CEF runtime staging on cached builds
+        run: cargo clean --locked -p cef-dll-sys
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --locked
+      - name: Native regression suite (one build, isolated profiles)
+        run: |
+          sudo chown root:root target/debug/chrome-sandbox
+          sudo chmod 4755 target/debug/chrome-sandbox
+          python3 scripts/native_tests.py --jobs 2
+        env:
+          GC_SCREENSHOT_DIR: ${{ runner.temp }}/native-shots
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cq-native-diagnostics
+          path: ${{ runner.temp }}/native-shots/*.png
+          retention-days: 3
+          if-no-files-found: ignore
+  scripts:
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -m pip install -r requirements-dev.txt
+      - run: python3 -m ruff check scripts && python3 -m ruff format --check scripts
+      - run: python3 -m unittest discover -s scripts/tests -v
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: actionlint-1.7.12-${{ runner.os }}
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --prefix desktop
+      - run: desktop/node_modules/.bin/prettier --check '*.md' 'docs/*.md' '.github/*.md'
+  gate:
+    name: CQ Gate
+    if: always()
+    needs: [changes, frontend, native, scripts, docs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all selected checks to pass
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          jobs = json.loads(os.environ['NEEDS_JSON'])
+          assert jobs['changes']['result'] == 'success', jobs
+          for name in ('frontend', 'native', 'docs', 'scripts'):
+              required = jobs['changes']['outputs'][name] == 'true'
+              expected = 'success' if required else 'skipped'
+              if jobs[name]['result'] != expected:
+                  raise SystemExit(f"{name} expected {expected}, got {jobs[name]['result']}")
+          PYTHON

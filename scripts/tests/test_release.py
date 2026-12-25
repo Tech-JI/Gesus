@@ -1,0 +1,338 @@
+"""Release invariants: no network calls, repository writes or Git tags."""
+
+import hashlib
+import os
+import plistlib
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ci import check_repository, classify, reusable_cq
+from macos_universal import macho, merge
+from package import TARGETS, check_architecture, configure_mac
+from publish import downloads
+from release_manifest import inventory
+from run import publish_linux_bundle, runtime_env, ui_stamp
+from versioning import ReleaseVersion, current_version, github_output
+
+
+class Launcher(unittest.TestCase):
+    @patch("run.platform.system", return_value="Linux")
+    def test_bundler_can_load_sibling_cef(self, _system):
+        directory = Path("target/aarch64-unknown-linux-gnu/release").resolve()
+        with patch.dict(os.environ, {"LD_LIBRARY_PATH": "existing"}):
+            self.assertEqual(runtime_env(directory)["LD_LIBRARY_PATH"], f"{directory}{os.pathsep}existing")
+            self.assertEqual(os.environ["LD_LIBRARY_PATH"], "existing")
+            del os.environ["LD_LIBRARY_PATH"]
+            self.assertEqual(runtime_env(directory)["LD_LIBRARY_PATH"], str(directory))
+
+    def test_native_icon_sizes(self):
+        resources = Path(__file__).resolve().parents[2] / "crates/desktop/resources"
+
+        def png_size(data):
+            self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+            width, height = struct.unpack_from(">II", data, 16)
+            self.assertEqual(width, height)
+            return width
+
+        for size in (16, 32, 64, 128):
+            self.assertEqual(png_size((resources / f"gesus-{size}.png").read_bytes()), size)
+
+        icon = (resources / "mac/gesus.icns").read_bytes()
+        self.assertEqual(struct.unpack_from(">4sI", icon), (b"icns", len(icon)))
+        offset = 8
+        sizes = {}
+        while offset < len(icon):
+            kind, length = struct.unpack_from(">4sI", icon, offset)
+            self.assertGreater(length, 8)
+            self.assertLessEqual(offset + length, len(icon))
+            sizes[kind] = png_size(icon[offset + 8 : offset + length])
+            offset += length
+        self.assertEqual(sizes[b"ic10"], 1024)
+        self.assertEqual(set(sizes.values()), {16, 32, 64, 128, 256, 512, 1024})
+
+    def test_ui_stamp_tracks_source_and_build_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ui = Path(folder) / "desktop"
+            for name in ("src", "dist"):
+                (ui / name).mkdir(parents=True)
+            source = ui / "src/main.ts"
+            output = ui / "dist/index.html"
+            source.write_text("first")
+            output.write_text("page")
+            original = ui_stamp(ui)
+            self.assertEqual(ui_stamp(ui), original)
+            source.write_text("second")
+            updated = ui_stamp(ui)
+            self.assertNotEqual(updated, original)
+            output.write_text("partial build")
+            self.assertNotEqual(ui_stamp(ui), updated)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux library replacement")
+    def test_rebundle_preserves_running_process_library(self):
+        def stage(target, directory, release):
+            (directory / "libcef.so").write_bytes(b"new")
+            binary = directory / "gesus"
+            binary.write_bytes(b"ready")
+            return binary
+
+        with tempfile.TemporaryDirectory() as folder, patch("run.bundle", stage):
+            root = Path(folder)
+            output = root / "debug"
+            output.mkdir()
+            library = output / "libcef.so"
+            library.write_bytes(b"original library")
+            with library.open("rb") as live:
+                result = publish_linux_bundle(root, output, False)
+                self.assertEqual(live.read(), b"original library")
+                self.assertEqual(library.read_bytes(), b"new")
+                self.assertEqual(result.read_bytes(), b"ready")
+
+
+class Versions(unittest.TestCase):
+    def test_tag_and_packaging_versions(self):
+        for value in ("v0.0.1-beta2", "0.0.1-beta.2", "v2.3.4-rc1+build.7", "v10.0.0"):
+            parsed = ReleaseVersion.parse(value)
+            self.assertEqual(parsed.version, value.removeprefix("v"))
+        version = ReleaseVersion.parse("v0.0.1-beta2")
+        self.assertEqual(version.debian, "0.0.1~beta2")
+        self.assertEqual(version.base, "0.0.1")
+        self.assertEqual(version.prerelease, "beta2")
+        self.assertLess(ReleaseVersion.parse("v1.9.0").precedence, ReleaseVersion.parse("v1.10.0").precedence)
+
+    def test_reject_invalid_or_injectable_tags(self):
+        for value in (
+            "v01.0.0",
+            "v1",
+            "v1.0.0-01",
+            "v1.0.0-",
+            "v1.0.0\nversion=x",
+            "refs/tags/v1.0.0",
+            "v1.0.0;echo hi",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                ReleaseVersion.parse(value)
+
+    def test_env_version_and_workflow_outputs(self):
+        with patch.dict(os.environ, {"GESUS_VERSION": "0.0.1-beta2"}):
+            self.assertEqual(current_version().version, "0.0.1-beta2")
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "output"
+            github_output({"version": "0.0.1-beta2", "prerelease": True}, str(output))
+            self.assertEqual(output.read_text(), "version=0.0.1-beta2\nprerelease=true\n")
+
+    def test_apple_numeric_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary) / "Gesus.app"
+            main = app / "Contents/Info.plist"
+            main.parent.mkdir(parents=True)
+            main.write_bytes(
+                plistlib.dumps({"CFBundleIdentifier": "cn.techji.gesus", "CFBundleVersion": "0.0.1-beta2"})
+            )
+            with patch("package.subprocess.run"):
+                configure_mac(app, "0.0.1-beta2", "0.0.1")
+            data = plistlib.loads(main.read_bytes())
+            self.assertEqual(data["CFBundleVersion"], "0.0.1")
+            self.assertEqual(data["CFBundleShortVersionString"], "0.0.1")
+            self.assertEqual(data["GesusVersion"], "0.0.1-beta2")
+
+
+class QualityPolicy(unittest.TestCase):
+    def test_public_tree_policy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for bad in [
+                "docs/archive/work.html",
+                "profile/control.json",
+                "copy/.env.local",
+                "canvas-cache.json",
+            ]:
+                with self.assertRaises(SystemExit):
+                    check_repository(root, [bad])
+            (root / "README.md").write_text("![Preview](shot.png)")
+            with self.assertRaises(SystemExit):
+                check_repository(root, ["README.md"])
+            (root / "shot.png").touch()
+            check_repository(root, ["README.md", "shot.png", ".env.example"])
+
+    def test_ignore_and_public_tree_policy_cover_interrupted_profile_writes(self):
+        paths = [
+            "campus-credentials.json.tmp",
+            "copy/preferences.json.new",
+            "canvas-cache.json.tmp",
+            "downloads.json.tmp",
+            "backup/gesus-private-example/README",
+            "copy/Local Storage/data",
+            "copy/History-journal",
+            "browser.log",
+            "core.1234",
+            "profile/notes",
+            "secret.pem",
+        ]
+        root = Path(__file__).resolve().parents[2]
+        ignored = subprocess.check_output(
+            ["git", "-c", "core.excludesFile=" + os.devnull, "check-ignore", "--no-index", "--stdin"],
+            cwd=root,
+            input="\n".join([*paths, ".env.example", "crates/core/src/lib.rs", "Cargo.lock"]) + "\n",
+            text=True,
+        )
+        self.assertEqual(ignored.splitlines(), paths)
+        for name in paths:
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                check_repository(root, [name])
+
+    def test_private_content_is_rejected_without_echoing_secrets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for value in [
+                "/home" + "/example/private",
+                "C:" + "\\Users" + "\\someone\\project",
+                "/session/" + "a" * 32,
+                "ghp_" + "b" * 36,
+                "studentId=" + "1" * 12,
+                "student@" + "sjtu.edu.cn",
+                "JSESSIONID=" + "c" * 32,
+                "/feeds/calendars/user_" + "d" * 24 + ".ics",
+            ]:
+                (root / "sample.txt").write_text(value)
+                with self.assertRaises(SystemExit) as issue:
+                    check_repository(root, ["sample.txt"])
+                self.assertNotIn(value, str(issue.exception))
+            for name in (
+                "capture.har",
+                "backup/Shell/Preferences",
+                "copy/Default/Network/Cookies",
+                "export.ics",
+            ):
+                with self.assertRaises(SystemExit):
+                    check_repository(root, [name])
+
+    def test_paths_avoid_unrelated_checks(self):
+        self.assertEqual(
+            classify(["README.md"]), dict(frontend=False, native=False, scripts=False, docs=True)
+        )
+        self.assertEqual(
+            classify(["crates/core/src/lib.rs"]), dict(frontend=False, native=True, scripts=False, docs=False)
+        )
+        self.assertTrue(classify(["desktop/src/main.ts"])["frontend"])
+        self.assertTrue(classify(["scripts/package.py"])["native"])
+        self.assertTrue(all(classify([".github/workflows/cq.yml"]).values()))
+        self.assertTrue(all(classify([], force=True).values()))
+        self.assertTrue(all(classify(["unknown-config"]).values()))
+
+    def test_only_exact_successful_push_is_reused(self):
+        with patch(
+            "ci.github_get",
+            return_value={"workflow_runs": [{"status": "completed", "conclusion": "success"}]},
+        ) as api:
+            self.assertTrue(reusable_cq("abc123"))
+            self.assertIn("head_sha=abc123&event=push", api.call_args.args[0])
+        with patch(
+            "ci.github_get",
+            return_value={"workflow_runs": [{"status": "completed", "conclusion": "failure"}]},
+        ):
+            self.assertFalse(reusable_cq("abc123"))
+        with patch("ci.github_get", return_value={"workflow_runs": []}):
+            self.assertFalse(reusable_cq("abc123"))
+
+
+class Packaging(unittest.TestCase):
+    def test_target_matrix_and_binary_validation(self):
+        self.assertEqual(len(TARGETS), 6)
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary) / "app"
+            for arch, machine in (("x64", 62), ("arm64", 183)):
+                header = bytearray(64)
+                header[:4] = b"\x7fELF"
+                header[18:20] = struct.pack("<H", machine)
+                binary.write_bytes(header)
+                check_architecture(binary, "linux", arch)
+                with self.assertRaises(ValueError):
+                    check_architecture(binary, "linux", "arm64" if arch == "x64" else "x64")
+            for arch, machine in (("x64", 0x8664), ("arm64", 0xAA64)):
+                header = bytearray(64)
+                header[:2] = b"MZ"
+                header[60:64] = struct.pack("<I", 64)
+                binary.write_bytes(header + b"PE\0\0" + struct.pack("<H", machine))
+                check_architecture(binary, "windows", arch)
+
+    def test_universal_merges_every_executable_and_keeps_cef_arch_resources(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            slices = [root / "x64", root / "arm64"]
+            for folder, arch in zip(slices, ("x86_64", "arm64"), strict=True):
+                (folder / "Frameworks").mkdir(parents=True)
+                (folder / "main").write_bytes(b"\xcf\xfa\xed\xfe" + arch.encode())
+                (folder / "Frameworks/cef").write_bytes(b"\xcf\xfa\xed\xfe" + arch.encode())
+                (folder / "Frameworks/helper").write_bytes(b"\xcf\xfa\xed\xfe" + arch.encode())
+                (folder / f"v8_context_snapshot.{arch}.bin").write_bytes(arch.encode())
+                (folder / f"webui_code_cache.{arch}.pak").write_bytes(arch.encode())
+                (folder / "resource").write_text("same")
+                (folder / "alias").symlink_to("resource")
+                (folder / "_CodeSignature").mkdir()
+                (folder / "_CodeSignature/CodeResources").write_text(arch)
+            with (
+                patch(
+                    "macos_universal.subprocess.check_output",
+                    side_effect=lambda args, **_: "x86_64" if "x64" in args[-1] else "arm64",
+                ),
+                patch("macos_universal.subprocess.run") as calls,
+            ):
+                output = root / "universal"
+                merge(*slices, output)
+            merged = [call.args[0] for call in calls.call_args_list if "-create" in call.args[0]]
+            verified = [call.args[0] for call in calls.call_args_list if "-verify_arch" in call.args[0]]
+            self.assertEqual(len(merged), 3)
+            self.assertEqual(len(verified), 3)
+            for arch in ("x86_64", "arm64"):
+                for name in (f"v8_context_snapshot.{arch}.bin", f"webui_code_cache.{arch}.pak"):
+                    self.assertEqual((output / name).read_bytes(), arch.encode())
+            self.assertTrue((output / "alias").is_symlink())
+            self.assertFalse((output / "_CodeSignature").exists())
+            self.assertTrue(macho(output / "main"))
+            (slices[0] / "resource").write_text("different")
+            with (
+                patch("macos_universal.subprocess.check_output", return_value="x86_64 arm64"),
+                patch("macos_universal.subprocess.run"),
+                self.assertRaisesRegex(ValueError, "Mismatched resource"),
+            ):
+                merge(*slices, root / "bad")
+
+    def test_release_inventory_requires_all_platforms(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            names = [
+                "Gesus_0.0.1-beta2_macOS.zip",
+                "Gesus_0.0.1-beta2_macOS.dmg",
+                "Gesus_0.0.1-beta2_linux_amd64.tar.gz",
+                "Gesus_0.0.1-beta2_linux_arm64.tar.gz",
+                "Gesus_0.0.1-beta2_linux_amd64.deb",
+                "Gesus_0.0.1-beta2_linux_arm64.deb",
+                "Gesus_0.0.1-beta2_windows_amd64.zip",
+                "Gesus_0.0.1-beta2_windows_arm64.zip",
+            ]
+            for name in names:
+                (folder / name).write_bytes(b"test")
+            notes = downloads("Tech-JI/Gesus", "v0.0.1-beta2", "0.0.1-beta2")
+            for name in names + ["SHA256SUMS.txt", "release-manifest.json"]:
+                self.assertIn(
+                    f"https://github.com/Tech-JI/Gesus/releases/download/v0.0.1-beta2/{name})", notes
+                )
+            rows = inventory(folder, "0.0.1-beta2")
+            self.assertEqual(len(rows), 8)
+            self.assertEqual(rows[0]["sha256"], hashlib.sha256(b"test").hexdigest())
+            (folder / names[0]).unlink()
+            with self.assertRaises(ValueError):
+                inventory(folder, "0.0.1-beta2")
+            (folder / "Gesus-0.0.0-linux-x64.zip").write_bytes(b"old")
+            with self.assertRaisesRegex(ValueError, "Unrelated artifact"):
+                inventory(folder, "0.0.1-beta2")
+
+
+if __name__ == "__main__":
+    unittest.main()

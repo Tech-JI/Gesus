@@ -1,0 +1,278 @@
+// Exercise native CEF composition and hit testing. DOM-only screenshots cannot catch
+// a BrowserView covering the HTML chrome. Run on a dedicated X display on Linux.
+import { chromium } from "playwright-core";
+import { waitForShell } from "./fixtures/shell.mjs";
+import { spawn, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const profile = await mkdtemp(join(tmpdir(), "gesus-window-"));
+const out = process.env.GC_SCREENSHOT_DIR || profile;
+await mkdir(out, { recursive: true });
+const mock = createServer((req, res) => {
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(
+    `<!doctype html><title>Native viewport regression</title><body style="background:#f1c949;margin:20px;font:18px system-ui"><h1>网页内容区域</h1><p>标签栏、工具栏与应用侧栏应当始终可用。</p><button id="hit" style="padding:16px" onclick="this.textContent='点击成功'">点按网页</button><button id="popup" style="padding:16px" onclick="window.open('/popup')">新窗口网页</button></body>`,
+  );
+});
+await new Promise((r) => mock.listen(0, "127.0.0.1", r));
+const pageUrl = `http://127.0.0.1:${mock.address().port}/`;
+const listener = createServer();
+await new Promise((r) => listener.listen(0, "127.0.0.1", r));
+const port = listener.address().port;
+await new Promise((r) => listener.close(r));
+const bin = process.env.GC_BROWSER_BINARY || join(root, "target/debug/gesus");
+let proc, browser, control, shell, context;
+const errors = [];
+async function until(fn, label) {
+  for (let i = 0; i < 120; i++) {
+    const value = await fn();
+    if (value) return value;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  throw Error("Timed out: " + label);
+}
+async function api(method, params = {}) {
+  const response = await fetch(control.url + "/api", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + control.token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ method, params }),
+  });
+  const v = await response.json();
+  assert(!v.error, JSON.stringify(v));
+  return v;
+}
+async function physicalClick(page, selector, content = false) {
+  const box = await until(
+    () => page.locator(selector).boundingBox(),
+    "visible native click target " + selector,
+  );
+  const layout = await api("debug.window");
+  await api("debug.pointer", {
+    x: Math.round(box.x + box.width / 2 + (content ? layout.requested.x : 0)),
+    y: Math.round(box.y + box.height / 2 + (content ? layout.requested.y : 0)),
+  });
+}
+async function boundsMatch(tab) {
+  return until(async () => {
+    const layout = await api("debug.window");
+    const v = layout.views.find((v) => v.id === tab);
+    if (
+      (await shell.locator("#tabs .tab.active").getAttribute("data-tab")) !==
+      String(tab)
+    )
+      return false;
+    if (
+      !v?.visible ||
+      JSON.stringify(v.overlay) !== JSON.stringify(layout.requested)
+    )
+      return false;
+    const { x, y, width, height } = v.overlay;
+    assert(
+      x >= 0 &&
+        y >= 40 &&
+        x + width <= layout.shell.width &&
+        y + height <= layout.shell.height,
+    );
+    assert(width > 0 && height > 0);
+    return layout;
+  }, "native web bounds");
+}
+async function homeFromWeb(tab) {
+  await physicalClick(shell, '#toolbar [data-route="home"]');
+  await until(async () => {
+    const s = await api("state");
+    return s.tabs.find((t) => t.id === s.active).url === "gc://home";
+  }, "physical home button is reachable over web content");
+  await shell.locator('[data-action="edit"]').waitFor();
+  assert((await api("debug.window")).views.every((v) => !v.visible));
+  await physicalClick(shell, '#tabs .tab[data-tab="1"]');
+  await until(
+    async () => (await api("state")).active === 1,
+    "physical original tab",
+  );
+}
+try {
+  proc = spawn(
+    bin,
+    [
+      "--remote-debugging-port=" + port,
+      "--disable-gpu",
+      "--force-device-scale-factor=1",
+      ...(process.platform === "linux" ? ["--ozone-platform=x11"] : []),
+    ],
+    {
+      cwd: dirname(bin),
+      env: {
+        ...process.env,
+        GESUS_PROFILE: profile,
+        LD_LIBRARY_PATH:
+          dirname(bin) +
+          (process.env.LD_LIBRARY_PATH
+            ? ":" + process.env.LD_LIBRARY_PATH
+            : ""),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  proc.stderr.on("data", (b) => {
+    if (/panicked|FATAL|assertion failed/i.test(b.toString()))
+      errors.push(b.toString());
+  });
+  await until(async () => {
+    try {
+      control = JSON.parse(
+        await readFile(join(profile, "control.json"), "utf8"),
+      );
+      browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "launch");
+  shell = await waitForShell(browser);
+  context = shell.context();
+  await shell.locator('[data-widget="calendar"]').waitFor();
+  assert(
+    await shell.evaluate(() => !!window.__GC_BOOT__),
+    "Native shell bootstrap must be injected",
+  );
+  assert((await shell.locator("#status").innerText()).includes("Chromium"));
+  const { tab_id: tab } = await api("browser.tabs", {
+    action: "create",
+    url: pageUrl,
+  });
+  const web = await until(
+    () => context.pages().find((p) => p.url() === pageUrl),
+    "web page",
+  );
+  await web.locator("#hit").waitFor();
+  await boundsMatch(tab);
+  // Capture the whole native window, including independently composited BrowserViews.
+  if (process.platform === "linux" && process.env.GC_CAPTURE_ROOT === "1") {
+    execFileSync("import", [
+      "-window",
+      "root",
+      join(out, "native-window-web.png"),
+    ]);
+  }
+  await physicalClick(web, "#hit", true);
+  await web.locator("#hit").filter({ hasText: "点击成功" }).waitFor();
+  await physicalClick(shell, '[data-action="menu"]');
+  await until(
+    async () => !!(await api("debug.window")).popup?.visible,
+    "native anchored menu",
+  );
+  assert(
+    (await api("debug.window")).views.some((v) => v.id === tab && v.visible),
+    "Menu keeps the webpage visible",
+  );
+  await api("ui.popup.close");
+  await boundsMatch(tab);
+  await homeFromWeb(tab);
+  for (const edge of ["left", "bottom", "right", "top"]) {
+    await api("browser.navigate", { tab_id: 1, url: "gc://settings" });
+    await shell.locator('[data-dock="tabs"]').waitFor();
+    await shell.locator('[data-dock="tabs"]').selectOption(edge);
+    await shell
+      .locator('[data-dock="toolbar"]')
+      .selectOption(edge === "left" ? "right" : "top");
+    await shell
+      .locator('[data-dock="sidebar"]')
+      .selectOption(edge === "top" ? "bottom" : "left");
+    await physicalClick(shell, `#tabs .tab[data-tab="${tab}"]`);
+    await until(
+      async () => (await api("state")).active === tab,
+      "physical tab activation",
+    );
+    // Home navigation reused this tab, so restore the remote URL.
+    await api("browser.navigate", { tab_id: tab, url: pageUrl });
+    await boundsMatch(tab);
+    for (const [width, height] of [
+      [1100, 780],
+      [760, 540],
+      [1380, 900],
+    ]) {
+      await api("debug.resize", { width, height });
+      await until(async () => {
+        const v = await api("debug.window");
+        return v.shell.width === width && v.shell.height === height;
+      }, "native resize");
+      // Also wait for shell JS to publish the corresponding viewport.
+      await until(async () => {
+        const v = await api("debug.window");
+        const rect = await shell.locator("#content").boundingBox();
+        return (
+          rect &&
+          Math.abs(rect.width - v.requested.width) < 1 &&
+          Math.abs(rect.height - v.requested.height) < 1
+        );
+      }, "resized viewport");
+      await boundsMatch(tab);
+      await physicalClick(shell, '[data-action="menu"]');
+      await until(
+        async () => !!(await api("debug.window")).popup?.visible,
+        "anchored menu after resize",
+      );
+      await api("ui.popup.close");
+      await boundsMatch(tab);
+    }
+    await homeFromWeb(tab);
+  }
+  // A target=_blank/window.open BrowserView must use the same native viewport.
+  await api("browser.tabs", { action: "activate", tab_id: tab });
+  await api("browser.navigate", { tab_id: tab, url: pageUrl });
+  await boundsMatch(tab);
+  await web.waitForLoadState("load");
+  const popupButton = await web.locator("#popup").boundingBox();
+  const nativeLayout = await api("debug.window");
+  // Playwright's automatic target attachment can pause CEF popup creation before
+  // navigation. Exercise the native popup without an attached debug frontend,
+  // then reconnect after creation, as normal users and the MCP bridge do.
+  await browser.close();
+  browser = null;
+  await api("debug.pointer", {
+    x: Math.round(
+      popupButton.x + popupButton.width / 2 + nativeLayout.requested.x,
+    ),
+    y: Math.round(
+      popupButton.y + popupButton.height / 2 + nativeLayout.requested.y,
+    ),
+  });
+
+  const popup = await until(async () => {
+    const s = await api("state");
+    return s.tabs.find((t) => t.url === pageUrl + "popup");
+  }, "popup tab");
+  browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
+  shell = await waitForShell(browser);
+  context = shell.context();
+  await boundsMatch(popup.id);
+  assert.equal(
+    (await api("browser.snapshot", { tab_id: popup.id })).result.title,
+    "Native viewport regression",
+  );
+  await homeFromWeb(popup.id);
+  await api("browser.tabs", { action: "close", tab_id: popup.id });
+  await api("browser.tabs", { action: "close", tab_id: tab });
+  await api("window.close");
+  await until(() => proc.exitCode !== null, "clean exit");
+  assert.equal(proc.exitCode, 0);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Native composition, physical web/chrome clicks, modal layering, all dock edges, 12 resizes, popup and clean close passed. Screenshots: " +
+      out,
+  );
+} finally {
+  await browser?.close().catch(() => {});
+  if (proc && proc.exitCode === null) proc.kill();
+  mock.close();
+}
