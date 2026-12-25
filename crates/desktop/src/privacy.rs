@@ -22,6 +22,7 @@ pub fn launch(prefs: &Preferences, link: Option<&str>) -> Result<()> {
     let mut child = command
         .arg("--private")
         .env("GESUS_PRIVATE_LANGUAGE", &prefs.language)
+        .env("GESUS_PRIVATE_FONT_SIZE", prefs.font_size.to_string())
         .env("GESUS_PRIVATE_SEARCH", &prefs.search_engine)
         .env_remove("GESUS_PROFILE")
         .env_remove("GC_BROWSER_PROFILE")
@@ -65,6 +66,9 @@ pub fn preferences() -> Preferences {
         theme: "dark".into(),
         ..Preferences::default()
     };
+    if let Ok(size) = std::env::var("GESUS_PRIVATE_FONT_SIZE") {
+        prefs.font_size = size.parse().unwrap_or(prefs.font_size).clamp(14, 20);
+    }
     if std::env::var("GESUS_PRIVATE_LANGUAGE").as_deref() == Ok("en-US") {
         prefs.language = "en-US".into();
     }

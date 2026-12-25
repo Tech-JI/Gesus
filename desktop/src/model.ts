@@ -138,6 +138,7 @@ export function defaults(): Preferences {
   return {
     schema: 1,
     theme: "system",
+    font_size: 16,
     tabs: { edge: "top", visible: true },
     toolbar: { edge: "top", visible: true },
     sidebar: { edge: "left", visible: false },
@@ -197,7 +198,7 @@ export function reorder(
 export function sanitizeLayout(
   value: unknown,
 ): Pick<Preferences, "theme" | "tabs" | "toolbar" | "sidebar" | "widgets"> &
-  Partial<Pick<Preferences, "quick_links">> {
+  Partial<Pick<Preferences, "quick_links" | "font_size">> {
   const d = defaults();
   if (!value || typeof value !== "object") throw Error("布局文件格式不正确");
   const v = value as Record<string, unknown>;
@@ -230,6 +231,9 @@ export function sanitizeLayout(
     theme: ["light", "dark", "system"].includes(String(v.theme))
       ? String(v.theme)
       : d.theme,
+    ...(typeof v.font_size === "number" && Number.isInteger(v.font_size)
+      ? { font_size: Math.max(14, Math.min(20, v.font_size)) }
+      : {}),
     ...(Array.isArray(v.quick_links)
       ? {
           quick_links: [

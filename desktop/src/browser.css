@@ -531,6 +531,21 @@ footer {
 .browser-setting > span:first-child {
   flex: 1;
 }
+.font-setting {
+  display: grid;
+  grid-template-columns: 1fr minmax(72px, 42%) auto auto;
+  gap: 6px 12px;
+}
+.font-setting input {
+  min-width: 0;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.font-setting small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+}
 .browser-setting input[type="checkbox"] {
   width: 16px;
   height: 16px;

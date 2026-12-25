@@ -68,6 +68,7 @@ function tabList() {
 function render() {
   const app = document.querySelector<HTMLElement>("#app")!;
   setLanguage(state.prefs.language);
+  document.documentElement.style.fontSize = state.prefs.font_size + "px";
   document.documentElement.toggleAttribute("data-private", !!state.private);
   document.documentElement.dataset.theme =
     state.prefs.theme === "system"

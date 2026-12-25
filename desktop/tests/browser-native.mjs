@@ -374,6 +374,18 @@ try {
     ),
   );
   await route("gc://settings/appearance");
+  await shell.locator("#font-size").press("End");
+  await until(
+    async () => (await api("state")).prefs.font_size === 20,
+    "font size persisted",
+  );
+  await until(
+    async () =>
+      (await web.evaluate(
+        () => getComputedStyle(document.documentElement).fontSize,
+      )) === "20px",
+    "default font size in an existing web view",
+  );
   await shell.locator("#theme").selectOption("dark");
   await until(
     async () => (await api("state")).prefs.theme === "dark",
@@ -409,6 +421,7 @@ try {
   await launch();
   const saved = await api("state");
   assert.equal(saved.prefs.language, "en-US");
+  assert.equal(saved.prefs.font_size, 20);
   assert.equal(saved.prefs.download_directory, downloads);
   assert(saved.prefs.bookmarks.some((b) => b.folder === "Study"));
   assert.equal(saved.downloads.length, 4);
@@ -476,6 +489,10 @@ try {
     .locator('meta[content="upgrade-insecure-requests"]')
     .waitFor({ state: "attached", timeout: 5000 });
   assert.equal(await player.title(), "Lecture fixture");
+  assert.equal(
+    await player.locator("p").evaluate((el) => getComputedStyle(el).fontSize),
+    "20px",
+  );
   assert.equal(
     await player.evaluate(async () => {
       const response = await fetch("http://v.sjtu.edu.cn/fixture-resource");

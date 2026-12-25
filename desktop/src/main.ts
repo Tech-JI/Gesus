@@ -134,6 +134,14 @@ function flush() {
 }
 function theme() {
   setLanguage(prefs.language);
+  document.documentElement.style.fontSize = prefs.font_size + "px";
+  const slider = document.querySelector<HTMLInputElement>("#font-size");
+  if (slider && slider.valueAsNumber !== prefs.font_size) {
+    slider.valueAsNumber = prefs.font_size;
+  }
+  const output = document.querySelector<HTMLOutputElement>("#font-size-value");
+  if (output && output.value !== prefs.font_size + " px")
+    output.value = prefs.font_size + " px";
   const selected =
     prefs.theme === "system"
       ? matchMedia("(prefers-color-scheme:dark)").matches
@@ -1411,6 +1419,11 @@ function bind() {
       return;
     }
     switch (b.dataset.action) {
+      case "reset-font-size":
+        prefs.font_size = defaults().font_size;
+        theme();
+        save();
+        break;
       case "lecture-help": {
         const video = document.createElement("video");
         const formats = [
@@ -1659,6 +1672,7 @@ function bind() {
       case "export": {
         const data = {
           theme: prefs.theme,
+          font_size: prefs.font_size,
           tabs: prefs.tabs,
           toolbar: prefs.toolbar,
           sidebar: prefs.sidebar,
@@ -1766,6 +1780,11 @@ function bind() {
   });
   document.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
+    if (el.id === "font-size") {
+      prefs.font_size = el.valueAsNumber;
+      theme();
+      save();
+    }
     if (el.id === "manager-search") {
       for (const row of document.querySelectorAll<HTMLElement>(
         ".manager-entry",

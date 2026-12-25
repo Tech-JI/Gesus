@@ -324,6 +324,24 @@ try {
   );
   await go("settings/appearance");
   await page.locator('[data-dock="tabs"]').waitFor();
+  const font = page.locator("#font-size");
+  const addressSize = () =>
+    page
+      .locator("#address")
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const originalSize = await addressSize();
+  await font.press("End");
+  assert.equal(await page.locator("#font-size-value").innerText(), "20 px");
+  assert((await addressSize()) > originalSize);
+  await page.waitForTimeout(400);
+  await page.reload();
+  await go("settings/appearance");
+  assert.equal(await font.inputValue(), "20");
+  await font.press("Home");
+  assert((await addressSize()) < originalSize);
+  await page.locator("[data-action=reset-font-size]").click();
+  assert.equal(await font.inputValue(), "16");
+  assert.equal(await addressSize(), originalSize);
   for (const edge of ["left", "bottom", "right", "top"]) {
     await page.locator('[data-dock="tabs"]').selectOption(edge);
     assert.equal(await page.locator("#tabs").getAttribute("data-edge"), edge);

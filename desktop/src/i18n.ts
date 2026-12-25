@@ -248,6 +248,9 @@ const en: Record<string, string> = {
     "Your session is restored at startup. Sign in again when it expires.",
   "校园会话保存在这台设备。": "Your campus session stays on this device.",
   外观: "Appearance",
+  字体大小: "Font size",
+  "调整界面和网页默认字号。网站可指定自己的字号。":
+    "Adjust the interface and default web font size. Websites can set their own sizes.",
   启动时: "On startup",
   语言: "Languages",
   高级设置: "Advanced",

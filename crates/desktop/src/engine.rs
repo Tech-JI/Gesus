@@ -356,6 +356,32 @@ impl Engine {
         let profile_dir = (!self.bridge.private).then_some(&self.bridge.profile);
         json!({"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":self.prefs,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":self.campus,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)})
     }
+    fn apply_web_fonts(&self) {
+        let context = if self.bridge.private {
+            self.private_context.clone()
+        } else {
+            request_context_get_global_context()
+        };
+        let (Some(context), Some(mut value)) = (context, value_create()) else {
+            return;
+        };
+        let size = i32::from(self.prefs.font_size);
+        for (key, pixels) in [
+            ("webkit.webprefs.default_font_size", size),
+            ("webkit.webprefs.default_fixed_font_size", size - 3),
+        ] {
+            value.set_int(pixels);
+            let mut error = CefString::from("");
+            if context.set_preference(
+                Some(&CefString::from(key)),
+                Some(&mut value),
+                Some(&mut error),
+            ) == 0
+            {
+                eprintln!("Cannot set {key}: {error}");
+            }
+        }
+    }
     fn restore_session(&mut self) {
         // The initial home tab is created before the shell reads saved settings.
         // Suppress writes until every saved web view has been recreated.
@@ -776,6 +802,7 @@ impl Engine {
                                 .store(p.mcp_enabled, std::sync::atomic::Ordering::Relaxed);
                             p.history = self.prefs.history.clone();
                             self.prefs = p;
+                            self.apply_web_fonts();
                             self.persist();
                             result = json!({"ok":true,"prefs":self.prefs});
                         }
@@ -1430,7 +1457,7 @@ fn create_shell_context() {
 }
 wrap_request_context_handler! {struct ShellReady;impl RequestContextHandler{
  fn on_request_context_initialized(&self,context:Option<&mut RequestContext>){
- with_engine(|e|e.ui_context=context.as_deref().cloned());
+ with_engine(|e|{e.ui_context=context.as_deref().cloned();e.apply_web_fonts();});
 
  let create=CreateWindow::new(1,crate::privacy::initial_link(),None,None);create.execute();
  with_engine(|e|e.restore_session());

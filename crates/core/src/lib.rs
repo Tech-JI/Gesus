@@ -87,6 +87,7 @@ pub struct Widget {
 pub struct Preferences {
     pub schema: u32,
     pub theme: String,
+    pub font_size: u8,
     pub tabs: Dock,
     pub toolbar: Dock,
     pub sidebar: Dock,
@@ -197,6 +198,7 @@ impl Default for Preferences {
         Self {
             schema: 1,
             theme: "system".into(),
+            font_size: 16,
             tabs: Dock::default(),
             toolbar: Dock::default(),
             sidebar: Dock {
@@ -282,6 +284,7 @@ impl Preferences {
         if self.schema > 1 {
             bail!("配置来自较新版本，请先更新浏览器")
         }
+        self.font_size = self.font_size.clamp(14, 20);
         if !["light", "dark", "system"].contains(&self.theme.as_str()) {
             self.theme = "system".into();
         }
