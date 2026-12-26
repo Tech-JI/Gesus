@@ -24,13 +24,20 @@ let origin,
   expired = false,
   profileReads = 0,
   loginUA = "",
-  rotateNext = false;
+  rotateNext = false,
+  holdFeed = false,
+  resumeFeed;
 const mock = createServer((req, res) => {
   const u = new URL(req.url, origin || "http://127.0.0.1");
   res.setHeader("Content-Type", "application/json");
   if (u.pathname === "/service") {
     res.writeHead(302, { Location: "/sign-in" });
     res.end();
+    return;
+  }
+  if (u.pathname === "/login/oauth2/callback") {
+    res.writeHead(422, { "Content-Type": "text/plain" });
+    res.end("Session expired");
     return;
   }
   if (u.pathname === "/fixture/login") {
@@ -82,7 +89,8 @@ const mock = createServer((req, res) => {
   }
   if (u.pathname.endsWith(".ics")) {
     res.setHeader("Content-Type", "text/calendar");
-    res.end(fixture.ics);
+    if (holdFeed) resumeFeed = () => res.end(fixture.ics);
+    else res.end(fixture.ics);
     return;
   }
   if (u.pathname === "/api/v1/planner/items") {
@@ -107,10 +115,10 @@ const mock = createServer((req, res) => {
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(
-    `<!doctype html><title>软件内校园登录</title><body style="font:18px system-ui;background:white"><h1>本机测试登录页</h1><p>此页面模拟学校登录，仅供自动化测试。</p>
+    `<!doctype html><title>Session fixture</title><body style="font:18px system-ui;background:white">
     <script>window.resizes = []; addEventListener('resize', () => window.resizes.push([innerWidth, innerHeight]));</script>
     <label>测试用昵称<input id="nickname" autocomplete="off"></label>
-    <button id="login" onclick="fetch('/fixture/login',{method:'POST'}).then(()=>location.href='/dashboard')">模拟用户登录</button>
+    <button id="login" onclick="fetch('/fixture/login',{method:'POST'}).then(()=>location.href='/dashboard')">登录</button>
     <button id="mode" data-clicks="0" onclick="this.dataset.clicks++">切换显示方式</button>`,
   );
 });
@@ -378,7 +386,18 @@ async function loginPanel() {
   await physicalClick(shell, "#account-button");
   const web = await loginView();
   await clickAndType(web, "login");
-  await clickLogin(web, "login", "sign-in");
+  holdFeed = true;
+  try {
+    await clickLogin(web, "login", "sign-in");
+    await until(async () => {
+      if (!resumeFeed || !web.isClosed()) return false;
+      const s = await api("state");
+      return !s.auth.login_open && s.canvas.status === "syncing";
+    }, "sign-in closes before calendar download completes");
+  } finally {
+    holdFeed = false;
+    resumeFeed?.();
+  }
   await until(async () => {
     const s = await api("state");
     return (
@@ -420,7 +439,37 @@ try {
   await shell.locator('#campus-consent [value="allow"]').click();
   await shell.locator("#campus-consent").waitFor({ state: "detached" });
 
-  const cancelled = await loginView();
+  let cancelled = await loginView();
+  if (process.platform === "darwin") {
+    await cancelled.evaluate(() => {
+      document.cookie = "old_attempt=1; path=/";
+      localStorage.setItem("old_attempt", "1");
+    });
+    const first = cancelled;
+    await first.goto(origin + "/login/oauth2/callback", {
+      waitUntil: "commit",
+    });
+    await until(
+      () => first.isClosed(),
+      "one retry with a clean sign-in session",
+    );
+    cancelled = await loginView();
+    assert(
+      await cancelled.evaluate(
+        () =>
+          !document.cookie.includes("old_attempt") &&
+          !localStorage.getItem("old_attempt"),
+      ),
+    );
+    await cancelled.goto(origin + "/login/oauth2/callback");
+    await shell.locator('#campus-login [role="alert"]').waitFor();
+    assert.equal((await api("debug.window")).auxiliary.at(-1).visible, false);
+    const previous = cancelled;
+    await physicalClick(shell, '[data-action="restart-login"]');
+    await until(() => previous.isClosed(), "discard failed sign-in");
+    cancelled = await loginView();
+    assert.equal(cancelled.url(), origin + "/");
+  }
   await physicalClick(shell, '[data-action="close-login"]');
   await until(
     async () => cancelled.isClosed() && !(await api("state")).auth.login_open,
@@ -494,6 +543,20 @@ try {
   assert.equal(await shell.locator("#campus-consent").count(), 0);
   assert.equal((await api("state")).tabs.length, 1);
   assert(!openPages().some((p) => p.url().startsWith(origin)));
+  if (process.platform === "darwin") {
+    await api("preferences.patch", { canvas_auto_sync: false });
+    await api("auth.open", { fresh: true });
+    const rejected = await loginView();
+    await rejected.evaluate(() => {
+      document.cookie = "campus-session=rejected; path=/";
+      location.href = "/dashboard";
+    });
+    await shell.locator('#campus-login [role="alert"]').waitFor();
+    await physicalClick(shell, '[data-action="close-login"]');
+    await until(() => rejected.isClosed(), "discard rejected session");
+    assert.equal((await api("state")).auth.status, "connected");
+    await api("preferences.patch", { canvas_auto_sync: true });
+  }
   expired = true;
   await api("campus.refresh", { service: "canvas" });
   await until(
@@ -502,7 +565,16 @@ try {
   );
   assert.equal((await api("state")).auth.login_open, false);
   await shell.locator('[data-widget="assignments"] .bc-sync').click();
-  const login = await loginView();
+  let login = await loginView();
+  if (process.platform === "darwin") {
+    const shared = login;
+    await physicalClick(shell, '[data-action="restart-login"]');
+    await until(() => shared.isClosed(), "discard old login cookies");
+    login = await loginView();
+    assert(
+      await login.evaluate(() => !document.cookie.includes("old_attempt")),
+    );
+  }
   await clickLogin(login, "login", "renewal");
   await until(
     async () =>

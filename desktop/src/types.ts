@@ -101,6 +101,7 @@ export interface BrowserState {
     status: string;
     name: string;
     login_open: boolean;
+    login_page?: "waiting" | "checking" | "failed";
     cookie_count: number;
     saved_at: number | null;
   };

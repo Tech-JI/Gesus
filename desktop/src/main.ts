@@ -644,7 +644,8 @@ async function openLogin() {
     return;
   }
   ($("#dialog") as HTMLDialogElement).close();
-  await command("auth.open");
+  const result = await command("auth.open");
+  if (result?.login_in_tab) toast("请在当前标签页完成登录");
 }
 function requestConsent(login = false) {
   askCampusConsent(!!prefs.campus_consent, async (allowed) => {
@@ -676,7 +677,7 @@ async function refresh() {
       $("#address").blur();
     syncDownloads(state, next);
     state = next;
-    displayLogin(!!next.auth?.login_open);
+    displayLogin(next.auth, next.prefs.toolbar.edge);
     void processCanvasSource();
     const campusNext = JSON.stringify([
       next.canvas?.revision,
@@ -1176,9 +1177,7 @@ function bind() {
       ["needs_login", "signed_out"].includes(state.auth?.status || "") &&
       !editing &&
       !target.closest("#dialog") &&
-      target.closest(
-        '[data-action="canvas-refresh"],[data-open^="https://oc.sjtu.edu.cn/"]',
-      )
+      target.closest('[data-action="canvas-refresh"]')
     ) {
       e.preventDefault();
       await openLogin();
@@ -1287,7 +1286,6 @@ function bind() {
       ) {
         void api("campus.refresh", {
           service: "canvas",
-          interactive: true,
           start_date: addDays(range.start, -7),
           end_date: addDays(range.end, 35),
         }).catch((e) => toast(String(e)));
@@ -1487,11 +1485,16 @@ function bind() {
       case "restart-login":
         await command("auth.restart");
         break;
+      case "open-canvas":
+        await command("auth.close");
+        await navigate("https://oc.sjtu.edu.cn/", true);
+        break;
       case "close-login":
         await command("auth.close");
         break;
       case "account":
-        if (
+        if (state.auth?.login_open) await command("auth.close");
+        else if (
           !state.native ||
           (state.auth &&
             ["connected", "checking", "saved", "offline"].includes(
@@ -1559,7 +1562,9 @@ function bind() {
         });
         if (v) {
           render();
-          if (v.login_required) await openLogin();
+          if (v.login_open) break;
+          if (v.login_in_tab) toast("请在当前标签页完成登录");
+          else if (v.login_required) await openLogin();
           else toast(v.syncing ? "已开始后台同步" : "Canvas 同步完成");
         }
         break;

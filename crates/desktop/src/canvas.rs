@@ -6,16 +6,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub type Reply = mpsc::Sender<Value>;
 pub struct CanvasAdapter {
     pub source: Value,
     pub data: Value,
     pub status: String,
     pub message: String,
     pub revision: u64,
-    pub receiver: Option<mpsc::Receiver<crate::campus_http::FetchOutcome>>,
-    pub reply: Option<Reply>,
+    pub receiver: Option<mpsc::Receiver<crate::campus_http::FetchEvent>>,
     pub attempted: Option<Instant>,
+    retry: Option<Value>,
     path: PathBuf,
 }
 pub fn origin() -> String {
@@ -36,6 +35,44 @@ pub fn login_url() -> String {
         format!("{origin}/")
     }
 }
+
+pub fn is_callback(address: &str) -> bool {
+    reqwest::Url::parse(address).is_ok_and(|url| {
+        url.path().trim_end_matches('/') == "/login/oauth2/callback"
+            && url.origin().ascii_serialization() == origin()
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LoginPage {
+    Waiting,
+    Checking,
+    Failed,
+}
+
+impl LoginPage {
+    pub fn loaded(address: &str, status: i32) -> Self {
+        if status >= 400 {
+            return Self::Failed;
+        }
+        if !(200..300).contains(&status) {
+            return Self::Waiting;
+        }
+        let Ok(url) = reqwest::Url::parse(address) else {
+            return Self::Waiting;
+        };
+        if url.origin().ascii_serialization() != origin() {
+            return Self::Waiting;
+        }
+        match url.path().trim_end_matches('/') {
+            "/login/oauth2/callback" => Self::Failed,
+            path if path == "/login" || path.starts_with("/login/") => Self::Waiting,
+            _ if address == login_url() => Self::Waiting,
+            _ => Self::Checking,
+        }
+    }
+}
+
 impl CanvasAdapter {
     pub fn load(profile: &std::path::Path, enabled: bool) -> Self {
         let path = profile.join("canvas-cache.json");
@@ -56,8 +93,8 @@ impl CanvasAdapter {
             message: String::new(),
             revision: 1,
             receiver: None,
-            reply: None,
             attempted: None,
+            retry: None,
             path,
         }
     }
@@ -92,8 +129,23 @@ impl CanvasAdapter {
         fs::write(&temporary, bytes).map_err(|_| "无法写入 Canvas 缓存")?;
         fs::rename(temporary, &self.path).map_err(|_| "无法保存 Canvas 缓存".into())
     }
+    pub fn authenticated(&mut self, user_id: &str, name: Option<String>) {
+        self.status = "syncing".into();
+        if self.source["user_id"] != user_id {
+            let previous = !self.source.is_null() || !self.data.is_null();
+            self.data = Value::Null;
+            self.source = json!({"user_id":user_id, "name":name});
+            self.revision += 1;
+            if previous {
+                if let Err(message) = self.save() {
+                    self.message = message;
+                }
+            }
+        }
+    }
     pub fn finish(&mut self, response: Value) {
         self.receiver = None;
+        self.retry = None;
         if response["result"]["status"] == "ready" {
             let mut source = response["result"].clone();
             if self.source["user_id"] != source["user_id"] {
@@ -125,13 +177,10 @@ impl CanvasAdapter {
             self.message = if self.status == "offline" {
                 "当前无法连接学校，正在显示本机缓存。"
             } else {
-                "校园登录已过期，点按组件即可重新登录。"
+                "请登录 Canvas 后再同步。"
             }
             .into();
             self.revision += 1;
-        }
-        if let Some(reply) = self.reply.take() {
-            let _ = reply.send(json!({"ok":self.status=="ready","canvas":self.meta()}));
         }
     }
     pub fn due(&self) -> bool {
@@ -145,21 +194,70 @@ impl CanvasAdapter {
                     })
             })
     }
+    pub fn cancel_sync(&mut self) {
+        self.receiver = None;
+        self.retry = None;
+        if self.status == "syncing" {
+            self.status = if self.data.is_null() {
+                "not_connected"
+            } else {
+                "cached"
+            }
+            .into();
+        }
+        self.attempted = None;
+    }
+    pub fn verify_login(&mut self, cookies: Vec<crate::credentials::CampusCookie>) {
+        self.fetch(cookies, Value::Null);
+    }
     pub fn start_http(&mut self, cookies: Vec<crate::credentials::CampusCookie>, params: Value) {
+        self.status = "syncing".into();
+        self.retry = Some(params.clone());
+        self.fetch(cookies, params);
+    }
+
+    pub fn retry_with_cookies(&mut self, cookies: &[crate::credentials::CampusCookie]) {
+        let params = self.retry.take();
+        if let Some(params) = params.filter(|_| {
+            cookies
+                .iter()
+                .any(crate::credentials::CampusCookie::for_canvas)
+        }) {
+            self.fetch(cookies.to_vec(), params);
+        } else {
+            self.cancel_sync();
+            self.attempted = Some(Instant::now());
+        }
+    }
+
+    fn fetch(&mut self, cookies: Vec<crate::credentials::CampusCookie>, params: Value) {
         let previous = self.source.clone();
         let (tx, rx) = mpsc::channel();
         self.receiver = Some(rx);
-        self.status = "syncing".into();
         self.attempted = Some(Instant::now());
-        std::thread::spawn(move || {
-            let _ = tx.send(crate::campus_http::collect(cookies, previous, params));
-        });
+        std::thread::spawn(move || crate::campus_http::collect(cookies, previous, params, tx));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_completed_canvas_navigation_can_start_sync() {
+        let callback = format!("{}/login/oauth2/callback", origin());
+        assert_eq!(LoginPage::loaded(&login_url(), 200), LoginPage::Waiting);
+        assert_eq!(LoginPage::loaded(&callback, 302), LoginPage::Waiting);
+        assert_eq!(LoginPage::loaded(&callback, 200), LoginPage::Failed);
+        assert_eq!(LoginPage::loaded(&callback, 422), LoginPage::Failed);
+        assert_eq!(
+            LoginPage::loaded("https://jaccount.sjtu.edu.cn/jaccount/jalogin", 200),
+            LoginPage::Waiting
+        );
+        assert_eq!(
+            LoginPage::loaded(&format!("{}/dashboard", origin()), 200),
+            LoginPage::Checking
+        );
+    }
     #[test]
     fn private_feed_is_redacted_and_account_switch_clears_previous_data() {
         let folder = std::env::temp_dir().join(format!("gc-canvas-cache-{}", uuid::Uuid::new_v4()));
@@ -169,6 +267,9 @@ mod tests {
         adapter.data = json!({"user_id":"one","assignments":[{"title":"Private old task"}]});
         assert!(!adapter.public_source().to_string().contains("PRIVATE"));
         assert!(!adapter.meta().to_string().contains("PRIVATE"));
+        adapter.authenticated("two", None);
+        assert!(adapter.data.is_null());
+        assert!(adapter.source["feed_url"].is_null());
         adapter
             .finish(json!({"result":{"status":"ready","user_id":"two","ics":"","feed_url":null}}));
         assert!(adapter.data.is_null());

@@ -387,14 +387,16 @@ impl Preferences {
             };
         }
         self.history.retain(|link| {
-            !link.url.starts_with("tab:") && !link.url.to_ascii_lowercase().contains("://tab:")
+            !link.url.starts_with("tab:")
+                && !link.url.to_ascii_lowercase().contains("://tab:")
+                && campus_login(&link.url).is_none()
         });
         self.history.truncate(1000);
         let flags = std::mem::take(&mut self.saved_tab_flags);
         (self.saved_tabs, self.saved_tab_flags) = std::mem::take(&mut self.saved_tabs)
             .into_iter()
             .enumerate()
-            .filter(|(_, url)| allowed_url(url))
+            .filter(|(_, url)| allowed_url(url) && campus_login(url).is_none())
             .take(50)
             .map(|(i, url)| (url, flags.get(i).copied().unwrap_or_default()))
             .unzip();
@@ -454,6 +456,42 @@ pub fn valid_repository(value: &str) -> bool {
                     .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
         })
 }
+#[derive(Debug, PartialEq, Eq)]
+pub enum CampusLogin {
+    Canvas,
+    Callback,
+    JAccount,
+}
+
+pub fn campus_login(value: &str) -> Option<CampusLogin> {
+    let url = Url::parse(value).ok()?;
+    if url.scheme() != "https" || url.port().is_some() {
+        return None;
+    }
+    let path = url.path().trim_end_matches('/');
+    match url.host_str()? {
+        "oc.sjtu.edu.cn" if path == "/login/oauth2/callback" => Some(CampusLogin::Callback),
+        "oc.sjtu.edu.cn" if path == "/login" || path.starts_with("/login/") => {
+            Some(CampusLogin::Canvas)
+        }
+        "jaccount.sjtu.edu.cn"
+            if path.starts_with("/oauth2/") || path.starts_with("/jaccount/") =>
+        {
+            Some(CampusLogin::JAccount)
+        }
+        _ => None,
+    }
+}
+
+pub fn tab_address(value: &str) -> &str {
+    if let Some((address, _)) = value.split_once(['?', '#']) {
+        if campus_login(address) == Some(CampusLogin::Callback) {
+            return address;
+        }
+    }
+    value
+}
+
 pub fn allowed_url(value: &str) -> bool {
     Url::parse(value)
         .map(|u| {
@@ -671,6 +709,37 @@ mod tests {
         assert!(p.saved_tab_flags[0].muted);
         assert!(!p.saved_tab_flags[1].muted);
         assert!(normalize_url("gc://unknown", "bing").is_err());
+    }
+    #[test]
+    fn session_restore_skips_campus_login_redirects_and_keeps_course_flags() {
+        let callback = "https://oc.sjtu.edu.cn/login/oauth2/callback?code=example&state=test";
+        let course = "https://oc.sjtu.edu.cn/courses/42?view=assignments#week";
+        let login = "https://jaccount.sjtu.edu.cn/jaccount/jalogin?sid=example";
+        assert_eq!(campus_login(callback), Some(CampusLogin::Callback));
+        assert_eq!(
+            tab_address(callback),
+            "https://oc.sjtu.edu.cn/login/oauth2/callback"
+        );
+        assert_eq!(tab_address(course), course);
+        assert_eq!(campus_login(login), Some(CampusLogin::JAccount));
+        assert_eq!(
+            campus_login("https://oc.sjtu.edu.cn/login/openid_connect"),
+            Some(CampusLogin::Canvas)
+        );
+        assert_eq!(
+            campus_login("https://oc.sjtu.edu.cn.example.org/login/oauth2/callback"),
+            None
+        );
+        let mut p: Preferences = serde_json::from_value(serde_json::json!({
+            "history": ([callback, course, login].map(|url| serde_json::json!({"url":url,"title":"Tab","time":1}))),
+            "saved_tabs": [callback,course,login],
+            "saved_tab_flags": [{},{"pinned":true},{}]
+        })).unwrap();
+        p.validate().unwrap();
+        assert_eq!(p.history.len(), 1);
+        assert_eq!(p.history[0].url, course);
+        assert_eq!(p.saved_tabs, [course]);
+        assert!(p.saved_tab_flags[0].pinned);
     }
     #[test]
     fn updates_compare_versions() {

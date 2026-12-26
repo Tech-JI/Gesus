@@ -1,8 +1,5 @@
 //! Authenticated campus reads with the same local session as the browser.
-use crate::{
-    canvas,
-    credentials::{campus_domain, CampusCookie},
-};
+use crate::{canvas, credentials::CampusCookie};
 use reqwest::{
     blocking::{Client, Response},
     cookie::{CookieStore, Jar},
@@ -11,12 +8,33 @@ use reqwest::{
 use serde_json::{json, Value};
 use std::{
     io::Read,
-    sync::{Arc, Mutex},
+    sync::{mpsc::Sender, Arc, Mutex},
     time::Duration,
 };
-pub struct FetchOutcome {
-    pub value: Value,
-    pub cookies: Vec<CampusCookie>,
+pub enum FetchEvent {
+    Authenticated {
+        user_id: String,
+        name: Option<String>,
+        cookies: Vec<CampusCookie>,
+    },
+    Finished {
+        value: Value,
+        cookies: Vec<CampusCookie>,
+    },
+}
+
+fn same_canvas_resource(origin: &str, url: &reqwest::Url) -> bool {
+    url.origin().ascii_serialization() == origin
+        && url.username().is_empty()
+        && url.password().is_none()
+        && (url.path().starts_with("/api/v1/")
+            || url.path().starts_with("/feeds/calendars/")
+            || url.path() == "/calendar")
+}
+
+fn canvas_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, ()> {
+    let text = text.trim_start();
+    serde_json::from_str(text.strip_prefix("while(1);").unwrap_or(text)).map_err(|_| ())
 }
 struct Session {
     client: Client,
@@ -51,15 +69,17 @@ impl Session {
                 jar.jar.add_cookie_str(&c.header(), &url);
             }
         }
+        let origin = canvas::origin();
+        let redirect_origin = origin.clone();
         let client = Client::builder()
             .cookie_provider(jar.clone())
             .user_agent(crate::USER_AGENT)
             .timeout(Duration::from_secs(9))
             .connect_timeout(Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
                 if attempt.previous().len() > 12 {
                     attempt.error("redirect limit")
-                } else if attempt.url().host_str().is_some_and(campus_domain) {
+                } else if same_canvas_resource(&redirect_origin, attempt.url()) {
                     attempt.follow()
                 } else {
                     attempt.stop()
@@ -70,14 +90,14 @@ impl Session {
         Ok(Self {
             client,
             jar,
-            origin: canvas::origin(),
+            origin,
         })
     }
     fn get(&mut self, address: &str) -> Result<Response, ()> {
         let url = reqwest::Url::parse(address)
             .or_else(|_| reqwest::Url::parse(&self.origin)?.join(address))
             .map_err(|_| ())?;
-        if url.origin().ascii_serialization() != self.origin {
+        if !same_canvas_resource(&self.origin, &url) {
             return Err(());
         }
         let response = self
@@ -117,7 +137,7 @@ impl Session {
                         .find(|p| p.contains("rel=\"next\""))
                         .and_then(|p| p.split('<').nth(1)?.split('>').next().map(str::to_owned))
                 });
-            let data: Vec<Value> = serde_json::from_str(&Self::text(r)?).map_err(|_| ())?;
+            let data: Vec<Value> = canvas_json(&Self::text(r)?)?;
             result.extend(data);
         }
         Ok(result)
@@ -143,23 +163,34 @@ impl Session {
         Ok(text)
     }
 }
-pub fn collect(cookies: Vec<CampusCookie>, previous: Value, params: Value) -> FetchOutcome {
-    let Ok(mut session) = Session::new(cookies) else {
-        return FetchOutcome {
-            value: json!({"result":{"status":"offline"}}),
-            cookies: vec![],
-        };
+pub fn collect(
+    cookies: Vec<CampusCookie>,
+    previous: Value,
+    params: Value,
+    events: Sender<FetchEvent>,
+) {
+    let (value, cookies) = match Session::new(cookies) {
+        Ok(mut session) => {
+            let value = collect_inner(&mut session, previous, params, &events);
+            let cookies = std::mem::take(&mut *session.jar.updates.lock().unwrap());
+            (value, cookies)
+        }
+        Err(_) => (json!({"result":{"status":"offline"}}), vec![]),
     };
-    let value = collect_inner(&mut session, previous, params);
-    let cookies = std::mem::take(&mut *session.jar.updates.lock().unwrap());
-    FetchOutcome { value, cookies }
+    let _ = events.send(FetchEvent::Finished { value, cookies });
 }
-fn collect_inner(s: &mut Session, previous: Value, params: Value) -> Value {
+fn collect_inner(
+    s: &mut Session,
+    previous: Value,
+    params: Value,
+    events: &Sender<FetchEvent>,
+) -> Value {
     let response = match s.get("/api/v1/users/self/profile") {
         Ok(r) => r,
         Err(_) => return json!({"result":{"status":"offline"}}),
     };
-    if response.status().as_u16() == 401
+    if response.status().is_redirection()
+        || response.status().as_u16() == 401
         || response.status().as_u16() == 403
         || response.url().origin().ascii_serialization() != s.origin
     {
@@ -168,18 +199,27 @@ fn collect_inner(s: &mut Session, previous: Value, params: Value) -> Value {
     if !response.status().is_success() {
         return json!({"result":{"status":"offline"}});
     }
-    let profile: Value =
-        match Session::text(response).and_then(|t| serde_json::from_str(&t).map_err(|_| ())) {
-            Ok(p) => p,
-            Err(_) => return json!({"result":{"status":"needs_login"}}),
-        };
-    if profile["id"].is_null() {
-        return json!({"result":{"status":"needs_login"}});
+    let profile: Value = match Session::text(response).and_then(|t| canvas_json(&t)) {
+        Ok(p) => p,
+        Err(_) => return json!({"result":{"status":"needs_login"}}),
+    };
+    let user_id = match &profile["id"] {
+        Value::String(id) if !id.is_empty() => id.clone(),
+        Value::Number(id) if id.is_u64() => id.to_string(),
+        _ => return json!({"result":{"status":"needs_login"}}),
+    };
+    let name = profile["short_name"].as_str().or(profile["name"].as_str());
+    let cookies = std::mem::take(&mut *s.jar.updates.lock().unwrap());
+    if events
+        .send(FetchEvent::Authenticated {
+            user_id: user_id.clone(),
+            name: name.map(str::to_owned),
+            cookies,
+        })
+        .is_err()
+    {
+        return Value::Null;
     }
-    let user_id = profile["id"]
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| profile["id"].to_string());
     let mut warnings = vec![];
     let mut feed = profile["calendar"]["ics"].as_str().map(str::to_owned);
     if feed.is_none() {
@@ -270,5 +310,34 @@ fn collect_inner(s: &mut Session, previous: Value, params: Value) -> Value {
         .unwrap_or_default()
     };
     let updated = crate::credentials::epoch() * 1000;
-    json!({"result":{"status":"ready","origin":s.origin,"user_id":user_id,"name":profile["short_name"].as_str().or(profile["name"].as_str()).unwrap_or("jAccount"),"feed_url":feed,"ics":ics,"planner":planner,"courses":courses,"feedback":feedback,"todo":todo,"announcements":announcements,"warnings":warnings,"range":{"start":start,"end":end},"api_updated_at":if planner.is_some(){json!(updated)}else{Value::Null},"ics_updated_at":if ics.is_empty(){Value::Null}else{json!(updated)}}})
+    json!({"result":{
+        "status":"ready", "origin":s.origin, "user_id":user_id,
+        "name":name.unwrap_or("jAccount"), "feed_url":feed, "ics":ics,
+        "planner":planner, "courses":courses, "feedback":feedback,
+        "todo":todo, "announcements":announcements, "warnings":warnings,
+        "range":{"start":start,"end":end},
+        "api_updated_at":planner.as_ref().map(|_| updated),
+        "ics_updated_at":(!ics.is_empty()).then_some(updated)
+    }})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_cannot_follow_a_sign_in_or_leave_canvas() {
+        let origin = "https://oc.sjtu.edu.cn";
+        let allowed = |s: &str| same_canvas_resource(origin, &reqwest::Url::parse(s).unwrap());
+        assert!(allowed("https://oc.sjtu.edu.cn/api/v1/courses?page=2"));
+        assert!(allowed(
+            "https://oc.sjtu.edu.cn/feeds/calendars/example.ics"
+        ));
+        assert!(!allowed("https://oc.sjtu.edu.cn/login/openid_connect"));
+        assert!(!allowed("https://jaccount.sjtu.edu.cn/oauth2/authorize"));
+        assert!(!allowed("https://i.sjtu.edu.cn/api/v1/courses"));
+        assert!(!allowed("http://oc.sjtu.edu.cn/api/v1/courses"));
+        assert_eq!(canvas_json::<Vec<u32>>("while(1);[42]"), Ok(vec![42]));
+        assert!(canvas_json::<Value>("<html>").is_err());
+    }
 }

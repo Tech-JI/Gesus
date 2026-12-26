@@ -229,14 +229,23 @@ wrap_request_handler! {
     impl RequestHandler {
         fn on_before_browse(
             &self,
-            _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
             request: Option<&mut Request>,
             _gesture: i32,
             _redirect: i32,
         ) -> i32 {
-            request.is_some_and(|r| internal_drag_url(&CefString::from(&r.url()).to_string()))
-                as i32
+            let Some(request) = request else { return 0 };
+            let url = CefString::from(&request.url()).to_string();
+            if internal_drag_url(&url) {
+                return 1;
+            }
+            if frame.is_some_and(|frame| frame.is_main() != 0) && campus_login(&url).is_some() {
+                if let Some(browser) = browser {
+                    with_engine(|e| e.login_navigation(browser.identifier()));
+                }
+            }
+            0
         }
         fn on_open_urlfrom_tab(
             &self,

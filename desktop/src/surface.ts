@@ -527,7 +527,7 @@ function bindActions(root: HTMLElement) {
         return;
       }
       if (cmd === "login") {
-        void api("auth.open").catch(showError);
+        void api("auth.open", { fresh: true }).catch(showError);
         return;
       }
       if (cmd === "sync") {

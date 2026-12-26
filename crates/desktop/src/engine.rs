@@ -1,8 +1,8 @@
-use crate::canvas::{self, CanvasAdapter};
+use crate::canvas::{self, CanvasAdapter, LoginPage};
 use crate::credentials::{campus_domain, CampusCookie, CredentialVault};
 use crate::server::{Bridge, Command};
 use cef::*;
-use gesus_core::{Link, Preferences};
+use gesus_core::{campus_login, tab_address, CampusLogin, Link, Preferences};
 use serde_json::{json, Value as Json};
 use std::{
     cell::RefCell,
@@ -12,6 +12,8 @@ use std::{
 };
 #[path = "addons/mod.rs"]
 mod addons;
+#[path = "campus_session.rs"]
+mod campus_session;
 #[cfg(target_os = "macos")]
 #[path = "mac_content.rs"]
 mod mac_content;
@@ -59,9 +61,23 @@ struct Tab {
     shell_forward: Vec<String>,
 }
 
+fn tab_text(value: &CefString) -> String {
+    let mut text = value.to_string();
+    text.truncate(tab_address(&text).len());
+    text
+}
+
 impl Tab {
     fn browser(&self) -> Option<Browser> {
         self.view.as_ref()?.browser()
+    }
+
+    fn reopen_url(&self) -> &str {
+        if campus_login(&self.url) == Some(CampusLogin::Callback) {
+            "https://oc.sjtu.edu.cn/"
+        } else {
+            &self.url
+        }
     }
 
     fn summary(&self) -> Json {
@@ -80,8 +96,7 @@ struct AuxiliaryView {
     window_id: u32,
     view: BrowserView,
     overlay: ContentLayer,
-    url: String,
-    created: Instant,
+    page: LoginPage,
 }
 struct Pending {
     reply: Reply,
@@ -138,9 +153,9 @@ struct Engine {
     canvas_generation: u64,
     auxiliary: Vec<AuxiliaryView>,
     auth_open: bool,
+    fresh_login: Option<Vec<CampusCookie>>,
     login_requested: Option<u32>,
     auth_bounds: Rect,
-    bootstrap_attempted: bool,
 }
 fn with_engine(f: impl FnOnce(&mut Engine)) {
     ENGINE.with(|s| {
@@ -193,246 +208,6 @@ impl Engine {
         #[cfg(not(target_os = "macos"))]
         {
             true
-        }
-    }
-
-    fn campus_enabled(&self) -> bool {
-        !self.bridge.private && self.prefs.campus_consent == Some(true)
-    }
-
-    fn manager(&self) -> Option<CookieManager> {
-        if !self.campus_enabled() {
-            return None;
-        }
-        cookie_manager_get_global_manager(None)
-    }
-
-    fn import_cookies(&self, cookies: &[CampusCookie]) {
-        if let Some(manager) = self.manager() {
-            for c in cookies {
-                let cookie = c.to_cef();
-                manager.set_cookie(
-                    Some(&CefString::from(c.url().as_str())),
-                    Some(&cookie),
-                    None,
-                );
-            }
-            manager.flush_store(None);
-        }
-    }
-
-    fn capture_cookies(&mut self) {
-        if self.capture.is_some() {
-            return;
-        }
-        if let Some(manager) = self.manager() {
-            let (tx, rx) = mpsc::channel();
-            self.capture = Some(rx);
-            self.capture_generation = self.vault.revision;
-            self.capture_at = Instant::now();
-            self.capture_dirty = false;
-            let batch = std::sync::Arc::new(CredentialBatch {
-                reply: std::sync::Mutex::new(Some(tx)),
-                cookies: std::sync::Mutex::new(vec![]),
-            });
-            let mut visitor = CredentialVisitor::new(batch);
-            manager.visit_all_cookies(Some(&mut visitor));
-            manager.flush_store(None);
-        }
-    }
-
-    fn auth_meta(&self) -> Json {
-        if !self.campus_enabled() {
-            return json!({"status":"signed_out","name":"jAccount","login_open":false,"cookie_count":0,"saved_at":null});
-        }
-        let count = self.vault.cookies.iter().filter(|c| c.valid()).count();
-        let status = if self.auth_open {
-            "signing_in"
-        } else if self.canvas.status == "syncing" {
-            "checking"
-        } else if self.canvas.status == "ready" && count > 0 {
-            "connected"
-        } else if self.canvas.status == "needs_login" {
-            "needs_login"
-        } else if self.canvas.status == "offline" {
-            "offline"
-        } else if count > 0 {
-            "saved"
-        } else {
-            "signed_out"
-        };
-        json!({"status":status,"name":self.canvas.source["name"].as_str().unwrap_or("jAccount"),"login_open":self.auth_open&&self.auth_window==self.current_window,"cookie_count":count,"saved_at":self.vault.saved_at})
-    }
-
-    fn start_auxiliary(&mut self, visible: bool) -> Result<(), String> {
-        if self.closing || self.closing_windows.contains(&self.current_window) {
-            return Err("窗口正在关闭".into());
-        }
-        if visible && !self.auxiliary.is_empty() {
-            self.close_auxiliary();
-        }
-        if self.auxiliary.is_empty() {
-            let mut client = BrowserClient::new();
-            let mut delegate = ContentDelegate::new();
-            let address = canvas::login_url();
-            let view = browser_view_create(
-                Some(&mut client),
-                Some(&CefString::from(address.as_str())),
-                Some(&BrowserSettings::default()),
-                None,
-                None,
-                Some(&mut delegate),
-            )
-            .ok_or("登录页面尚未就绪")?;
-            let overlay = self.attach_content(&view)?;
-            if self.auth_window != self.current_window {
-                self.auth_bounds = Rect::default();
-            }
-            self.auth_window = self.current_window;
-            self.auxiliary.push(AuxiliaryView {
-                window_id: self.current_window,
-                view,
-                overlay,
-                url: address,
-                created: Instant::now(),
-            });
-        }
-        self.auth_open = visible;
-        self.visibility();
-        Ok(())
-    }
-
-    fn close_auxiliary(&mut self) {
-        for item in self.auxiliary.drain(..) {
-            let browser = item.view.browser();
-            if item.overlay.is_valid() != 0 {
-                item.overlay.set_visible(0);
-                item.overlay.destroy();
-            }
-            if let Some(browser) = browser {
-                let mut task = CloseTab::new(browser);
-                post_task(ThreadId::UI, Some(&mut task));
-            }
-        }
-        self.auth_open = false;
-        self.login_requested = None;
-        self.visibility();
-    }
-
-    fn start_canvas(&mut self, reply: Option<Reply>, params: Json) {
-        let interactive = params["interactive"].as_bool().unwrap_or(false);
-        if interactive && !self.auth_open {
-            self.bootstrap_attempted = true;
-            if self.vault.cookies.is_empty() || self.canvas.status == "needs_login" {
-                let opened = self.start_auxiliary(true);
-                if let Some(reply) = reply {
-                    let _ = reply.send(match opened {
-                        Ok(()) => json!({"ok":true, "login_open":true}),
-                        Err(error) => json!({"error":error}),
-                    });
-                }
-                return;
-            }
-            self.login_requested = Some(self.current_window);
-        }
-        if self.vault.cookies.is_empty() {
-            self.canvas.attempted = Some(Instant::now());
-            if let Some(reply) = reply {
-                let _ = reply.send(json!({"ok":false,"login_required":true}));
-            }
-            return;
-        }
-        if self.canvas.receiver.is_none() {
-            self.canvas_generation = self.vault.revision;
-            self.canvas.start_http(self.vault.cookies.clone(), params);
-        }
-        if let Some(reply) = reply {
-            let _ = reply.send(json!({"ok":true,"syncing":true}));
-        }
-    }
-
-    fn poll_canvas(&mut self) {
-        if let Some(cookies) = self.capture.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.capture = None;
-            if self.capture_generation != self.vault.revision {
-                self.capture_dirty = true;
-            } else {
-                match self.vault.replace(cookies) {
-                    Ok(true) => self.canvas.attempted = None,
-                    Ok(false) => {}
-                    Err(message) => self.canvas.message = message,
-                }
-            }
-        }
-        if self.capture_dirty
-            || self.capture_at.elapsed()
-                > Duration::from_secs(if self.auth_open || !self.auxiliary.is_empty() {
-                    1
-                } else {
-                    20
-                })
-        {
-            self.capture_cookies();
-        }
-        let response = self
-            .canvas
-            .receiver
-            .as_ref()
-            .and_then(|r| match r.try_recv() {
-                Ok(v) => Some(v),
-                Err(mpsc::TryRecvError::Disconnected) => Some(crate::campus_http::FetchOutcome {
-                    value: json!({"result":{"status":"offline"}}),
-                    cookies: vec![],
-                }),
-                Err(_) => None,
-            });
-        if let Some(response) = response {
-            if self.canvas_generation != self.vault.revision {
-                self.canvas.receiver = None;
-                self.canvas.attempted = None;
-            } else {
-                if response.value["result"]["status"] == "ready" && !response.cookies.is_empty() {
-                    if let Err(message) = self.vault.merge(&response.cookies) {
-                        self.canvas.message = message
-                    }
-                    self.import_cookies(&response.cookies);
-                }
-                self.canvas.finish(response.value);
-                self.campus["canvas"] = if self.canvas.data.is_null() {
-                    Json::Null
-                } else {
-                    json!({"data":self.canvas.data,"updated_at":self.canvas.revision})
-                };
-                let requested = self.login_requested.take();
-                if self.canvas.status == "ready" {
-                    self.bootstrap_attempted = false;
-                    self.close_auxiliary();
-                } else if let Some(owner) = requested {
-                    if self.canvas.status == "needs_login" && self.select_window(owner) {
-                        let _ = self.start_auxiliary(true);
-                    }
-                } else if self.canvas.status == "needs_login"
-                    && !self.auth_open
-                    && self.vault.has_jaccount()
-                    && !self.bootstrap_attempted
-                {
-                    self.bootstrap_attempted = true;
-                    let _ = self.start_auxiliary(false);
-                }
-            }
-        }
-        if !self.auth_open
-            && self
-                .auxiliary
-                .last()
-                .is_some_and(|v| v.created.elapsed() > Duration::from_secs(15))
-        {
-            self.close_auxiliary();
-        }
-        if (self.prefs.canvas_auto_sync || self.auth_open || self.login_requested.is_some())
-            && self.canvas.due()
-        {
-            self.start_canvas(None, json!({}));
         }
     }
 
@@ -560,7 +335,11 @@ impl Engine {
             .chain(self.other_windows.values().flat_map(|w| w.tab_order.iter()));
         (self.prefs.saved_tabs, self.prefs.saved_tab_flags) = order
             .filter_map(|id| self.tabs.get(id))
-            .filter(|t| self.prefs.restore_tabs && gesus_core::allowed_url(&t.url))
+            .filter(|t| {
+                self.prefs.restore_tabs
+                    && gesus_core::allowed_url(&t.url)
+                    && campus_login(&t.url).is_none()
+            })
             .take(50)
             .map(|t| {
                 (
@@ -620,6 +399,7 @@ impl Engine {
         for (i, item) in self.auxiliary.iter().enumerate() {
             if item.window_id == self.current_window {
                 let visible = self.auth_open
+                    && item.page == LoginPage::Waiting
                     && i + 1 == self.auxiliary.len()
                     && self.auth_bounds.width > 0
                     && self.auth_bounds.height > 0;
@@ -697,16 +477,17 @@ impl Engine {
         }
         let id = self.next_tab;
         self.next_tab += 1;
+        let address = tab_address(&url);
         self.tabs.insert(
             id,
             Tab {
                 id,
                 window_id: self.current_window,
-                url: url.clone(),
+                url: address.into(),
                 title: if url.starts_with("gc://") {
                     local_title(&url).into()
                 } else {
-                    url.clone()
+                    address.into()
                 },
                 view: None,
                 overlay: None,
@@ -760,7 +541,7 @@ impl Engine {
             let Some(tab) = self.tabs.remove(&id) else {
                 continue;
             };
-            if !self.bridge.private {
+            if !self.bridge.private && campus_login(&tab.url).is_none() {
                 self.closed_tabs.push(tab.url.clone());
             }
             if self.closed_tabs.len() > 30 {
@@ -852,7 +633,7 @@ impl Engine {
                 view.set_visible(0);
             }
         }
-        tab.url = url.into();
+        tab.url = tab_address(url).into();
         tab.revision += 1;
         tab.favicon.clear();
         if url.starts_with("gc://") {
@@ -1236,7 +1017,7 @@ impl Engine {
                     self.persist();
                 }
                 "duplicate" => {
-                    if let Some(url) = self.tabs.get(&id).map(|t| t.url.clone()) {
+                    if let Some(url) = self.tabs.get(&id).map(|t| t.reopen_url().to_owned()) {
                         if let Ok(id) = self.create_tab(&url) {
                             result = json!({"tab_id":id});
                         }
@@ -1339,7 +1120,7 @@ impl Engine {
                                     let browser = tab.browser().unwrap();
                                     tab.url = browser
                                         .main_frame()
-                                        .map(|f| CefString::from(&f.url()).to_string())
+                                        .map(|f| tab_text(&CefString::from(&f.url())))
                                         .filter(|u| gesus_core::allowed_url(u))
                                         .unwrap_or(url);
                                     tab.title = self
@@ -1365,6 +1146,11 @@ impl Engine {
                             match action {
                                 "back" => b.go_back(),
                                 "forward" => b.go_forward(),
+                                "reload" if tab.reopen_url() != tab.url => {
+                                    if let Some(frame) = b.main_frame() {
+                                        frame.load_url(Some(&CefString::from(tab.reopen_url())));
+                                    }
+                                }
                                 "reload" => b.reload(),
                                 _ => b.stop_load(),
                             }
@@ -1513,7 +1299,7 @@ impl Engine {
                 let url = self
                     .tabs
                     .get(&id)
-                    .map(|t| t.url.clone())
+                    .map(|t| t.reopen_url().to_owned())
                     .unwrap_or_default();
                 if !gesus_core::allowed_url(&url) {
                     result = json!({"error":"请先打开需要使用扩展的网页"});
@@ -1613,7 +1399,6 @@ impl Engine {
                         }
                     }
                     self.capture_dirty = true;
-                    self.bootstrap_attempted = false;
                     self.canvas.attempted = None;
                 } else {
                     self.close_auxiliary();
@@ -1629,7 +1414,10 @@ impl Engine {
             }
             "auth.open" => {
                 self.close_popup();
-                self.start_canvas(Some(c.reply), json!({"interactive":true}));
+                self.start_canvas(
+                    Some(c.reply),
+                    json!({"interactive":true, "fresh":c.params["fresh"]}),
+                );
                 return;
             }
             "auth.restart" if self.auth_open && self.auth_window == self.current_window => {
@@ -1638,7 +1426,9 @@ impl Engine {
                 }
             }
             "auth.close" => {
-                self.close_auxiliary();
+                if self.auth_window == self.current_window {
+                    self.close_auxiliary();
+                }
             }
             "auth.viewport" if self.auth_open && self.auth_window == self.current_window => {
                 self.auth_bounds = Rect {
@@ -1785,15 +1575,25 @@ fn create_initial_window() {
     }
 }
 
-wrap_request_context_handler! {struct ShellReady;impl RequestContextHandler{
- fn on_request_context_initialized(&self,context:Option<&mut RequestContext>){
- with_engine(|e|{e.ui_context=context.as_deref().cloned();e.apply_web_appearance();});
+wrap_request_context_handler! {
+    struct ShellReady;
+    impl RequestContextHandler {
+        fn on_request_context_initialized(&self, context: Option<&mut RequestContext>) {
+            with_engine(|e| {
+                e.ui_context = context.as_deref().cloned();
+                e.apply_web_appearance();
+                if e.campus_enabled() {
+                    e.restore_campus_cookies();
+                }
+            });
+            create_initial_window();
+            with_engine(|e| e.restore_session());
+            let mut task = Poll::new();
+            post_delayed_task(ThreadId::UI, Some(&mut task), 16);
+        }
+    }
+}
 
- create_initial_window();
- with_engine(|e|e.restore_session());
- with_engine(|e|{if e.campus_enabled() {e.import_cookies(&e.vault.cookies);e.capture_cookies();}});
- let mut task=Poll::new();post_delayed_task(ThreadId::UI,Some(&mut task),16);
-}}}
 wrap_task! {
     struct Poll;
     impl Task {
@@ -2058,8 +1858,7 @@ wrap_browser_view_delegate! {
                                 window_id: e.current_window,
                                 view: view.clone(),
                                 overlay,
-                                url: String::new(),
-                                created: Instant::now(),
+                                page: LoginPage::Waiting,
                             });
                             e.visibility();
                         }
@@ -2070,7 +1869,7 @@ wrap_browser_view_delegate! {
                     let url = view
                         .browser()
                         .and_then(|b| b.main_frame())
-                        .map(|f| CefString::from(&f.url()).to_string())
+                        .map(|f| tab_text(&CefString::from(&f.url())))
                         .unwrap_or_default();
                     let controller = match e.attach_content(&view) {
                         Ok(c) => c,
@@ -2184,7 +1983,7 @@ wrap_display_handler! {
     impl DisplayHandler {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             tab_event(browser, |t, p, private| {
-                t.title = title.map(|v| v.to_string()).unwrap_or_default();
+                t.title = title.map(tab_text).unwrap_or_default();
                 if private {
                     return;
                 }
@@ -2223,15 +2022,15 @@ wrap_display_handler! {
             if !frame.is_some_and(|f| f.is_main() != 0) {
                 return;
             }
-            let bid = browser.as_ref().map(|b| b.identifier());
-            let address = url.map(|u| u.to_string()).unwrap_or_default();
+            let address = url.map(tab_text).unwrap_or_default();
+            let login = campus_login(&address);
             tab_event(browser, |t, p, private| {
                 if t.url != address {
                     t.shell_forward.clear();
                 }
-                t.url = address.clone();
+                t.url = address;
                 t.revision += 1;
-                if !private && gesus_core::allowed_url(&t.url) {
+                if !private && login.is_none() && gesus_core::allowed_url(&t.url) {
                     p.history.insert(
                         0,
                         Link {
@@ -2242,15 +2041,6 @@ wrap_display_handler! {
                         },
                     );
                     p.history.truncate(1000);
-                }
-            });
-            with_engine(|e| {
-                if let Some(item) = e.auxiliary.iter_mut().find(|v| {
-                    v.view
-                        .browser()
-                        .is_some_and(|b| Some(b.identifier()) == bid)
-                }) {
-                    item.url = address;
                 }
             });
         }
@@ -2269,6 +2059,40 @@ wrap_load_handler! {
             if let Some(frame) = frame {
                 navigation::upgrade_lecture_requests(frame);
                 addons::start(browser, frame);
+            }
+        }
+        fn on_load_end(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            status: i32,
+        ) {
+            let (Some(browser), Some(frame)) = (browser, frame.filter(|f| f.is_main() != 0)) else {
+                return;
+            };
+            with_engine(|e| {
+                if !e.auth_open {
+                    return;
+                }
+                let address = CefString::from(&frame.url()).to_string();
+                if status >= 200 {
+                    e.login_response(browser.identifier(), &address, status);
+                }
+            });
+        }
+        fn on_load_error(
+            &self,
+            browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            error: Errorcode,
+            _text: Option<&CefString>,
+            _url: Option<&CefString>,
+        ) {
+            if error == Errorcode::ABORTED || !frame.is_some_and(|f| f.is_main() != 0) {
+                return;
+            }
+            if let Some(browser) = browser {
+                with_engine(|e| e.login_page_loaded(browser.identifier(), LoginPage::Failed));
             }
         }
         fn on_loading_state_change(
@@ -2306,33 +2130,20 @@ wrap_load_handler! {
                     .values()
                     .find(|t| t.browser().is_some_and(|b| Some(b.identifier()) == id))
                     .map(|t| t.url.clone());
-                let auxiliary = e
+                if let Some(frame) = e
                     .auxiliary
-                    .iter()
-                    .find(|v| v.view.browser().is_some_and(|b| Some(b.identifier()) == id))
-                    .map(|v| v.url.clone());
-                if auxiliary.is_some() {
-                    if let Some(frame) = e
-                        .auxiliary
-                        .iter()
-                        .filter_map(|v| v.view.browser())
-                        .find(|b| Some(b.identifier()) == id)
-                        .and_then(|b| b.main_frame())
-                    {
-                        navigation::layout_login(&frame);
-                    }
+                    .last()
+                    .and_then(|v| v.view.browser())
+                    .filter(|b| Some(b.identifier()) == id)
+                    .and_then(|b| b.main_frame())
+                {
+                    navigation::layout_login(&frame);
                 }
-                if normal.as_ref().or(auxiliary.as_ref()).is_some_and(|u| {
-                    reqwest::Url::parse(u)
-                        .ok()
-                        .and_then(|u| u.host_str().map(str::to_owned))
-                        .is_some_and(|h| campus_domain(&h))
+                if normal.as_ref().is_some_and(|u| {
+                    reqwest::Url::parse(u).is_ok_and(|u| u.host_str().is_some_and(campus_domain))
                 }) {
                     e.capture_dirty = true;
                     e.canvas.attempted = None;
-                    if normal.is_some() {
-                        e.bootstrap_attempted = false;
-                    }
                 }
             });
         }
@@ -2525,9 +2336,9 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             canvas_generation: 0,
             auxiliary: vec![],
             auth_open: false,
+            fresh_login: None,
             login_requested: None,
             auth_bounds: Rect::default(),
-            bootstrap_attempted: false,
         })
     });
 }
@@ -2616,7 +2427,7 @@ fn handle_shortcut(event: Option<&KeyEvent>) -> i32 {
             return 1;
         }
         let mut open = false;
-        with_engine(|e| open = e.auth_open);
+        with_engine(|e| open = e.auth_open && e.auth_window == e.current_window);
         if open {
             let mut task = CancelLogin::new();
             post_task(ThreadId::UI, Some(&mut task));
@@ -2831,42 +2642,6 @@ wrap_task! {
             if let Some(window) = window_handle(self.id) {
                 window.set_bounds(Some(&self.rect));
             }
-        }
-    }
-}
-
-struct CredentialBatch {
-    reply: std::sync::Mutex<Option<mpsc::Sender<Vec<CampusCookie>>>>,
-    cookies: std::sync::Mutex<Vec<CampusCookie>>,
-}
-
-impl Drop for CredentialBatch {
-    fn drop(&mut self) {
-        if let Some(reply) = self.reply.lock().unwrap().take() {
-            let _ = reply.send(std::mem::take(&mut *self.cookies.lock().unwrap()));
-        }
-    }
-}
-
-wrap_cookie_visitor! {
-    struct CredentialVisitor {
-        batch: std::sync::Arc<CredentialBatch>,
-    }
-    impl CookieVisitor {
-        fn visit(
-            &self,
-            cookie: Option<&Cookie>,
-            _count: i32,
-            _total: i32,
-            _delete: Option<&mut i32>,
-        ) -> i32 {
-            if let Some(cookie) = cookie {
-                let c = CampusCookie::from_cef(cookie);
-                if c.valid() {
-                    self.batch.cookies.lock().unwrap().push(c);
-                }
-            }
-            1
         }
     }
 }
