@@ -336,6 +336,7 @@ function chrome() {
       ["#bookmark-button", "收藏当前页面"],
       ['[data-action="menu"]', "浏览器菜单"],
       [".tab-search", "搜索标签页"],
+      ["#addons-button", "扩展程序"],
     ]) {
       const button = $(selector);
       button.title = t(label);
@@ -861,6 +862,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     if (anchor && !anchor.isConnected) return;
   }
   if (!anchor && kind === "tabs") anchor = $(".tab-search");
+  if (!anchor && kind === "extensions") anchor = $("#addons-button");
   if (!anchor && kind === "account") anchor = $("#account-button");
   if (!anchor && kind === "find") anchor = $('#toolbar [data-action="menu"]');
   const dock = anchor?.closest<HTMLElement>(".dock");
@@ -872,7 +874,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
         ? prefs.toolbar.edge
         : "top";
   const { x, y, width, height } = positionPanel(
-    panelSize(kind, state),
+    panelSize(kind, { ...state, prefs }),
     { width: innerWidth, height: innerHeight },
     rect,
     edge,
@@ -924,7 +926,7 @@ async function start() {
   const action = (name: string, ico: string, label: string, id = "") =>
     `<button type="button" ${id ? `id="${id}"` : ""} class="iconbutton" data-action="${name}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
   $("#app").innerHTML =
-    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><input id="address" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
+    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><input id="address" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("addons", "extensions", "扩展程序", "addons-button")}${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
       ["home", "home", "首页"],
       ["calendar", "calendar", "校历"],
       ["bookmarks", "star", "书签"],
@@ -946,6 +948,7 @@ async function start() {
     badge.dataset.action = "privacy-info";
     badge.innerHTML = icon("shield") + `<span>${t("隐私浏览")}</span>`;
     $("#bookmark-button").hidden = true;
+    $("#addons-button").hidden = true;
     $("#toolbar [data-route=home]").title = t("空白页");
     ($("#address") as HTMLInputElement).placeholder = t("网址或搜索");
   }
@@ -964,6 +967,7 @@ async function start() {
     login: openLogin,
   });
   updateDownloads = downloadIndicator($('[data-action="downloads-popup"]'));
+  $("#addons-button").setAttribute("aria-haspopup", "dialog");
   window.__GC_OPEN_POPUP__ = openPopup;
   render();
   bind();
@@ -1495,6 +1499,9 @@ function bind() {
         )
           await openPopup("account", b);
         else await openLogin();
+        break;
+      case "addons":
+        if (!state.private) await openPopup("extensions", b, current().id);
         break;
       case "downloads-popup":
         await openPopup("downloads", b);

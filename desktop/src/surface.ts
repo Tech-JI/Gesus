@@ -1,5 +1,6 @@
 import { panelSize } from "./popup-layout";
 import { tabTitle } from "./tab-strip";
+import { currentCourse, extensionList, tr } from "./addons";
 import { api, closeTargets } from "./native";
 import { startAddressSurface } from "./address";
 import { icon, escapeHTML as esc } from "./icons";
@@ -96,8 +97,8 @@ function menuView() {
     item("user", "校园账号", "account") + item("calendar", "校历", "calendar"),
     group(
       print,
-      item("settings", "内置扩展", "addons"),
-      item("extensions", "扩展程序", "extensions"),
+      item("extensions", "扩展程序", "extension-list"),
+      item("settings", "管理 Chrome 扩展", "extensions"),
       /^https?:\/\//.test(tab.url)
         ? item("external", "在扩展兼容窗口打开", "compatible")
         : "",
@@ -170,6 +171,48 @@ function tabView() {
 function tabList() {
   return `<div class="surface-heading"><h2>${t("搜索标签页")}</h2><button class="iconbutton" data-cmd="close">${icon("close")}</button></div><label class="surface-search">${icon("search")}<input id="tab-search" placeholder="${t("搜索标签页")}"></label><div class="surface-tabs">${state.tabs.map((tab) => `<button data-activate="${tab.id}" data-search="${esc((tabTitle(tab, state.private) + " " + tab.title + " " + tab.url).toLowerCase())}">${icon(tab.url.startsWith("gc://") ? "home" : "globe")}<span data-user-content><b>${esc(tabTitle(tab, state.private))}</b><small>${state.private && tab.url === "gc://home" ? "" : esc(tab.url)}</small></span></button>`).join("")}</div>`;
 }
+
+function showExtensions(app: HTMLElement) {
+  const tab = target();
+  const web = /^https?:\/\//.test(tab.url);
+  app.innerHTML = `<div class="surface-heading"><h2>${t("扩展程序")}</h2>
+    <button class="iconbutton" data-cmd="close" aria-label="${t("关闭")}">${icon("close")}</button></div>
+    <div class="extension-list">${extensionList(state.prefs, tab.url)}<div id="chrome-extensions"></div></div>
+    <section class="menu-group extension-actions">
+      ${item("settings", "管理内置扩展", "addons")}
+      ${state.native ? item("extensions", "管理 Chrome 扩展", "extensions") : ""}
+      ${state.native && web ? item("external", "在扩展兼容窗口打开", "compatible") : ""}
+    </section>`;
+  if (state.native) void loadChromeExtensions(app);
+}
+
+async function loadChromeExtensions(app: HTMLElement) {
+  const list = app.querySelector<HTMLElement>("#chrome-extensions")!;
+  try {
+    const { result } = await api("ui.extensions.list");
+    if (!Array.isArray(result)) throw Error();
+    for (const entry of result) {
+      if (typeof entry?.name !== "string" || !/^[a-p]{32}$/.test(entry.id))
+        continue;
+      const button = document.createElement("button");
+      button.className = "extension-row";
+      button.dataset.cmd = "extensions";
+      button.dataset.extensionId = entry.id;
+      button.innerHTML = `<span class="addon-icon">${icon("extensions")}</span><span><b data-user-content>${esc(entry.name)}</b><small>${tr("Chrome 扩展详情", "Chrome extension details")}</small></span>${icon("chevron")}`;
+      list.append(button);
+    }
+  } catch {
+    list.className = "extension-empty";
+    list.textContent = tr(
+      "Chrome 扩展列表暂时不可用",
+      "Chrome extensions unavailable",
+    );
+  }
+  if (!list.isConnected || !list.offsetHeight) return;
+  const height = panelSize("extensions", state).height + list.offsetHeight;
+  void api("ui.popup.fit", { kind: "extensions", height }).catch(showError);
+}
+
 function render() {
   const app = document.querySelector<HTMLElement>("#app")!;
   setLanguage(state.prefs.language);
@@ -181,6 +224,10 @@ function render() {
         ? "dark"
         : "light"
       : state.prefs.theme;
+  if (surfaceKind === "extensions") {
+    showExtensions(app);
+    return;
+  }
   app.innerHTML =
     surfaceKind === "menu"
       ? `<div id="browser-menu">${menuView()}</div>`
@@ -309,7 +356,7 @@ export async function startSurface() {
 
 function bindActions(root: HTMLElement) {
   root.addEventListener("keydown", (e) => {
-    if (!surfaceKind || surfaceKind === "menu" || surfaceKind === "tab") {
+    if (!surfaceKind || ["menu", "tab", "extensions"].includes(surfaceKind)) {
       if (
         e.key === "ArrowLeft" &&
         document.querySelector("#menu-tools:not([hidden])")
@@ -439,11 +486,28 @@ function bindActions(root: HTMLElement) {
         await find(true, false);
         return;
       }
-      if (cmd === "addons") {
-        await api("browser.tabs", {
-          action: "create",
-          url: "gc://settings/addons",
-        });
+      if (cmd === "extension-list") {
+        await open("extensions");
+        return;
+      }
+      if (cmd === "addons" || cmd === "canvas" || cmd === "grades") {
+        const course = currentCourse(tab.url);
+        const url =
+          cmd === "addons"
+            ? "gc://settings/addons"
+            : cmd === "canvas"
+              ? "https://oc.sjtu.edu.cn/"
+              : "https://oc.sjtu.edu.cn/courses" +
+                (course ? "/" + course + "/grades" : "");
+        const existing = state.tabs.find((row) => row.url === url);
+        if (existing)
+          await api("browser.tabs", {
+            action: "activate",
+            tab_id: existing.id,
+          });
+        else if (cmd === "addons" && tab.url === "gc://home")
+          await api("browser.navigate", { url });
+        else await api("browser.tabs", { action: "create", url });
         await close();
         return;
       }
@@ -452,7 +516,7 @@ function bindActions(root: HTMLElement) {
           cmd === "extensions"
             ? "ui.extensions.open"
             : "ui.extensions.compatible",
-          { tab_id: tab.id },
+          { tab_id: tab.id, id: b.dataset.extensionId },
         );
         await close();
         return;

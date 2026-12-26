@@ -155,6 +155,7 @@ mod tests {
             "dining.query",
             "updates.check",
             "ui.extensions.open",
+            "ui.extensions.list",
             "browser.snapshot",
             "future.api",
         ] {

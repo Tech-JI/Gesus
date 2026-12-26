@@ -132,8 +132,14 @@ fn popup_bounds(params: &Json, bounds: &Rect, menu: Option<Rect>, edge: gesus_co
     } else {
         dip("width", 360).clamp(240, 500).min(bounds.width.max(1))
     };
-    let height = dip("height", 480).clamp(62, (bounds.height - 8).max(62));
+    let mut height = dip("height", 480).clamp(62, (bounds.height - 8).max(62));
     let (x, y) = if let Some(menu) = menu {
+        let available = match edge {
+            Edge::Bottom => menu.y + menu.height - 44,
+            Edge::Top => bounds.height - menu.y - 8,
+            _ => bounds.height - 52,
+        };
+        height = height.min(available.max(62));
         let x = if edge == Edge::Left {
             menu.x
         } else {
@@ -142,7 +148,7 @@ fn popup_bounds(params: &Json, bounds: &Rect, menu: Option<Rect>, edge: gesus_co
         let y = if edge == Edge::Bottom {
             menu.y + menu.height - height
         } else {
-            menu.y
+            menu.y.min(bounds.height - height - 8)
         };
         (x, y)
     } else {
@@ -213,6 +219,7 @@ impl Engine {
             "find",
             "tabs",
             "downloads",
+            "extensions",
         ]
         .contains(&kind)
         {
@@ -226,7 +233,9 @@ impl Engine {
         let menu = self
             .popup
             .as_ref()
-            .filter(|p| p.kind == "menu" && p.overlay.is_valid() != 0)
+            .filter(|p| {
+                matches!(p.kind.as_str(), "menu" | "extensions") && p.overlay.is_valid() != 0
+            })
             .map(|p| p.overlay.bounds());
         let rect = popup_bounds(params, &bounds, menu, self.prefs.toolbar.edge);
         // Resizing the same suggestion view preserves keyboard focus while typing.
@@ -405,6 +414,21 @@ impl Engine {
             "ui.popup.open" if !c.external => {
                 if let Err(e) = self.open_popup(&c.params) {
                     result = json!({"error":e});
+                }
+            }
+            "ui.popup.fit" if !c.external && c.params["kind"] == "extensions" => {
+                if let (Some(popup), Some(shell)) = (&self.popup, &self.shell) {
+                    if popup.kind == "extensions" && popup.overlay.is_valid() != 0 {
+                        let anchor = popup.overlay.bounds();
+                        let size = json!({"width":anchor.width, "height":c.params["height"]});
+                        let rect = popup_bounds(
+                            &size,
+                            &shell.bounds(),
+                            Some(anchor),
+                            self.prefs.toolbar.edge,
+                        );
+                        popup.overlay.set_bounds(Some(&rect));
+                    }
                 }
             }
             "ui.popup.close" if !c.external => {

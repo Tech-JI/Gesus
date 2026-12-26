@@ -36,6 +36,24 @@ export function panelSize(kind: string, state: BrowserState): Size {
           ? Math.min(440, 80 + state.downloads.length * 128)
           : 224,
       };
+    case "extensions": {
+      const p = state.prefs;
+      const enabled = [
+        p.canvas_dashboard,
+        p.canvas_grades,
+        p.quick_login,
+      ].filter(Boolean).length;
+      const web = state.tabs.some(
+        (t) => t.id === state.active && /^https?:/.test(t.url),
+      );
+      return {
+        width: 356,
+        height:
+          118 +
+          (state.native ? (web ? 72 : 36) : 0) +
+          Math.max(1, enabled) * 56,
+      };
+    }
     default:
       return { width: 340, height: 400 };
   }

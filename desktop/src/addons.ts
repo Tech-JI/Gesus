@@ -47,3 +47,62 @@ export function addonSettings(p: Preferences) {
     <div class="addon-note">${icon("info")}<span>${tr("首次用 jAccount 登录 LaTeX 可能使原密码失效。其他交大站点仅匹配 HTTPS 登录页上明确标注的站内 jAccount 链接。", "First-time jAccount sign-in to LaTeX may disable the old password. Other SJTU sites require a labeled, same-site jAccount link on an HTTPS login page.")}</span></div>
     <p class="micro">${tr("内置扩展仅在普通窗口中可用。", "Built-ins are available in regular windows only.")}</p>`;
 }
+
+export function currentCourse(url: string) {
+  return url.match(
+    /^https:\/\/oc\.sjtu\.edu\.cn\/courses\/(\d+)(?:[/?#]|$)/,
+  )?.[1];
+}
+export function extensionList(p: Preferences, url: string) {
+  const course = currentCourse(url);
+  const items: string[] = [];
+  function row(
+    key: string,
+    glyph: string,
+    title: string,
+    note: string,
+    cmd?: string,
+  ) {
+    const body = `<span class="addon-icon">${icon(glyph)}</span><span><b>${title}</b><small>${note}</small></span>`;
+    items.push(
+      cmd
+        ? `<button class="extension-row" data-addon="${key}" data-cmd="${cmd}">${body}${icon("chevron")}</button>`
+        : `<div class="extension-row" data-addon="${key}">${body}</div>`,
+    );
+  }
+  if (p.canvas_dashboard)
+    row(
+      "canvas_dashboard",
+      "courses",
+      tr("Canvas 课程总览", "Canvas dashboard"),
+      p.campus_consent === false
+        ? tr("需启用校园服务", "Requires campus services")
+        : tr("打开 Canvas 首页", "Open Canvas"),
+      p.campus_consent === false ? undefined : "canvas",
+    );
+  if (p.canvas_grades)
+    row(
+      "canvas_grades",
+      "grade",
+      tr("等级线与成绩试算", "Grading scale & estimates"),
+      course
+        ? tr("查看当前课程成绩", "View grades for this course")
+        : tr("从课程列表选择一门课", "Choose a course in Canvas"),
+      "grades",
+    );
+  if (p.quick_login) {
+    const sites = providers
+      .filter(([id]) => p.quick_login_sites.includes(id))
+      .map(([, zh, en]) => tr(zh, en));
+    row(
+      "quick_login",
+      "user",
+      tr("自动选择 jAccount", "Automatic jAccount sign-in"),
+      sites.join(" · ") || tr("未选择站点", "No sites selected"),
+    );
+  }
+  return (
+    items.join("") ||
+    `<p class="extension-empty">${tr("没有启用的内置扩展", "No built-ins enabled")}</p>`
+  );
+}

@@ -80,6 +80,8 @@ const en: Record<string, string> = {
   扩展程序: "Extensions",
   "Chrome 扩展": "Chrome extensions",
   打开扩展管理: "Manage extensions",
+  管理内置扩展: "Manage built-ins",
+  "管理 Chrome 扩展": "Manage Chrome extensions",
   在扩展兼容窗口打开: "Open in extension-compatible window",
   在扩展兼容窗口打开当前网页:
     "Open this page in an extension-compatible window",

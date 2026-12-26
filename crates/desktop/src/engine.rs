@@ -87,6 +87,7 @@ struct Pending {
     reply: Reply,
     deadline: Instant,
     read: resources::Read,
+    _observer: Option<Registration>,
 }
 struct Engine {
     bridge: Bridge,
@@ -445,6 +446,13 @@ impl Engine {
     }
 
     fn preferences_changed(&mut self, previous: &Preferences) {
+        if previous.canvas_dashboard != self.prefs.canvas_dashboard
+            || previous.canvas_grades != self.prefs.canvas_grades
+            || previous.quick_login != self.prefs.quick_login
+            || previous.quick_login_sites != self.prefs.quick_login_sites
+        {
+            self.dismiss_addon_panels();
+        }
         #[cfg(target_os = "macos")]
         if self.prefs.language != previous.language {
             crate::mac::install_menu(&self.prefs.language);
@@ -921,6 +929,18 @@ impl Engine {
                 }
             }
         }
+        self.send_cdp(&host, method, params, reply, read, None);
+    }
+
+    fn send_cdp(
+        &mut self,
+        host: &BrowserHost,
+        method: &str,
+        params: Json,
+        reply: Reply,
+        read: resources::Read,
+        observer: Option<Registration>,
+    ) {
         let call = self.next_call;
         self.next_call += 1;
         let msg = json!({"id":call,"method":method,"params":params});
@@ -931,6 +951,7 @@ impl Engine {
                 reply,
                 deadline: Instant::now() + Duration::from_secs(15),
                 read,
+                _observer: observer,
             },
         );
         if host.send_dev_tools_message(Some(&bytes)) == 0 {
@@ -1472,9 +1493,13 @@ impl Engine {
                     result = json!({"error":"当前页面尚未就绪，无法打开开发者工具"});
                 }
             }
+            "ui.extensions.list" if !c.external => {
+                self.list_extensions(c.reply);
+                return;
+            }
             "ui.extensions.open" if !c.external => {
                 self.close_popup();
-                result = match self.create_tab("chrome://extensions/") {
+                result = match self.open_extensions(strarg(&c.params, "id")) {
                     Ok(id) => json!({"tab_id":id}),
                     Err(error) => json!({"error":error}),
                 }
@@ -1593,6 +1618,7 @@ impl Engine {
                     self.vault = CredentialVault::empty(&self.bridge.profile);
                 }
                 if self.prefs.campus_consent != previous {
+                    self.dismiss_addon_panels();
                     self.refresh_canvas_addons();
                 }
             }

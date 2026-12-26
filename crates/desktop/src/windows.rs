@@ -43,6 +43,16 @@ impl WindowState {
     }
 }
 impl Engine {
+    pub(super) fn dismiss_addon_panels(&mut self) {
+        for panel in std::iter::once(&mut self.popup)
+            .chain(self.other_windows.values_mut().map(|w| &mut w.popup))
+        {
+            if let Some(popup) = panel.take_if(|p| p.kind == "extensions") {
+                popup.dismiss();
+            }
+        }
+    }
+
     fn take_window_state(&mut self) -> WindowState {
         WindowState {
             window: self.window.take(),
