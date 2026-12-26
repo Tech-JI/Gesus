@@ -24,6 +24,7 @@ test("panels stay on screen, clear their anchor and use integer CEF coordinates"
       "account",
       "bookmark",
       "find",
+      "addons",
       "extensions",
     ]) {
       const rect = positionPanel(

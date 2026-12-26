@@ -446,7 +446,8 @@ impl Engine {
     }
 
     fn preferences_changed(&mut self, previous: &Preferences) {
-        if previous.canvas_dashboard != self.prefs.canvas_dashboard
+        if previous.media_tools != self.prefs.media_tools
+            || previous.canvas_dashboard != self.prefs.canvas_dashboard
             || previous.canvas_grades != self.prefs.canvas_grades
             || previous.quick_login != self.prefs.quick_login
             || previous.quick_login_sites != self.prefs.quick_login_sites
@@ -1014,6 +1015,10 @@ impl Engine {
         }
         match c.method.as_str() {
             "state" => result = self.state(),
+            "ui.media" if !c.external && !self.bridge.private => {
+                self.media_command(id, c);
+                return;
+            }
             "debug.window" if cfg!(debug_assertions) => {
                 result = json!({"devtools":self.tabs.values().filter(|t|t.window_id==self.current_window).map(|t|json!({"tab_id":t.id,"opened":self.page_browser(t.id).and_then(|b|b.host()).is_some_and(|h|h.has_dev_tools()!=0)})).collect::<Vec<_>>(),"native_windows":self.native_windows.values().map(|b|json!({"id":b.identifier(),"url":b.main_frame().map(|f|CefString::from(&f.url()).to_string())})).collect::<Vec<_>>(),"popup":self.popup.as_ref().map(|p|json!({"kind":p.kind,"rect":rect_json(p.overlay.bounds()),"visible":p.overlay.is_visible()!=0})),"auxiliary":self.auxiliary.iter().map(|v|json!({"rect":rect_json(v.overlay.bounds()),"visible":v.overlay.is_visible()!=0})).collect::<Vec<_>>(),"modal":self.overlay,"requested":rect_json(self.bounds.borrow().clone()),"window":self.window.as_ref().map(|w|rect_json(w.client_area_bounds_in_screen())),"shell":self.shell.as_ref().map(|v|rect_json(v.bounds())),"views":self.tabs.values().filter(|t|t.window_id==self.current_window).filter_map(|t|t.view.as_ref().map(|v|json!({"id":t.id,"rect":rect_json(v.bounds()),"visible":t.overlay.as_ref().map_or_else(||v.is_visible()!=0,|o|o.is_valid()!=0&&o.is_visible()!=0),"overlay":t.overlay.as_ref().map(|o|rect_json(o.bounds()))}))).collect::<Vec<_>>()});
             }

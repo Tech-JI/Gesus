@@ -1,5 +1,6 @@
 import { panelSize } from "./popup-layout";
 import { tabTitle } from "./tab-strip";
+import { mountMedia } from "./media";
 import { currentCourse, extensionList, tr } from "./addons";
 import { api, closeTargets } from "./native";
 import { startAddressSurface } from "./address";
@@ -224,6 +225,10 @@ function render() {
         ? "dark"
         : "light"
       : state.prefs.theme;
+  if (surfaceKind === "addons") {
+    mountMedia(app, state, target());
+    return;
+  }
   if (surfaceKind === "extensions") {
     showExtensions(app);
     return;
@@ -486,8 +491,8 @@ function bindActions(root: HTMLElement) {
         await find(true, false);
         return;
       }
-      if (cmd === "extension-list") {
-        await open("extensions");
+      if (cmd === "extension-list" || cmd === "media") {
+        await open(cmd === "media" ? "addons" : "extensions");
         return;
       }
       if (cmd === "addons" || cmd === "canvas" || cmd === "grades") {

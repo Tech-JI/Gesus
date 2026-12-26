@@ -61,6 +61,7 @@ pub fn preferences() -> Preferences {
         canvas_auto_sync: false,
         canvas_dashboard: false,
         canvas_grades: false,
+        media_tools: false,
         quick_login_sites: vec![],
         ask_download_location: true,
         bookmarks: vec![],
@@ -156,6 +157,7 @@ mod tests {
             "updates.check",
             "ui.extensions.open",
             "ui.extensions.list",
+            "ui.media",
             "browser.snapshot",
             "future.api",
         ] {

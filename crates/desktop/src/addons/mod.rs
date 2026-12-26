@@ -65,6 +65,9 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
             return;
         }
         let p = &e.prefs;
+        if p.media_tools {
+            run(frame, include_str!("detect.js"));
+        }
         let Some(site) = login_site(&url) else { return };
         if p.quick_login && p.quick_login_sites.iter().any(|s| s == site) {
             run(
@@ -112,7 +115,7 @@ impl Engine {
         }
         let stop_login = previous.quick_login
             && (!p.quick_login || previous.quick_login_sites != p.quick_login_sites);
-        if !stop_login {
+        if !stop_login && p.media_tools == previous.media_tools {
             return;
         }
         for frame in self
@@ -128,13 +131,70 @@ impl Engine {
             if !matches!(url.scheme(), "http" | "https") {
                 continue;
             }
-            if login_site(&url).is_some() {
+            if stop_login && login_site(&url).is_some() {
                 run(
                     &frame,
                     "window.dispatchEvent(new Event('gesus:stop-login'))",
                 );
             }
+            if p.media_tools != previous.media_tools {
+                run(
+                    &frame,
+                    if p.media_tools {
+                        include_str!("detect.js")
+                    } else {
+                        "window.dispatchEvent(new Event('gesus:stop-media'))"
+                    },
+                );
+            }
         }
+    }
+
+    pub(super) fn media_command(&mut self, id: u32, command: Command) {
+        let p = &command.params;
+        let Some(tab) = self.tabs.get(&id).filter(|t| {
+            self.prefs.media_tools
+                && self.active == id
+                && t.window_id == self.current_window
+                && gesus_core::allowed_url(&t.url)
+                && p["revision"].as_u64() == Some(t.revision)
+        }) else {
+            let _ = command.reply.send(json!({"error":"inactive"}));
+            return;
+        };
+        let action = strarg(p, "action");
+        if action == "download" {
+            let raw = strarg(p, "url");
+            let host = tab.browser().and_then(|browser| browser.host());
+            let Some(host) = host.filter(|_| raw.len() <= 16384 && gesus_core::allowed_url(raw))
+            else {
+                let _ = command.reply.send(json!({"error":"invalid"}));
+                return;
+            };
+            host.start_download(Some(&CefString::from(raw)));
+            let _ = command.reply.send(json!({"ok":true}));
+            return;
+        }
+        let options = json!({"action":action,"id":p["id"],"value":p["value"]});
+        let expression = if action == "scan" {
+            format!(
+                "({})({options}, {}, {})",
+                include_str!("media.js"),
+                include_str!("frames.js"),
+                include_str!("hls.js")
+            )
+        } else {
+            format!("window[Symbol.for('gesus.media')]?.({options})")
+        };
+        self.execute_cdp(
+            id,
+            "Runtime.evaluate",
+            json!({
+                "expression": expression, "returnByValue": true, "awaitPromise": true,
+                "userGesture": matches!(action, "play" | "frames" | "hls")
+            }),
+            command.reply,
+        );
     }
 }
 

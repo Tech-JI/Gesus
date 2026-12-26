@@ -11,6 +11,8 @@
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:ui": "node --experimental-strip-types tests/ui.mjs",
+    "test:ui:extended": "node --experimental-strip-types tests/ui.mjs --extended",
+    "test:addons-native": "node tests/addons-native.mjs",
     "test:native": "node tests/native.mjs",
     "test:window": "node tests/window.mjs",
     "test:canvas-native": "node tests/canvas-native.mjs",

@@ -41,6 +41,7 @@ export function panelSize(kind: string, state: BrowserState): Size {
       const enabled = [
         p.canvas_dashboard,
         p.canvas_grades,
+        p.media_tools,
         p.quick_login,
       ].filter(Boolean).length;
       const web = state.tabs.some(
@@ -54,6 +55,8 @@ export function panelSize(kind: string, state: BrowserState): Size {
           Math.max(1, enabled) * 56,
       };
     }
+    case "addons":
+      return { width: 428, height: 604 };
     default:
       return { width: 340, height: 400 };
   }

@@ -862,7 +862,8 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     if (anchor && !anchor.isConnected) return;
   }
   if (!anchor && kind === "tabs") anchor = $(".tab-search");
-  if (!anchor && kind === "extensions") anchor = $("#addons-button");
+  if (!anchor && ["extensions", "addons"].includes(kind))
+    anchor = $("#addons-button");
   if (!anchor && kind === "account") anchor = $("#account-button");
   if (!anchor && kind === "find") anchor = $('#toolbar [data-action="menu"]');
   const dock = anchor?.closest<HTMLElement>(".dock");

@@ -28,7 +28,7 @@ export function syncAddonSettings(p: Preferences) {
 }
 export function addonSettings(p: Preferences) {
   const toggle = (
-    key: "canvas_dashboard" | "canvas_grades" | "quick_login",
+    key: "canvas_dashboard" | "canvas_grades" | "media_tools" | "quick_login",
     name: string,
     desc: string,
     ico: string,
@@ -39,6 +39,8 @@ export function addonSettings(p: Preferences) {
     ${toggle("canvas_dashboard", tr("课程总览", "Course dashboard"), tr("在 Canvas 首页搜索、置顶课程，查看本周计划和最近反馈。", "Search and pin courses, review the week and see recent feedback on Canvas."), "courses")}
     ${toggle("canvas_grades", tr("等级线与成绩试算", "Grading scale & estimates"), tr("在成绩页列出课程提供的等级线，计算离上一档还差多少。", "See published cutoffs and the gap to the next grade on each Grades page."), "grade")}
     ${p.campus_consent === false ? `<button class="textbutton" data-action="campus-privacy">${tr("启用校园服务以读取课程总览", "Enable campus services for the course dashboard")}${icon("chevron")}</button>` : ""}
+    <h2>${tr("网页媒体", "Web media")}</h2>
+    ${toggle("media_tools", tr("媒体工具", "Media tools"), tr("点击工具栏拼图，查看音视频、调节倍速、下载或定时抽帧。", "Use the puzzle icon for playback speed, downloads and frame exports."), "media")}
     <h2>jAccount</h2>
     ${toggle("quick_login", tr("自动选择 jAccount", "Choose jAccount automatically"), tr("下次访问时点击所选网站的登录入口。验证和授权仍由你完成。", "Select the sign-in link on your next visit. You still complete verification and consent."), "user")}
     <fieldset id="login-sites" ${p.quick_login ? "" : "disabled"} aria-label="${tr("使用快捷登录的站点", "Quick sign-in sites")}">
@@ -54,6 +56,7 @@ export function currentCourse(url: string) {
   )?.[1];
 }
 export function extensionList(p: Preferences, url: string) {
+  const web = /^https?:\/\//.test(url);
   const course = currentCourse(url);
   const items: string[] = [];
   function row(
@@ -70,6 +73,17 @@ export function extensionList(p: Preferences, url: string) {
         : `<div class="extension-row" data-addon="${key}">${body}</div>`,
     );
   }
+  if (web && p.media_tools)
+    row(
+      "media_tools",
+      "media",
+      tr("媒体工具", "Media tools"),
+      tr(
+        "检测、倍速、下载和抽帧",
+        "Scan, change speed, download or export frames",
+      ),
+      "media",
+    );
   if (p.canvas_dashboard)
     row(
       "canvas_dashboard",
@@ -89,6 +103,13 @@ export function extensionList(p: Preferences, url: string) {
         ? tr("查看当前课程成绩", "View grades for this course")
         : tr("从课程列表选择一门课", "Choose a course in Canvas"),
       "grades",
+    );
+  if (!web && p.media_tools)
+    row(
+      "media_tools",
+      "media",
+      tr("媒体工具", "Media tools"),
+      tr("打开网页后可用", "Available on web pages"),
     );
   if (p.quick_login) {
     const sites = providers

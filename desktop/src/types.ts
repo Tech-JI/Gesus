@@ -41,6 +41,7 @@ export interface Preferences {
   canvas_auto_sync: boolean;
   canvas_dashboard: boolean;
   canvas_grades: boolean;
+  media_tools: boolean;
   quick_login: boolean;
   quick_login_sites: string[];
   release_repository: string;

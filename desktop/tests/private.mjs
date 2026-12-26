@@ -205,6 +205,9 @@ try {
   assert.equal(await shell.locator("#content").innerHTML(), "");
   assert.equal(await shell.locator("#address").inputValue(), "");
   assert.equal(await shell.locator("#bookmark-button").isVisible(), false);
+  assert.equal(await shell.locator("#addons-button").isVisible(), false);
+  assert.equal(state.prefs.media_tools, false);
+  assert.equal((await api("ui.popup.open", { kind: "addons" })).status, 403);
   await shell.screenshot({ path: join(shots, "private-window.png") });
   await shell.locator("[data-action=privacy-info]").click();
   await shell.locator(".private-info").waitFor();
@@ -232,6 +235,7 @@ try {
     "browser.history",
     "preferences.patch",
     "ui.extensions.open",
+    "ui.media",
     "updates.check",
     "dining.query",
   ])

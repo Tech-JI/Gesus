@@ -220,6 +220,7 @@ impl Engine {
             "tabs",
             "downloads",
             "extensions",
+            "addons",
         ]
         .contains(&kind)
         {
@@ -234,7 +235,8 @@ impl Engine {
             .popup
             .as_ref()
             .filter(|p| {
-                matches!(p.kind.as_str(), "menu" | "extensions") && p.overlay.is_valid() != 0
+                matches!(p.kind.as_str(), "menu" | "extensions" | "addons")
+                    && p.overlay.is_valid() != 0
             })
             .map(|p| p.overlay.bounds());
         let rect = popup_bounds(params, &bounds, menu, self.prefs.toolbar.edge);

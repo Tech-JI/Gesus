@@ -165,6 +165,7 @@ export function defaults(): Preferences {
     canvas_auto_sync: true,
     canvas_dashboard: true,
     canvas_grades: true,
+    media_tools: true,
     quick_login: false,
     quick_login_sites: ["degree", "bpm", "canvas", "academics"],
     release_repository: "Tech-JI/Gesus",

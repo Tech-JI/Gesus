@@ -1,3 +1,5 @@
+import { layoutUI } from "./layout-ui.mjs";
+import { addonsUI } from "./addons-ui.mjs";
 import { campusUI } from "./campus-ui.mjs";
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
@@ -137,8 +139,7 @@ try {
     ),
   );
   assert.equal(await motion.textContent(), "▶");
-  // Sample during resize delivery too. Setting canvas.width clears the bitmap
-  // synchronously, so painting in a later frame used to leave a blank flash.
+  // Assigning canvas.width clears the bitmap synchronously.
   const painted = await hall.evaluate(async (canvas) => {
     const before = canvas.style.width;
     const observations = [];
@@ -574,7 +575,10 @@ try {
     1,
   );
   await campusUI(browser, url, dir);
-  console.log("UI checks passed, screenshots at " + dir);
+  if (process.argv.includes("--extended")) {
+    await addonsUI(browser, url, dir);
+    await layoutUI(browser, url);
+  }
 } finally {
   await browser.close();
   server?.kill();

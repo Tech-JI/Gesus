@@ -44,10 +44,13 @@ impl WindowState {
 }
 impl Engine {
     pub(super) fn dismiss_addon_panels(&mut self) {
+        let media_off = !self.prefs.media_tools;
         for panel in std::iter::once(&mut self.popup)
             .chain(self.other_windows.values_mut().map(|w| &mut w.popup))
         {
-            if let Some(popup) = panel.take_if(|p| p.kind == "extensions") {
+            if let Some(popup) =
+                panel.take_if(|p| p.kind == "extensions" || (media_off && p.kind == "addons"))
+            {
                 popup.dismiss();
             }
         }

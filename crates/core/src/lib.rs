@@ -109,6 +109,7 @@ pub struct Preferences {
     pub canvas_auto_sync: bool,
     pub canvas_dashboard: bool,
     pub canvas_grades: bool,
+    pub media_tools: bool,
     pub quick_login: bool,
     pub quick_login_sites: Vec<String>,
     pub release_repository: String,
@@ -257,6 +258,7 @@ impl Default for Preferences {
             canvas_auto_sync: true,
             canvas_dashboard: true,
             canvas_grades: true,
+            media_tools: true,
             quick_login: false,
             quick_login_sites: ["degree", "bpm", "canvas", "academics"]
                 .map(String::from)
@@ -573,7 +575,7 @@ mod tests {
     fn built_ins_migrate_without_enabling_automatic_sign_in() {
         let mut p: Preferences = serde_json::from_str("{}").unwrap();
         p.validate().unwrap();
-        assert!(p.canvas_dashboard && p.canvas_grades);
+        assert!(p.canvas_dashboard && p.canvas_grades && p.media_tools);
         assert!(!p.quick_login);
         assert_eq!(
             p.quick_login_sites,
