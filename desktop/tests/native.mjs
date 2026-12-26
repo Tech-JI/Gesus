@@ -1,10 +1,10 @@
 import { chromium } from "playwright-core";
-import { waitForShell } from "./fixtures/shell.mjs";
+import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
-import { mkdtemp, readFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, mkdir, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +43,7 @@ async function launch() {
   proc = spawn(
     bin,
     [
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--disable-gpu",
       ...(process.platform === "linux" ? ["--ozone-platform=x11"] : []),
       "--force-device-scale-factor=1",
@@ -248,7 +248,7 @@ try {
     (await api("browser.tabs", { action: "list" })).tabs.map((t) => t.id),
     order,
   );
-  // CDP keyboard events target page content and do not exercise native browser accelerators.
+  // CDP key events bypass native accelerators.
 
   const prefs = (await api("state")).prefs;
   prefs.notes = "Native persisted note";
@@ -259,7 +259,7 @@ try {
   assert((await api("preferences.save", prefs)).ok);
   const localState = await api("state");
   assert.equal(localState.prefs.release_repository, "Tech-JI/Gesus");
-  assert.equal(localState.profile_dir, profile);
+  assert.equal(await realpath(localState.profile_dir), await realpath(profile));
   assert(
     localState.mcp_path?.endsWith(
       process.platform === "win32" ? "gesus-mcp.exe" : "gesus-mcp",
@@ -434,10 +434,6 @@ try {
   assert.equal((await api("state")).tabs[0].url, pageUrl + "closed");
   await stop();
   assert.deepEqual(errors, []);
-  console.log(
-    "Native Chromium, HttpOnly access, MCP roundtrip, page actions, layout persistence and clean restart passed. Profile: " +
-      profile,
-  );
 } finally {
   await browser?.close().catch(() => {});
   if (proc && proc.exitCode === null) proc.kill();

@@ -1,7 +1,6 @@
-// Exercise native CEF composition and hit testing. DOM-only screenshots cannot catch
-// a BrowserView covering the HTML chrome. Run on a dedicated X display on Linux.
 import { chromium } from "playwright-core";
-import { waitForShell } from "./fixtures/shell.mjs";
+import { checkMacWindow } from "./fixtures/mac-windows.mjs";
+import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, mkdir } from "node:fs/promises";
@@ -17,7 +16,18 @@ await mkdir(out, { recursive: true });
 const mock = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(
-    `<!doctype html><title>Native viewport regression</title><body style="background:#f1c949;margin:20px;font:18px system-ui"><h1>网页内容区域</h1><p>标签栏、工具栏与应用侧栏应当始终可用。</p><button id="hit" style="padding:16px" onclick="this.textContent='点击成功'">点按网页</button><button id="popup" style="padding:16px" onclick="window.open('/popup')">新窗口网页</button><a id="link" href="/target?x=1#fragment">Open link</a></body>`,
+    `<!doctype html><title>Native viewport regression</title>
+    <script>
+      function recordSize() {
+        if (document.hidden) return;
+        requestAnimationFrame(() => {
+          if (!document.hidden) window.firstSize ??= [innerWidth, innerHeight];
+        });
+      }
+      document.addEventListener("visibilitychange", recordSize);
+      recordSize();
+    </script>
+    <body style="background:#f1c949;margin:20px;font:18px system-ui"><h1>网页内容区域</h1><p>标签栏、工具栏与应用侧栏应当始终可用。</p><button id="hit" style="padding:16px" onclick="this.textContent='点击成功'">点按网页</button><button id="popup" style="padding:16px" onclick="window.open('/popup')">新窗口网页</button><a id="link" href="/target?x=1#fragment">Open link</a></body>`,
   );
 });
 await new Promise((r) => mock.listen(0, "127.0.0.1", r));
@@ -50,7 +60,13 @@ async function api(method, params = {}) {
   assert(!v.error, JSON.stringify(v));
   return v;
 }
-async function physicalClick(page, selector, content = false, button = "left") {
+async function physicalClick(
+  page,
+  selector,
+  content = false,
+  button = "left",
+  link_menu_index,
+) {
   const box = await until(
     () => page.locator(selector).boundingBox(),
     "visible native click target " + selector,
@@ -62,7 +78,7 @@ async function physicalClick(page, selector, content = false, button = "left") {
   const y = Math.round(
     box.y + box.height / 2 + (content ? layout.requested.y : 0),
   );
-  await api("debug.pointer", { button, x, y });
+  await api("debug.pointer", { button, x, y, link_menu_index });
   return { x: x + layout.window.x, y: y + layout.window.y };
 }
 async function boundsMatch(tab) {
@@ -104,11 +120,35 @@ async function homeFromWeb(tab) {
     "physical original tab",
   );
 }
+// A passive Page listener keeps the opener attached without pausing window.open().
+async function observeOpener() {
+  const targets = await (
+    await fetch("http://127.0.0.1:" + port + "/json/list")
+  ).json();
+  const tab = targets.find((t) => t.url === pageUrl);
+  assert(tab?.webSocketDebuggerUrl);
+  const ws = new WebSocket(tab.webSocketDebuggerUrl);
+  const opened = [];
+  await new Promise((resolve, reject) => {
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Page.enable" }));
+    ws.onerror = () => reject(Error("Could not observe the local opener"));
+    ws.onclose = () => reject(Error("Opener detached before Page.enable"));
+    ws.onmessage = ({ data }) => {
+      const event = JSON.parse(data);
+      if (event.id === 1) {
+        if (event.error) reject(Error(event.error.message));
+        else resolve();
+      }
+      if (event.method === "Page.windowOpen") opened.push(event.params.url);
+    };
+  });
+  return { ws, opened };
+}
 try {
   proc = spawn(
     bin,
     [
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--disable-gpu",
       "--force-device-scale-factor=1",
       ...(process.platform === "linux" ? ["--ozone-platform=x11"] : []),
@@ -143,6 +183,7 @@ try {
     }
   }, "launch");
   shell = await waitForShell(browser);
+  if (process.platform === "darwin") await checkMacWindow(api);
   context = shell.context();
   await shell.locator('[data-widget="calendar"]').waitFor();
   assert(
@@ -160,7 +201,6 @@ try {
   );
   await web.locator("#hit").waitFor();
   await boundsMatch(tab);
-  // Capture the whole native window, including independently composited BrowserViews.
   if (process.platform === "linux" && process.env.GC_CAPTURE_ROOT === "1") {
     execFileSync("import", [
       "-window",
@@ -171,8 +211,16 @@ try {
   for (const newWindow of [false, true]) {
     const theme = newWindow ? "dark" : "light";
     await api("preferences.patch", { theme });
-    const { x, y } = await physicalClick(web, "#link", true, "right");
-    await new Promise((r) => setTimeout(r, 400));
+    const mac = process.platform === "darwin";
+    const previous = new Set(context.pages());
+    const { x, y } = await physicalClick(
+      web,
+      "#link",
+      true,
+      "right",
+      mac ? Number(newWindow) : undefined,
+    );
+    if (!mac) await new Promise((r) => setTimeout(r, 400));
     if (process.platform === "linux") {
       const gutter = execFileSync("import", [
         "-window",
@@ -199,9 +247,11 @@ try {
         "root",
         join(out, "native-link-menu.png"),
       ]);
-    await api("debug.key", { key_code: 36 });
-    if (newWindow) await api("debug.key", { key_code: 40 });
-    await api("debug.key", { key_code: 13 });
+    if (!mac) {
+      await api("debug.key", { key_code: 36 });
+      if (newWindow) await api("debug.key", { key_code: 40 });
+      await api("debug.key", { key_code: 13 });
+    }
     const destination = pageUrl + "target?x=1#fragment";
     if (!newWindow) {
       const opened = await until(
@@ -223,6 +273,26 @@ try {
         "open link in new window",
       );
       const newState = await api("state", { window_id: other.id });
+      if (mac) {
+        await checkMacWindow(api, other.id);
+        const page = await until(
+          () =>
+            context
+              .pages()
+              .find((p) => !previous.has(p) && p.url() === destination),
+          "target in new window",
+        );
+        await page.waitForFunction(() => window.firstSize);
+        const measured = await api("debug.window", { window_id: other.id });
+        const { width, height } = measured.requested;
+        assert.deepEqual(
+          await page.evaluate(() => window.firstSize),
+          [width, height],
+          "first visible frame uses the actual content bounds",
+        );
+        assert.equal(width, measured.shell.width);
+        assert.equal(height + measured.requested.y, measured.shell.height);
+      }
       assert.equal(newState.tabs[0].url, destination);
       await api("window.close", { window_id: other.id });
       await until(
@@ -261,7 +331,6 @@ try {
       async () => (await api("state")).active === tab,
       "physical tab activation",
     );
-    // Home navigation reused this tab, so restore the remote URL.
     await api("browser.navigate", { tab_id: tab, url: pageUrl });
     await boundsMatch(tab);
     for (const [width, height] of [
@@ -274,7 +343,6 @@ try {
         const v = await api("debug.window");
         return v.shell.width === width && v.shell.height === height;
       }, "native resize");
-      // Also wait for shell JS to publish the corresponding viewport.
       await until(async () => {
         const v = await api("debug.window");
         const rect = await shell.locator("#content").boundingBox();
@@ -295,16 +363,13 @@ try {
     }
     await homeFromWeb(tab);
   }
-  // A target=_blank/window.open BrowserView must use the same native viewport.
   await api("browser.tabs", { action: "activate", tab_id: tab });
   await api("browser.navigate", { tab_id: tab, url: pageUrl });
   await boundsMatch(tab);
   await web.waitForLoadState("load");
   const popupButton = await web.locator("#popup").boundingBox();
   const nativeLayout = await api("debug.window");
-  // Playwright's automatic target attachment can pause CEF popup creation before
-  // navigation. Exercise the native popup without an attached debug frontend,
-  // then reconnect after creation, as normal users and the MCP bridge do.
+  const opener = process.platform === "darwin" ? await observeOpener() : null;
   await browser.close();
   browser = null;
   await api("debug.pointer", {
@@ -320,6 +385,10 @@ try {
     const s = await api("state");
     return s.tabs.find((t) => t.url === pageUrl + "popup");
   }, "popup tab");
+  if (opener) {
+    assert.deepEqual(opener.opened, [pageUrl + "popup"]);
+    opener.ws.close();
+  }
   browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
   shell = await waitForShell(browser);
   context = shell.context();
@@ -335,10 +404,6 @@ try {
   await until(() => proc.exitCode !== null, "clean exit");
   assert.equal(proc.exitCode, 0);
   assert.deepEqual(errors, []);
-  console.log(
-    "Native composition, physical web/chrome clicks, modal layering, all dock edges, 12 resizes, popup and clean close passed. Screenshots: " +
-      out,
-  );
 } finally {
   await browser?.close().catch(() => {});
   if (proc && proc.exitCode === null) proc.kill();

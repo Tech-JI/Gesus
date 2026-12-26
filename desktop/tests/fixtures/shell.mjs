@@ -1,8 +1,20 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-// The debugging endpoint can accept connections before the shell has
-// navigated. A page event alone misses targets that start at about:blank.
-export async function waitForShell(browser, { acceptCampus = true } = {}) {
+// Chromium's macOS keychain is shared across profiles.
+export function testBrowserArgs(port) {
+  return [
+    "--remote-debugging-port=" + port,
+    ...(process.platform === "darwin"
+      ? ["--use-mock-keychain", "--gesus-background-test"]
+      : []),
+  ];
+}
+
+// The shell can still be at about:blank when CDP connects.
+export async function waitForShell(
+  browser,
+  { acceptCampus = true, windowId } = {},
+) {
   const deadline = Date.now() + 15000;
   while (browser.isConnected() && Date.now() < deadline) {
     for (const context of browser.contexts()) {
@@ -11,6 +23,8 @@ export async function waitForShell(browser, { acceptCampus = true } = {}) {
         return (
           url.hostname === "gesus.localhost" &&
           url.pathname.startsWith("/session/") &&
+          (windowId === undefined ||
+            Number(url.searchParams.get("window")) === windowId) &&
           !url.searchParams.has("surface")
         );
       });

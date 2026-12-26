@@ -1,6 +1,10 @@
-// Functional session lifecycle. Uses only a local simulated campus and synthetic credentials.
 import { chromium } from "playwright-core";
-import { waitForShell } from "./fixtures/shell.mjs";
+import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
+import {
+  cancelUnload,
+  checkMacWindow,
+  macWindowChecks,
+} from "./fixtures/mac-windows.mjs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, stat, mkdir } from "node:fs/promises";
@@ -24,6 +28,11 @@ let origin,
 const mock = createServer((req, res) => {
   const u = new URL(req.url, origin || "http://127.0.0.1");
   res.setHeader("Content-Type", "application/json");
+  if (u.pathname === "/service") {
+    res.writeHead(302, { Location: "/sign-in" });
+    res.end();
+    return;
+  }
   if (u.pathname === "/fixture/login") {
     token = "offline-session-" + ++serial;
     expired = false;
@@ -98,7 +107,11 @@ const mock = createServer((req, res) => {
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(
-    "<!doctype html><title>软件内校园登录</title><body style=\"font:18px system-ui;background:white\"><h1>本机测试登录页</h1><p>此页面模拟学校登录，仅供自动化测试。</p><button id=\"login\" onclick=\"fetch('/fixture/login',{method:'POST'}).then(()=>location.href='/dashboard')\">模拟用户登录</button>",
+    `<!doctype html><title>软件内校园登录</title><body style="font:18px system-ui;background:white"><h1>本机测试登录页</h1><p>此页面模拟学校登录，仅供自动化测试。</p>
+    <script>window.resizes = []; addEventListener('resize', () => window.resizes.push([innerWidth, innerHeight]));</script>
+    <label>测试用昵称<input id="nickname" autocomplete="off"></label>
+    <button id="login" onclick="fetch('/fixture/login',{method:'POST'}).then(()=>location.href='/dashboard')">模拟用户登录</button>
+    <button id="mode" data-clicks="0" onclick="this.dataset.clicks++">切换显示方式</button>`,
   );
 });
 await new Promise((r) => mock.listen(0, "127.0.0.1", r));
@@ -136,10 +149,10 @@ async function launch() {
   proc = spawn(
     bin,
     [
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--disable-gpu",
       "--force-device-scale-factor=1",
-      "--ozone-platform=x11",
+      ...(process.platform === "linux" ? ["--ozone-platform=x11"] : []),
     ],
     {
       cwd: dirname(bin),
@@ -153,7 +166,9 @@ async function launch() {
     },
   );
   proc.stderr.on("data", (b) => {
-    if (/panicked|FATAL|assertion failed/i.test(b.toString()))
+    if (
+      /panicked|FATAL|assertion failed|uncaught exception/i.test(b.toString())
+    )
       errors.push(b.toString());
   });
   await until(async () => {
@@ -169,6 +184,7 @@ async function launch() {
     }
   }, "launch");
   shell = await waitForShell(browser, { acceptCampus: false });
+  if (process.platform === "darwin") await checkMacWindow(api);
   shell.on("pageerror", (e) => errors.push(e.message));
   await shell.locator("#account-button").waitFor();
 }
@@ -179,40 +195,190 @@ async function stop() {
   await browser.close().catch(() => {});
   browser = null;
 }
-async function physicalClick(page, selector, insideLogin = false) {
+function openPages() {
+  const contexts = browser.contexts();
+  assert(
+    browser.isConnected() &&
+      contexts.includes(shell.context()) &&
+      !shell.isClosed(),
+    "Lost the shell while listing pages " +
+      JSON.stringify({
+        connected: browser.isConnected(),
+        contexts: contexts.length,
+        shellClosed: shell.isClosed(),
+        exitCode: proc.exitCode,
+        signal: proc.signalCode,
+        errors,
+      }),
+  );
+  return contexts.flatMap((context) => context.pages());
+}
+async function physicalClick(page, selector, surface = "shell", window_id = 1) {
   const box = await page.locator(selector).boundingBox();
   assert(box);
-  const offset = insideLogin
-    ? (await api("debug.window")).auxiliary.at(-1).rect
-    : { x: 0, y: 0 };
+  let offset = { x: 0, y: 0 };
+  if (surface !== "shell") {
+    const layout = await api("debug.window", { window_id });
+    if (surface === "login") offset = layout.auxiliary.at(-1).rect;
+    else if (surface === "popup") offset = layout.popup.rect;
+    else {
+      const view = layout.views.find((v) => v.visible);
+      assert.deepEqual(view?.overlay, layout.requested);
+      offset = layout.requested;
+    }
+  }
+  const sent = Date.now();
   await api("debug.pointer", {
+    window_id,
     x: Math.round(box.x + box.width / 2 + offset.x),
     y: Math.round(box.y + box.height / 2 + offset.y),
   });
+  return sent;
 }
-async function loginPanel() {
-  await physicalClick(shell, "#account-button");
+async function clickInput(page, selector, surface, windowId = 1) {
+  await page.evaluate(() => {
+    window.firstPointer = null;
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        window.firstPointer = {
+          at: Date.now(),
+          target: event.target.id,
+          trusted: event.isTrusted,
+        };
+      },
+      { once: true, capture: true },
+    );
+  });
+  const sent = await physicalClick(page, selector, surface, windowId);
+  const label = surface + "/" + windowId + " " + selector;
+  try {
+    await page.waitForFunction(() => window.firstPointer, null, {
+      polling: 20,
+      timeout: 3000,
+    });
+    const hit = await page.evaluate(() => window.firstPointer);
+    assert(hit.trusted);
+    assert.equal("#" + hit.target, selector);
+    await page.locator(selector + ":focus").waitFor({ timeout: 3000 });
+    console.log(label + " first_click=ok pointer_ms=" + (hit.at - sent));
+  } catch (error) {
+    console.error(
+      label + " first_click=failed elapsed_ms=" + (Date.now() - sent),
+    );
+    throw error;
+  }
+}
+async function clickAndType(page, surface, windowId = 1) {
+  await clickInput(page, "#nickname", surface, windowId);
+  await page.keyboard.type("student");
+  assert.equal(await page.locator("#nickname").inputValue(), "student");
+}
+// Playwright page clicks bypass native hit testing.
+async function signedOutTab() {
+  const { tab_id } = await api("browser.tabs", {
+    action: "create",
+    url: origin + "/service",
+  });
+  const page = await until(
+    () => openPages().find((p) => p.url() === origin + "/sign-in"),
+    "redirect to signed-out page",
+  );
+  await page.locator("#nickname").waitFor();
+  await shell.locator(`#tabs .tab.active[data-tab="${tab_id}"]`).waitFor();
+  await clickAndType(page, "web");
+  if (process.platform === "darwin") {
+    const { shell: bounds } = await api("debug.window");
+    assert(
+      !(await page.evaluate(() => window.resizes)).some(
+        ([w, h]) => w === bounds.width && h === bounds.height,
+      ),
+      "window layout leaked its full size to the web renderer",
+    );
+    await cancelUnload(page, () => api("window.close"));
+  }
+  await clickInput(shell, "#address", "shell");
+  await shell.keyboard.type("test");
+  assert.match(await shell.locator("#address").inputValue(), /test/);
+  await physicalClick(shell, '#tabs .tab[data-tab="1"]');
+  await until(
+    async () => (await api("state")).active === 1,
+    "home with hidden login tab",
+  );
+  assert((await api("debug.window")).views.every((v) => !v.visible));
+  await physicalClick(shell, `#tabs .tab[data-tab="${tab_id}"]`);
+  await until(
+    async () => (await api("state")).active === tab_id,
+    "return to login tab",
+  );
+  assert.equal(await page.locator("#nickname").inputValue(), "student");
+  const close = () =>
+    physicalClick(shell, `#tabs .tab[data-tab="${tab_id}"] button`);
+  if (process.platform === "darwin") {
+    await cancelUnload(page, close);
+    assert.equal((await api("state")).tabs.length, 2);
+    await physicalClick(page, "#mode", "web");
+    await page.locator("#mode[data-clicks='1']").waitFor({ timeout: 3000 });
+    assert.equal(await page.locator("#nickname").inputValue(), "student");
+  }
+  await close();
+  await until(
+    async () => (await api("state")).tabs.length === 1,
+    "close login tab",
+  );
+  assert.equal(profileReads, 0);
+}
+async function loginView() {
   await shell.locator("#login-viewport").waitFor();
   const web = await until(
-    () =>
-      browser
-        .contexts()[0]
-        .pages()
-        .find((p) => p.url().startsWith(origin)),
+    () => openPages().find((p) => p.url().startsWith(origin)),
     "native login view",
   );
   await until(async () => {
-    const actual = (await api("debug.window")).auxiliary.at(-1)?.rect;
+    const layer = (await api("debug.window")).auxiliary.at(-1);
+    const actual = layer?.visible && layer.rect;
     const expected = await shell.locator("#login-viewport").boundingBox();
     return (
       actual &&
       expected &&
       Math.abs(actual.x - expected.x) < 1 &&
       Math.abs(actual.y - expected.y) < 1 &&
-      Math.abs(actual.width - expected.width) < 1
+      Math.abs(actual.height - expected.height) < 1 &&
+      Math.abs(actual.width - expected.width) < 1 &&
+      (await web.evaluate(
+        ({ width, height }) =>
+          innerWidth === width &&
+          innerHeight === height &&
+          performance.getEntriesByName("first-contentful-paint").length > 0,
+        actual,
+      ))
     );
   }, "native login bounds");
-  await physicalClick(web, "#login", true);
+  await web.locator("#login").waitFor();
+  return web;
+}
+async function clickLogin(page, surface, step) {
+  // Successful sign-in can destroy the document before the next poll.
+  const request = page
+    .waitForRequest(
+      (r) => r.url() === origin + "/fixture/login" && r.method() === "POST",
+      { timeout: 3000 },
+    )
+    .then(() => Date.now());
+  const [sent, received] = await Promise.all([
+    physicalClick(page, "#login", surface),
+    request,
+  ]).catch((error) => {
+    console.error(step + " #login first_click=failed");
+    throw error;
+  });
+  console.log(step + " #login first_click=ok request_ms=" + (received - sent));
+}
+async function loginPanel() {
+  await physicalClick(shell, "#account-button");
+  const web = await loginView();
+  await clickAndType(web, "login");
+  await clickLogin(web, "login", "sign-in");
   await until(async () => {
     const s = await api("state");
     return (
@@ -224,10 +390,7 @@ async function loginPanel() {
   assert.equal((await api("state")).tabs.length, 1);
   await until(
     () =>
-      !browser
-        .contexts()[0]
-        .pages()
-        .some((p) => p.url().startsWith(origin)),
+      web.isClosed() && !openPages().some((p) => p.url().startsWith(origin)),
     "temporary login view destroyed",
   );
 }
@@ -251,15 +414,16 @@ try {
   await assert.rejects(stat(join(profile, "campus-credentials.json")), {
     code: "ENOENT",
   });
+  await signedOutTab();
   await physicalClick(shell, "#account-button");
   await shell.locator("#consent-check").check();
   await shell.locator('#campus-consent [value="allow"]').click();
   await shell.locator("#campus-consent").waitFor({ state: "detached" });
 
-  await shell.locator("#login-viewport").waitFor();
+  const cancelled = await loginView();
   await physicalClick(shell, '[data-action="close-login"]');
   await until(
-    async () => !(await api("state")).auth.login_open,
+    async () => cancelled.isClosed() && !(await api("state")).auth.login_open,
     "cancel login",
   );
   assert.equal((await api("state")).tabs.length, 1);
@@ -289,11 +453,7 @@ try {
     .screenshot({ path: join(shots, "todo-dark.png") });
   await physicalClick(shell, "#account-button");
   const profilePanel = await until(
-    () =>
-      browser
-        .contexts()
-        .flatMap((c) => c.pages())
-        .find((p) => p.url().includes("surface=account")),
+    () => openPages().find((p) => p.url().includes("surface=account")),
     "campus profile panel",
   );
   await profilePanel.locator(".profile-heading h2").waitFor();
@@ -333,12 +493,7 @@ try {
   }, "startup fetch using saved session without opening a website");
   assert.equal(await shell.locator("#campus-consent").count(), 0);
   assert.equal((await api("state")).tabs.length, 1);
-  assert(
-    !browser
-      .contexts()[0]
-      .pages()
-      .some((p) => p.url().startsWith(origin)),
-  );
+  assert(!openPages().some((p) => p.url().startsWith(origin)));
   expired = true;
   await api("campus.refresh", { service: "canvas" });
   await until(
@@ -347,36 +502,26 @@ try {
   );
   assert.equal((await api("state")).auth.login_open, false);
   await shell.locator('[data-widget="assignments"] .bc-sync').click();
-  await shell.locator("#login-viewport").waitFor();
-  let login = await until(
-    () =>
-      browser
-        .contexts()[0]
-        .pages()
-        .find((p) => p.url().startsWith(origin)),
-    "expired-session popup",
-  );
-  await login.locator("#login").click();
+  const login = await loginView();
+  await clickLogin(login, "login", "renewal");
   await until(
-    async () => (await api("state")).auth.status === "connected",
-    "renewed session",
+    async () =>
+      (await api("state")).auth.status === "connected" && login.isClosed(),
+    "renewed session and temporary login view destroyed",
   );
+  assert(!openPages().some((p) => p.url().startsWith(origin)));
   assert.equal((await api("state")).tabs.length, 1);
-  // Normal browsing also captures credentials, and those user-owned tabs stay open.
   expired = true;
   const created = await api("browser.tabs", {
     action: "create",
     url: origin + "/manual",
   });
   const manual = await until(
-    () =>
-      browser
-        .contexts()[0]
-        .pages()
-        .find((p) => p.url() === origin + "/manual"),
+    () => openPages().find((p) => p.url() === origin + "/manual"),
     "normal campus browsing",
   );
-  await manual.locator("#login").click();
+  await manual.locator("#login").waitFor();
+  await clickLogin(manual, "web", "manual");
   await until(async () => {
     const s = await api("state");
     return (
@@ -389,13 +534,27 @@ try {
     await readFile(join(profile, "campus-credentials.json"), "utf8"),
   );
   assert(saved.cookies.some((c) => c.value === token));
-  await api("browser.tabs", { action: "close", tab_id: created.tab_id });
-  await stop();
-  assert.deepEqual(errors, []);
-  console.log(
-    "Persistent HttpOnly session, direct startup API, expiry-triggered native login, automatic temporary-view cleanup and passive campus cookie capture passed. Profile: " +
+  if (process.platform === "darwin") {
+    await macWindowChecks({
+      primary: manual,
+      primaryShell: shell,
       profile,
-  );
+      api,
+      browser,
+      proc,
+      origin,
+      until,
+      physicalClick,
+      clickAndType,
+    });
+    await assert.rejects(stat(join(profile, "control.json")), {
+      code: "ENOENT",
+    });
+  } else {
+    await api("browser.tabs", { action: "close", tab_id: created.tab_id });
+    await stop();
+  }
+  assert.deepEqual(errors, []);
 } finally {
   await browser?.close().catch(() => {});
   if (proc && proc.exitCode === null) proc.kill();

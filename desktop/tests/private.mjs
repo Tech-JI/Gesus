@@ -1,4 +1,4 @@
-// Exercise real CEF profiles. The debug port is supplied only by this test.
+import { testBrowserArgs } from "./fixtures/shell.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { createServer } from "node:http";
@@ -74,7 +74,7 @@ async function start(privateMode, link) {
     [
       ...(privateMode ? ["--private"] : []),
       ...(link ? ["--private-link-stdin"] : []),
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--ozone-platform=x11",
       "--disable-gpu",
     ],
@@ -164,8 +164,6 @@ const roots = async () =>
   (await readdir(dir)).filter((n) => n.startsWith("gesus-private-"));
 try {
   const normal = await start(false);
-  // Verify both entry points without launching an uninstrumented child
-  // in CI. The isolated process itself is exercised below.
   const intercept = async (page, trigger) => {
     let opened = 0;
     await page.route("**/api", async (route) => {
@@ -252,6 +250,10 @@ try {
     ).error,
   );
   const page = await first.visit("/private-visit");
+  assert.equal(
+    await page.evaluate(() => Symbol.for("gesus.resources") in window),
+    false,
+  );
   assert.equal(await page.locator("#cookies").textContent(), "empty");
   assert.equal(await page.evaluate(() => localStorage.getItem("sample")), null);
   await page.evaluate(() =>
@@ -284,6 +286,46 @@ try {
   assert.deepEqual(snapshot.recently_closed, []);
   for (const k of ["history", "saved_tabs", "bookmarks"])
     assert.deepEqual(snapshot.prefs[k], []);
+  await page.evaluate(() => {
+    window.onbeforeunload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+  });
+  for (const leave of [false, true]) {
+    const dialogs = Promise.all([
+      shell.waitForEvent("dialog", { timeout: 5000 }),
+      page.waitForEvent("dialog", { timeout: 5000 }),
+    ]);
+    // window.confirm blocks the renderer that issued the request.
+    const command = api("browser.tabs", {
+      action: "close-others",
+      tab_id: snapshot.active,
+    });
+    const [prompt, blocked] = await dialogs;
+    assert.equal(prompt.type(), "confirm");
+    assert.equal(blocked.type(), "beforeunload");
+    const decision = shell.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api") &&
+        r.request().postDataJSON()?.method === "window.confirm_close",
+      { timeout: 5000 },
+    );
+    if (leave) await prompt.accept();
+    else await prompt.dismiss();
+    assert((await decision).ok());
+    assert((await command).ok);
+    if (leave) {
+      await until(() => page.isClosed(), "private group consent");
+    } else {
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem("sample")),
+        "private-storage-marker",
+      );
+      assert.equal((await api("state")).tabs.length, 2);
+    }
+  }
+  assert.deepEqual((await api("state")).recently_closed, []);
   const check = await normal.visit("/regular-check");
   assert.equal(await check.locator("#cookies").textContent(), "sample=regular");
   assert.equal(
@@ -334,12 +376,16 @@ try {
   );
   await fresh.close(true);
   await normal.close();
+  if (process.platform === "darwin") {
+    const directories = await readdir(profile);
+    assert(
+      directories.includes("Default") && directories.includes("Shell"),
+      "CEF should keep the UI and web profile separate under macOS TMPDIR",
+    );
+  }
   assert.doesNotMatch(
     await readFile(join(profile, "preferences.json"), "utf8"),
     /private-visit|private-storage-marker|window-only/,
-  );
-  console.log(
-    "Blank private tabs, isolated HttpOnly cookies, popup, storage, MCP denial and fresh restart passed.",
   );
 } finally {
   for (const child of children) child.kill();
