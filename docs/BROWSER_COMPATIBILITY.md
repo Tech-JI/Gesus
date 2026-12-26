@@ -14,6 +14,16 @@ Gesus uses CEF 158. This table describes the application controls and integratio
 | Campus           | Official sign-in view, local session reuse, Canvas calendar, assignments, announcements and feedback. The bundled academic calendar covers 2026–27. See [campus integrations](campus.md) for timetables, planning, credit reports, second classroom and dining. |
 | Personalization  | Docking, light and dark themes, Simplified Chinese and English UI, dashboard presets and layout files. Some service messages and original campus content retain their source language.                                                                          |
 
+## Built-in extensions
+
+The puzzle menu lists enabled [built-ins](built-ins.md) and Chrome extensions. It opens extension details and provides separate management links. Private windows disable both types.
+
+## Tabs and quitting
+
+Right-click a tab to act on it without switching to it. **Close other tabs** and **Close tabs to the right** keep pinned tabs. If a page has unsaved changes, cancelling the prompt keeps the entire group open. The Chromium extension manager reuses its existing tab.
+
+Closing the last tab closes its window. **Exit** and macOS **⌘Q** close all regular windows in the process. Save errors cancel the close. If a renderer stops responding, recent edits may be lost.
+
 ## Private windows
 
 Open the menu and select **New private window**. Each private window has its own session, even when another private window is open. A shield replaces the account button and explains the privacy limits. Home and new tabs are blank. The address bar accepts URLs and searches without using regular bookmarks or history.
@@ -28,21 +38,23 @@ Remove a single visit, check multiple rows or select all visible search results.
 
 ## Keyboard reference
 
-| Keys                                            | Action                                                                  |
-| ----------------------------------------------- | ----------------------------------------------------------------------- |
-| Ctrl+L, Alt+Enter                              | Focus the address bar, open the current entry in a new tab              |
-| Up, Down, Enter                                 | Select an address suggestion and open it                                |
-| Escape                                          | Dismiss suggestions, then restore the current page address              |
-| Alt+Left, Alt+Right, F5                         | Back, forward, reload                                                   |
-| Ctrl+Shift+N                                    | Open a new private window                                               |
-| Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+N            | New tab, close tab, restore closed tab, new window                      |
-| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1 through Ctrl+9 | Switch tabs                                                             |
-| Ctrl+Shift+A, Ctrl+Shift+B                      | Search tabs, toggle bookmarks bar                                       |
-| Ctrl+D, Ctrl+H, Ctrl+J                          | Bookmark, history, downloads                                            |
-| Ctrl+F, Ctrl+P, F11, F12                        | Find, print, fullscreen, developer tools                                |
+With focus on a tab, use the arrow keys along the strip, Home or End to select another tab. Delete closes it. The mouse wheel scrolls overflowing horizontal tab strips.
+
+| Keys                                            | Action                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| Ctrl+L, Alt+Enter                               | Focus the address bar, open the current entry in a new tab |
+| Up, Down, Enter                                 | Select an address suggestion and open it                   |
+| Escape                                          | Dismiss suggestions, then restore the current page address |
+| Alt+Left, Alt+Right, F5                         | Back, forward, reload                                      |
+| Ctrl+Shift+N                                    | Open a new private window                                  |
+| Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+N            | New tab, close tab, restore closed tab, new window         |
+| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1 through Ctrl+9 | Switch tabs                                                |
+| Ctrl+Shift+A, Ctrl+Shift+B                      | Search tabs, toggle bookmarks bar                          |
+| Ctrl+D, Ctrl+H, Ctrl+J                          | Bookmark, history, downloads                               |
+| Ctrl+F, Ctrl+P, F11, F12                        | Find, print, fullscreen, developer tools                   |
 
 ## Limits
 
 Complete password and passkey management, tab groups, full site permission controls, Google profile sync, one-click Web Store installation, CRX import and resuming interrupted transfers across restarts remain out of scope for this build. Session restore combines up to 50 web tabs into one window and keeps their pin and mute settings. Internal pages and window geometry are excluded.
 
-Native regression tests run on Linux using isolated profiles and local fixtures. They exercise real CEF views, login and sync flows, downloads, print-to-PDF, unpacked extensions and tab transfers. They do not certify live campus availability, physical printers, all extensions or other operating systems.
+Native regression tests cover CEF views, tab transfers, session handling, downloads and extensions. The macOS debug suite uses background windows and app-local events. Foreground focus and campus sign-in require manual verification on the affected site.

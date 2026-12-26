@@ -1,6 +1,12 @@
 # Campus integrations
 
-Sign in through the desktop browser. Academic queries run against the current student's session. A saved cookie can expire. If a course or report cannot load, open the corresponding portal and check the session there. A network error or expired session must never be interpreted as an empty transcript.
+## Sign-in
+
+Open [Canvas](https://oc.sjtu.edu.cn/) to sign in directly in a tab. To sync the dashboard, enable campus services in **Settings → Privacy and security**. Gesus reuses your Canvas session.
+
+The account button checks your current session. If SJTU asks you to sign in, choose **Password** or **QR code**. SJTU handles the password, verification code and scan. The dialog closes when Canvas confirms your account. Calendar and course data continue loading in the background.
+
+If Canvas shows a session timeout, select the account button to start a fresh sign-in. The dialog retries a failed Canvas callback once. Choose **Sign in again** to start over or **Open Canvas in a tab** to continue on the website. You can also use **Sign in again** from the account menu to switch accounts.
 
 ## Timetable and planning
 

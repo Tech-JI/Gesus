@@ -1,50 +1,28 @@
 # Contributing to Gesus
 
-Start with the [build instructions](README.md#running-from-source) and [architecture](docs/architecture.md). Use an isolated browser profile and local fixtures. Keep private calendar URLs, account data, history, control tokens and production profiles out of tests, screenshots and issues.
+Install the [build dependencies](README.md#running-from-source). Run commands from the repository root.
 
-## Keep local data out of Git
-
-Set `GESUS_PROFILE` to a directory outside the checkout when testing. The default profile may contain a real campus session. On Linux and macOS, use a fresh directory for a single run.
-
-```sh
-GESUS_PROFILE="$(mktemp -d)" python3 scripts/run.py
-```
-
-The directory remains available for inspection after the browser exits. Keep it private. Use synthetic fixtures for screenshots. Before committing, run `python3 scripts/ci.py policy`, review `git diff --cached` and check the author shown by `git var GIT_AUTHOR_IDENT`. Ignore rules cannot protect a file that is already tracked.
-
-## Local checks
-
-Run these commands from the repository root with a Python virtual environment active.
+## Development
 
 ```sh
 npm ci --prefix desktop
-npm run format:check --prefix desktop
-npm run build --prefix desktop
-npm test --prefix desktop
-npm run test:ui --prefix desktop
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-python3 -m pip install -r requirements-dev.txt
-python3 -m ruff check scripts
-python3 -m ruff format --check scripts
-python3 -m unittest discover -s scripts/tests -v
-python3 scripts/ci.py policy
+python3 scripts/run.py
 ```
 
-The UI test uses Chrome at `/usr/bin/google-chrome` on Linux. Set `CHROME_PATH` to another Chromium executable or install the matching Playwright browser and set `GC_USE_BUNDLED_CHROMIUM=1`.
+For a separate profile on macOS or Linux, run `GESUS_PROFILE="$(mktemp -d)" python3 scripts/run.py`. For UI development, use `npm run dev --prefix desktop`.
 
-On Linux, run the native suites with Xvfb, ImageMagick, Poppler and a working Chromium sandbox.
+## Checks
 
-```sh
-cargo build --workspace --locked
-python3 scripts/native_tests.py --jobs 2
-```
+| Change  | Commands                                                                                                                         |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Rust    | `cargo fmt --all --check` · `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo test --workspace --locked` |
+| Desktop | `npm --prefix desktop run format:check` · `npm --prefix desktop run check` · `npm --prefix desktop test`                         |
+| Python  | `python3 -m pip install -r requirements-dev.txt` · `python3 -m ruff check scripts` · `python3 -m unittest discover -s scripts`   |
 
-Omit `--jobs` to run serially on a resource-constrained machine. Each suite uses its own temporary profile and X display. The extension test compares pixels from that display with the switch hit area.
+Run `npm --prefix desktop run test:ui` for the UI suite. Set `CHROME_PATH` to a Chromium executable if needed. Use `test:ui:extended` for layout and extension checks.
+
+For native tests, run `npm --prefix desktop run build` and `cargo build --workspace --locked`. On Linux, run `python3 scripts/native_tests.py` with Xvfb. On macOS, set `GC_BROWSER_BINARY` to the executable inside the debug app bundle. Run `npm --prefix desktop run test:session-native` for session and window checks. The optional `test:addons-native` suite requires FFmpeg with libx264, ffprobe and Python 3.
 
 ## Pull requests
 
-Describe the problem, the user-visible change, tests performed and any platform gaps. Include a regression test for a fixed bug. For dashboard changes, check both themes, both languages, keyboard operation, reduced motion and narrow windows. Test window, tab, download and CEF changes inside the native application.
-
-Keep repository documentation in English. Use Prettier from `desktop/node_modules/.bin` for Markdown and frontend files, Ruff for Python and rustfmt for Rust. Preserve license notices when adding assets. See [Releasing](docs/releasing.md) for maintainer procedures.
+Describe the change and the checks you ran. Keep profiles, personal records and credentials out of commits and attachments. Run `git diff --check` and `python3 scripts/ci.py policy` before pushing.

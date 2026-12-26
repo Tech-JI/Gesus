@@ -18,6 +18,8 @@ Rust launches the bundled CEF runtime, manages native windows and sessions, and 
 
 Each window owns a shell, active tab, dock geometry and transient panels. Regular windows share a profile, downloads and campus adapters. Alloy BrowserViews render ordinary websites. The extension manager uses a persistent Chrome BrowserView. Detaching a tab moves the existing view so its page state survives the transfer.
 
+On macOS, web views, the sign-in page and menus share a CEF panel hierarchy in the main window. Other platforms use overlay controllers. Close requests collect page decisions and flush pending edits before closing web views and then the shell. CEF can call `CanClose` synchronously during `try_close_browser`. The caller releases the engine borrow before calling CEF.
+
 The trusted shell has a persistent CEF request context under `Shell` inside the profile, separate from the sites and extensions context. Startup waits for context initialization before creating the shell. The extension manager reapplies each window’s content bounds during native layout, keeping its Chrome view below the browser controls. Switching to an internal page hides the retained view.
 
 The shell renders internal `gc://` routes. Each tab keeps internal history alongside Chromium's web history. Returning from an internal page can reveal a retained live view. The native shell receives an embedded build through a session-specific loopback URL. Requests to the command endpoint require the session token.
@@ -40,6 +42,8 @@ The Linux private-window test runs a regular and a private process against the s
 
 The profile contains Chromium data, history, bookmarks, preferences, cached campus credentials and Canvas data. Set `GESUS_PROFILE` to override the default directory. The legacy `GC_BROWSER_PROFILE` and existing GC Browser profiles remain supported.
 
-The campus adapter observes SJTU cookies and uses matching sessions for synchronization. A worker normalizes Canvas and ICS events. Announcement dismissals are keyed by Canvas user and announcement ID. Local course drafts, tasks and notes belong to the browser profile. A shared device should use separate profiles for separate people.
+With campus services enabled, Gesus restores host-only cookies without a Domain attribute. A fresh sign-in uses a temporary CEF request context. The dialog uses the SJTU form and transfers the new session to the profile only after Canvas confirms the account.
+
+Canvas synchronization accepts only same-origin API, calendar and feed URLs. A worker normalizes Canvas and ICS events. Announcement dismissals are keyed by Canvas user and announcement ID. Local course drafts, tasks and notes belong to the browser profile. A shared device should use separate profiles for separate people.
 
 The optional `gesus-mcp` executable reads the running profile's `control.json` and communicates over stdio with its client. Page operations use snapshot revisions and element references. Treat page contents as untrusted input. Keep the bridge disabled unless a trusted local client needs it.
