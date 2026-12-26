@@ -994,6 +994,32 @@ async function start() {
 }
 function bind() {
   window.addEventListener("gesus:tab-transfer", () => void refresh());
+  window.addEventListener("gesus:flush-close", async (event) => {
+    const request = (event as CustomEvent<string>).detail;
+    await flush();
+    await api("window.flush_done", {
+      request,
+      saved: dirtyPrefs.size === 0,
+    }).catch(() => {});
+  });
+  window.addEventListener("gesus:confirm-close", (event) => {
+    const { request, count, scope } = (event as CustomEvent).detail;
+    const action = {
+      app: ["退出 Gesus", "Quit Gesus"],
+      window: ["关闭此窗口", "Close this window"],
+      tab: ["关闭此标签页", "Close this tab"],
+      tabs: ["关闭这些标签页", "Close these tabs"],
+    }[scope as string];
+    if (!action) return;
+    const question =
+      locale() === "en-US"
+        ? `${action[1]}? Unsaved changes in ${count} ${count === 1 ? "tab" : "tabs"} may be lost.`
+        : `确定${action[0]}？${count} 个标签页中的更改可能不会保存。`;
+    void api("window.confirm_close", {
+      request,
+      leave: window.confirm(question),
+    });
+  });
   const closeSuggestions = installAddress(
     () => prefs,
     displayAddress,

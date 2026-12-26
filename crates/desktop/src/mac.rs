@@ -9,74 +9,34 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApp, NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSEvent,
-    NSUserInterfaceValidations, NSValidatedUserInterfaceItem,
+    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem,
 };
-use objc2_foundation::{ns_string, NSBundle, NSObjectNSThreadPerformAdditions};
-use std::{cell::Cell, ptr};
+use objc2_foundation::ns_string;
+use std::cell::Cell;
 
 define_class! {
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     pub struct SimpleAppDelegate;
 
-    impl SimpleAppDelegate {
-        /// Create the application on the UI thread.
-        #[unsafe(method(createApplication:))]
-        unsafe fn create_application(&self, _object: Option<&AnyObject>) {
-            let app = NSApp(MainThreadMarker::new().expect("Not running on the main thread"));
-            assert!(app.isKindOfClass(SimpleApplication::class()));
-            assert!(
-                app.delegate()
-                    .unwrap()
-                    .isKindOfClass(SimpleAppDelegate::class())
-            );
-
-            let main_bundle = NSBundle::mainBundle();
-            let _: Bool = msg_send![&main_bundle,
-                loadNibNamed: ns_string!("MainMenu"),
-                owner: &*app,
-                topLevelObjects: ptr::null_mut::<*const AnyObject>()
-            ];
-        }
-    }
-
     unsafe impl NSObjectProtocol for SimpleAppDelegate {}
 
     unsafe impl NSApplicationDelegate for SimpleAppDelegate {
         #[unsafe(method(applicationShouldTerminate:))]
         unsafe fn application_should_terminate(&self, _sender: &NSApplication) -> NSApplicationTerminateReply {
-            NSApplicationTerminateReply::TerminateNow
+            crate::engine::request_quit();
+            NSApplicationTerminateReply::TerminateCancel
         }
 
-        /// Called when the user clicks the app dock icon while the application is
-        /// already running.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         unsafe fn application_should_handle_reopen(&self, _sender: &NSApplication, _has_visible_windows: Bool) -> Bool {
             crate::engine::show_window();
             Bool::NO
         }
 
-        /// Requests that any state restoration archive be created with secure encoding
-        /// (macOS 12+ only). See https://crrev.com/c737387656 for details. This also
-        /// fixes an issue with macOS default behavior incorrectly restoring windows
-        /// after hard reset (holding down the power button).
         #[unsafe(method(applicationSupportsSecureRestorableState:))]
         unsafe fn application_supports_secure_restorable_state(&self, _sender: &NSApplication) -> Bool {
             Bool::YES
-        }
-    }
-
-    unsafe impl NSUserInterfaceValidations for SimpleAppDelegate {
-        #[unsafe(method(validateUserInterfaceItem:))]
-        unsafe fn validate_user_interface_item(&self, item: &ProtocolObject<dyn NSValidatedUserInterfaceItem>) -> Bool {
-            const IDC_FIND: isize = 37000;
-
-            let tag = item.tag();
-            if tag == IDC_FIND {
-                Bool::YES
-            } else {
-                Bool::NO
-            }
         }
     }
 }
@@ -88,17 +48,12 @@ impl SimpleAppDelegate {
     }
 }
 
-/// Instance variables of `SimpleApplication`.
 #[derive(Default)]
 pub struct SimpleApplicationIvars {
     handling_send_event: Cell<Bool>,
 }
 
 define_class!(
-    /// A `NSApplication` subclass that implements the required CEF protocols.
-    ///
-    /// This class provides the necessary `CefAppProtocol` conformance to
-    /// ensure that events are handled correctly by the Chromium framework on macOS.
     #[unsafe(super(NSApplication))]
     #[ivars = SimpleApplicationIvars]
     pub struct SimpleApplication;
@@ -106,6 +61,12 @@ define_class!(
     impl SimpleApplication {
         #[unsafe(method(sendEvent:))]
         unsafe fn send_event(&self, event: &NSEvent) {
+            if event.r#type() == NSEventType::KeyDown && is_quit_shortcut(event) {
+                if !event.isARepeat() {
+                    crate::engine::request_quit();
+                }
+                return;
+            }
             let was_sending_event = self.is_handling_send_event();
             if !was_sending_event {
                 self.set_handling_send_event(true);
@@ -118,46 +79,15 @@ define_class!(
             }
         }
 
-        /// |-terminate:| is the entry point for orderly "quit" operations in Cocoa. This
-        /// includes the application menu's quit menu item and keyboard equivalent, the
-        /// application's dock icon menu's quit menu item, "quit" (not "force quit") in
-        /// the Activity Monitor, and quits triggered by user logout and system restart
-        /// and shutdown.
-        ///
-        /// The default |-terminate:| implementation ends the process by calling exit(),
-        /// and thus never leaves the main run loop. This is unsuitable for Chromium
-        /// since Chromium depends on leaving the main run loop to perform an orderly
-        /// shutdown. We support the normal |-terminate:| interface by overriding the
-        /// default implementation. Our implementation, which is very specific to the
-        /// needs of Chromium, works by asking the application delegate to terminate
-        /// using its |-tryToTerminateApplication:| method.
-        ///
-        /// |-tryToTerminateApplication:| differs from the standard
-        /// |-applicationShouldTerminate:| in that no special event loop is run in the
-        /// case that immediate termination is not possible (e.g., if dialog boxes
-        /// allowing the user to cancel have to be shown). Instead, this method tries to
-        /// close all browsers by calling CloseBrowser(false) via
-        /// ClientHandler::CloseAllBrowsers. Calling CloseBrowser will result in a call
-        /// to ClientHandler::DoClose and execution of |-performClose:| on the NSWindow.
-        /// DoClose sets a flag that is used to differentiate between new close events
-        /// (e.g., user clicked the window close button) and in-progress close events
-        /// (e.g., user approved the close window dialog). The NSWindowDelegate
-        /// |-windowShouldClose:| method checks this flag and either calls
-        /// CloseBrowser(false) in the case of a new close event or destructs the
-        /// NSWindow in the case of an in-progress close event.
-        /// ClientHandler::OnBeforeClose will be called after the CEF NSView hosted in
-        /// the NSWindow is dealloc'ed.
-        ///
-        /// After the final browser window has closed ClientHandler::OnBeforeClose will
-        /// begin actual tear-down of the application by calling CefQuitMessageLoop.
-        /// This ends the NSApplication event loop and execution then returns to the
-        /// main() function for cleanup before application termination.
-        ///
-        /// The standard |-applicationShouldTerminate:| is not supported, and code paths
-        /// leading to it must be redirected.
         #[unsafe(method(terminate:))]
-        unsafe fn terminate(&self, _sender: &AnyObject) {
-            crate::engine::close_window();
+        unsafe fn terminate(&self, _sender: Option<&AnyObject>) {
+            crate::engine::request_quit();
+        }
+
+        // Chromium sends cancelTerminate: when a beforeunload dialog is dismissed.
+        #[unsafe(method(cancelTerminate:))]
+        unsafe fn cancel_terminate(&self, _sender: Option<&AnyObject>) {
+            crate::engine::cancel_quit();
         }
     }
 
@@ -191,24 +121,195 @@ impl SimpleApplication {
     }
 }
 
+fn is_quit_shortcut(event: &NSEvent) -> bool {
+    let modifiers = NSEventModifierFlags::Command
+        | NSEventModifierFlags::Control
+        | NSEventModifierFlags::Option
+        | NSEventModifierFlags::Shift;
+    (event.modifierFlags() & modifiers) == NSEventModifierFlags::Command
+        && event
+            .charactersIgnoringModifiers()
+            .is_some_and(|s| s.to_string().eq_ignore_ascii_case("q"))
+}
+
+pub fn is_active() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApp(mtm).isActive())
+}
+
+pub fn install_menu(language: &str) {
+    let mtm = MainThreadMarker::new().expect("Menus are installed on the main thread");
+    let app = NSApp(mtm);
+    let (hide_title, quit_title) = if language == "en-US" {
+        (ns_string!("Hide Gesus"), ns_string!("Quit Gesus"))
+    } else {
+        (ns_string!("隐藏 Gesus"), ns_string!("退出 Gesus"))
+    };
+    let bar = NSMenu::new(mtm);
+    let item = NSMenuItem::new(mtm);
+    bar.addItem(&item);
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Gesus"));
+    item.setSubmenu(Some(&menu));
+    // SAFETY: both selectors are standard NSApplication action methods
+    // accepting a single object. NSApp outlives the menu it owns.
+    unsafe {
+        let hide = menu.addItemWithTitle_action_keyEquivalent(
+            hide_title,
+            Some(sel!(hide:)),
+            ns_string!("h"),
+        );
+        hide.setTarget(Some(&app));
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let quit = menu.addItemWithTitle_action_keyEquivalent(
+            quit_title,
+            Some(sel!(terminate:)),
+            ns_string!("q"),
+        );
+        quit.setTarget(Some(&app));
+    }
+    app.setMainMenu(Some(&bar));
+}
+
 pub fn setup_simple_application() {
-    // Initialize the SimpleApplication instance.
     // SAFETY: mtm ensures that here is the main thread.
     let _ = SimpleApplication::shared_application();
+    #[cfg(debug_assertions)]
+    if background_test() {
+        let app = NSApp(MainThreadMarker::new().unwrap());
+        assert!(app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Prohibited));
+    }
 
-    // If there was an invocation to NSApp prior to here,
-    // then the NSApp will not be a SimpleApplication.
-    // The following assertion ensures that this doesn't happen.
     assert!(
         NSApp(MainThreadMarker::new().expect("Not running on the main thread"))
             .isKindOfClass(SimpleApplication::class())
     );
 }
 
-pub fn setup_simple_app_delegate() -> Retained<SimpleAppDelegate> {
+#[cfg(debug_assertions)]
+pub(crate) fn background_test() -> bool {
+    std::env::args().any(|a| a == "--gesus-background-test")
+        && std::env::args().any(|a| a == "--use-mock-keychain")
+}
+
+#[cfg(debug_assertions)]
+fn native_window(window: &cef::Window) -> Option<Retained<objc2_app_kit::NSWindow>> {
+    use cef::ImplWindow;
+    // SAFETY: On macOS CefWindowHandle is an NSView pointer. Its owner
+    // remains alive for this call on the main thread.
+    let view = unsafe {
+        window
+            .window_handle()
+            .cast::<objc2_app_kit::NSView>()
+            .as_ref()
+    }?;
+    view.window()
+}
+
+#[cfg(debug_assertions)]
+pub fn prepare_test_window(window: &cef::Window) {
+    if background_test() {
+        let w = native_window(window).expect("Missing test NSWindow");
+        // Hidden windows drop AppKit mouse events.
+        w.setCanHide(false);
+        w.setIgnoresMouseEvents(true);
+        w.setAlphaValue(0.0);
+        w.setLevel(-1);
+    }
+}
+
+#[cfg(debug_assertions)]
+pub fn test_state(window: &cef::Window) -> serde_json::Value {
+    use cef::ImplWindow;
+    let app = NSApp(MainThreadMarker::new().unwrap());
+    let Some(w) = native_window(window) else {
+        return serde_json::Value::Null;
+    };
+    let mut menu = serde_json::Map::new();
+    if let Some(items) = app
+        .mainMenu()
+        .and_then(|m| m.itemAtIndex(0))
+        .and_then(|i| i.submenu())
+    {
+        for item in items.itemArray().iter() {
+            let key = item.keyEquivalent().to_string();
+            if !item.isAlternate() && matches!(key.as_str(), "q" | "h") {
+                menu.insert(key, item.title().to_string().into());
+            }
+        }
+    }
+    serde_json::json!({
+        "active": app.isActive(),
+        "key": w.isKeyWindow(),
+        "on_top": window.is_always_on_top() != 0 || w.level() > 0,
+        "visible": w.isVisible(),
+        "isolated": background_test() && w.ignoresMouseEvents() && w.alphaValue() == 0.0 && w.level() < 0
+            && app.activationPolicy() == objc2_app_kit::NSApplicationActivationPolicy::Prohibited,
+        "menu": menu,
+    })
+}
+
+#[cfg(debug_assertions)]
+pub fn test_pointer(window: &cef::Window, x: i32, y: i32, move_only: bool, right: bool) {
+    use objc2_foundation::{NSPoint, NSProcessInfo};
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(root) = native_window(window) else {
+        return;
+    };
+    let local = NSPoint::new(x.into(), root.frame().size.height - f64::from(y));
+    let (down, up) = if right {
+        (NSEventType::RightMouseDown, NSEventType::RightMouseUp)
+    } else {
+        (NSEventType::LeftMouseDown, NSEventType::LeftMouseUp)
+    };
+    let mouse_event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure;
+    for kind in [NSEventType::MouseMoved, down, up] {
+        if let Some(event) = mouse_event(
+            kind,
+            local,
+            NSEventModifierFlags::empty(),
+            NSProcessInfo::processInfo().systemUptime(),
+            root.windowNumber(),
+            None,
+            0,
+            isize::from(kind != NSEventType::MouseMoved),
+            if kind == down { 1.0 } else { 0.0 },
+        ) {
+            NSApp(mtm).postEvent_atStart(&event, false);
+        }
+        if move_only {
+            break;
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+pub fn test_quit_shortcut(window: &cef::Window) {
+    use objc2_foundation::{NSPoint, NSProcessInfo};
+    let Some(root) = native_window(window) else {
+        return;
+    };
+    let key_event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode;
+    let Some(event) = key_event(
+        NSEventType::KeyDown,
+        NSPoint::default(),
+        NSEventModifierFlags::Command,
+        NSProcessInfo::processInfo().systemUptime(),
+        root.windowNumber(),
+        None,
+        ns_string!("q"),
+        ns_string!("q"),
+        false,
+        12,
+    ) else {
+        return;
+    };
+    NSApp(MainThreadMarker::new().unwrap()).postEvent_atStart(&event, false);
+}
+
+pub fn setup_simple_app_delegate(language: &str) -> Retained<SimpleAppDelegate> {
     let mtm = MainThreadMarker::new().expect("Not running on the main thread");
 
-    // Create the application delegate.
     let simple_delegate = SimpleAppDelegate::new(mtm);
     let delegate_proto =
         ProtocolObject::<dyn NSApplicationDelegate>::from_retained(simple_delegate.clone());
@@ -220,13 +321,6 @@ pub fn setup_simple_app_delegate() -> Retained<SimpleAppDelegate> {
         .unwrap()
         .isKindOfClass(SimpleAppDelegate::class()));
 
-    unsafe {
-        simple_delegate.performSelectorOnMainThread_withObject_waitUntilDone(
-            sel!(createApplication:),
-            None,
-            false,
-        );
-    }
-
+    install_menu(language);
     simple_delegate
 }

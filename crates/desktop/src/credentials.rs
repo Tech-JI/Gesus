@@ -241,8 +241,26 @@ impl CredentialVault {
 mod tests {
     use super::*;
     use reqwest::cookie::{CookieStore, Jar};
+
+    // The macOS test binary loads CEF before the first CefString.
+    #[cfg(target_os = "macos")]
+    fn load_test_cef() {
+        static LOAD: std::sync::Once = std::sync::Once::new();
+        LOAD.call_once(|| {
+            let framework = cef::sys::get_cef_dir()
+                .expect("CEF SDK missing")
+                .join(cef::sys::FRAMEWORK_PATH);
+            let path = std::ffi::CString::new(framework.as_os_str().as_encoded_bytes()).unwrap();
+            // SAFETY: The path is NUL-terminated and valid for the load call.
+            assert_eq!(unsafe { cef::sys::cef_load_library(path.as_ptr()) }, 1);
+            let _ = cef::api_hash(cef::sys::CEF_API_VERSION_LAST, 0);
+        });
+    }
+
     #[test]
     fn same_site_modes_round_trip_across_cef_and_storage() {
+        #[cfg(target_os = "macos")]
+        load_test_cef();
         for (mode, stored) in [
             (CookieSameSite::UNSPECIFIED, 0),
             (CookieSameSite::NO_RESTRICTION, 1),
@@ -259,6 +277,8 @@ mod tests {
     }
     #[test]
     fn session_cookie_is_persistent_but_server_expiry_and_scope_are_preserved() {
+        #[cfg(target_os = "macos")]
+        load_test_cef();
         let dir = std::env::temp_dir().join(format!("gc-credentials-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir).unwrap();
         let url = reqwest::Url::parse("https://oc.sjtu.edu.cn/api/v1/profile").unwrap();

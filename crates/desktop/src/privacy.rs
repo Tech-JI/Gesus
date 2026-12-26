@@ -88,10 +88,24 @@ pub fn allowed_page(url: &str) -> bool {
 // HTTP thread. Future APIs must explicitly opt into private browsing.
 pub fn allowed_command(method: &str, params: &Value) -> bool {
     match method {
-        "state" | "viewport" | "overlay" | "tabs.geometry" | "ui.popup.close"
-        | "window.private" | "window.new" | "window.minimize" | "window.maximize"
-        | "window.fullscreen" | "window.close" | "browser.navigate" | "browser.zoom"
-        | "browser.find" | "browser.edit" | "browser.devtools" | "browser.print"
+        "state"
+        | "viewport"
+        | "overlay"
+        | "tabs.geometry"
+        | "ui.popup.close"
+        | "window.private"
+        | "window.new"
+        | "window.minimize"
+        | "window.maximize"
+        | "window.fullscreen"
+        | "window.close"
+        | "window.confirm_close"
+        | "browser.navigate"
+        | "browser.zoom"
+        | "browser.find"
+        | "browser.edit"
+        | "browser.devtools"
+        | "browser.print"
         | "browser.downloads" => true,
         "ui.popup.open" => matches!(
             params["kind"].as_str(),
@@ -103,6 +117,8 @@ pub fn allowed_command(method: &str, params: &Value) -> bool {
                 "list"
                     | "activate"
                     | "close"
+                    | "close-others"
+                    | "close-right"
                     | "create"
                     | "duplicate"
                     | "pin"
@@ -150,6 +166,10 @@ mod tests {
             &json!({"action":"detach"})
         ));
         assert!(allowed_command("browser.tabs", &json!({"action":"create"})));
+        for action in ["close-others", "close-right"] {
+            assert!(allowed_command("browser.tabs", &json!({"action":action})));
+        }
+        assert!(allowed_command("window.confirm_close", &json!({})));
         assert!(!allowed_page("chrome://extensions/"));
         assert!(!allowed_page("gc://history"));
         assert!(allowed_page("https://example.org/"));

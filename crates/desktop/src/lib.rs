@@ -45,6 +45,9 @@ fn run_with_args(args: cef::args::Args, sandbox_info: *mut u8) -> Result<()> {
         None => server::profile_dir()?,
     };
     std::fs::create_dir_all(&profile)?;
+    // CEF compares canonical paths for the profile and its Shell context.
+    #[cfg(target_os = "macos")]
+    let profile = profile.canonicalize()?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
@@ -109,7 +112,7 @@ fn run_with_args(args: cef::args::Args, sandbox_info: *mut u8) -> Result<()> {
         "Chromium 初始化失败"
     );
     #[cfg(target_os = "macos")]
-    let _delegate = mac::setup_simple_app_delegate();
+    let _delegate = mac::setup_simple_app_delegate(&language);
     run_message_loop();
     bridge
         .stop

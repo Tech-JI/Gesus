@@ -10,6 +10,11 @@ const OPEN_TAB: i32 = sys::cef_menu_id_t::MENU_ID_USER_FIRST as i32;
 const OPEN_WINDOW: i32 = OPEN_TAB + 1;
 const INSPECT: i32 = OPEN_TAB + 2;
 
+#[cfg(all(target_os = "macos", debug_assertions))]
+thread_local! {
+    pub(super) static TEST_LINK_ITEM: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
 fn web_link(params: &ContextMenuParams) -> Option<String> {
     let url = CefString::from(&params.link_url()).to_string();
     gesus_core::allowed_url(&url).then_some(url)
@@ -76,12 +81,43 @@ wrap_context_menu_handler! {
             params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
-            let (Some(browser), Some(params), Some(menu)) = (browser, params, model) else { return };
+            let (Some(browser), Some(params), Some(menu)) = (browser, params, model) else {
+                return;
+            };
             with_engine(|e| {
-                if e.tabs.values().filter_map(Tab::browser).any(|b| b.identifier() == browser.identifier()) {
+                if e.tabs
+                    .values()
+                    .filter_map(Tab::browser)
+                    .any(|b| b.identifier() == browser.identifier())
+                {
                     populate_menu(menu, params, e.prefs.language == "en-US");
                 }
             });
+        }
+
+        #[cfg(all(target_os = "macos", debug_assertions))]
+        fn run_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+            callback: Option<&mut RunContextMenuCallback>,
+        ) -> i32 {
+            if crate::mac::background_test() {
+                let item = TEST_LINK_ITEM.take();
+                let Some(cb) = callback else { return 1 };
+                let command = model.zip(item).and_then(|(menu, i)| {
+                    (i < menu.count() && menu.is_enabled_at(i) != 0).then(|| menu.command_id_at(i))
+                });
+                if let Some(id @ (OPEN_TAB | OPEN_WINDOW)) = command {
+                    cb.cont(id, EventFlags::default());
+                } else {
+                    cb.cancel();
+                }
+                return 1;
+            }
+            0
         }
 
         fn on_context_menu_command(
@@ -92,7 +128,9 @@ wrap_context_menu_handler! {
             command: i32,
             _flags: EventFlags,
         ) -> i32 {
-            let (Some(browser), Some(params)) = (browser, params) else { return 0 };
+            let (Some(browser), Some(params)) = (browser, params) else {
+                return 0;
+            };
             match command {
                 OPEN_TAB | OPEN_WINDOW => {
                     if let Some(url) = web_link(params) {
@@ -102,8 +140,15 @@ wrap_context_menu_handler! {
                 INSPECT => {
                     if let Some(host) = browser.host() {
                         let mut client = NativeClientTools::new();
-                        host.show_dev_tools(None, Some(&mut client), Some(&BrowserSettings::default()),
-                            Some(&Point { x: params.xcoord(), y: params.ycoord() }));
+                        host.show_dev_tools(
+                            None,
+                            Some(&mut client),
+                            Some(&BrowserSettings::default()),
+                            Some(&Point {
+                                x: params.xcoord(),
+                                y: params.ycoord(),
+                            }),
+                        );
                     }
                 }
                 _ => return 0,
@@ -134,12 +179,19 @@ fn route_link(browser: Option<&mut Browser>, url: &str, new_window: bool) -> boo
         false
     }
 }
+
 wrap_task! {
-    struct OpenLink {window: u32, url: String, new_window: bool}
+    struct OpenLink {
+        window: u32,
+        url: String,
+        new_window: bool,
+    }
     impl Task {
         fn execute(&self) {
             with_engine(|e| {
-                if !e.select_window(self.window) { return; }
+                if !e.select_window(self.window) {
+                    return;
+                }
                 if !self.new_window {
                     let _ = e.create_tab(&self.url);
                 } else if e.bridge.private {
@@ -153,6 +205,7 @@ wrap_task! {
         }
     }
 }
+
 pub(super) fn layout_login(frame: &Frame) {
     let url = CefString::from(&frame.url()).to_string();
     if url.split(['?', '#']).next() == Some("https://jaccount.sjtu.edu.cn/jaccount/jalogin") {
@@ -170,14 +223,51 @@ pub(super) fn upgrade_lecture_requests(frame: &Frame) {
     }
     frame.execute_java_script(Some(&CefString::from(include_str!("lecture.js"))), None, 0);
 }
-wrap_request_handler! {pub(super) struct Navigation;impl RequestHandler{
- fn on_before_browse(&self,_browser:Option<&mut Browser>,_frame:Option<&mut Frame>,request:Option<&mut Request>,_gesture:i32,_redirect:i32)->i32{request.is_some_and(|r|internal_drag_url(&CefString::from(&r.url()).to_string())) as i32}
- fn on_open_urlfrom_tab(&self,browser:Option<&mut Browser>,_frame:Option<&mut Frame>,target:Option<&CefString>,disposition:WindowOpenDisposition,_gesture:i32)->i32{
-  let url=target.map(ToString::to_string).unwrap_or_default();
-  if internal_drag_url(&url){return 1;}
-  if [WindowOpenDisposition::NEW_FOREGROUND_TAB,WindowOpenDisposition::NEW_BACKGROUND_TAB,WindowOpenDisposition::NEW_WINDOW].contains(&disposition){return route_link(browser,&url,disposition==WindowOpenDisposition::NEW_WINDOW) as i32;}0
- }
-}}
+
+wrap_request_handler! {
+    pub(super) struct Navigation;
+    impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _gesture: i32,
+            _redirect: i32,
+        ) -> i32 {
+            request.is_some_and(|r| internal_drag_url(&CefString::from(&r.url()).to_string()))
+                as i32
+        }
+        fn on_open_urlfrom_tab(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            target: Option<&CefString>,
+            disposition: WindowOpenDisposition,
+            _gesture: i32,
+        ) -> i32 {
+            let url = target.map(ToString::to_string).unwrap_or_default();
+            if internal_drag_url(&url) {
+                return 1;
+            }
+            if [
+                WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                WindowOpenDisposition::NEW_BACKGROUND_TAB,
+                WindowOpenDisposition::NEW_WINDOW,
+            ]
+            .contains(&disposition)
+            {
+                return route_link(
+                    browser,
+                    &url,
+                    disposition == WindowOpenDisposition::NEW_WINDOW,
+                ) as i32;
+            }
+            0
+        }
+    }
+}
+
 pub(super) fn chrome_popup(browser: Option<&mut Browser>, url: Option<&CefString>) -> i32 {
     let chrome = browser
         .as_ref()
