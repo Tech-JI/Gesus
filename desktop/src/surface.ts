@@ -209,8 +209,9 @@ async function loadChromeExtensions(app: HTMLElement) {
       "Chrome extensions unavailable",
     );
   }
-  if (!list.isConnected || !list.offsetHeight) return;
+  if (!list.isConnected) return;
   const height = panelSize("extensions", state).height + list.offsetHeight;
+  if (height === innerHeight) return;
   void api("ui.popup.fit", { kind: "extensions", height }).catch(showError);
 }
 

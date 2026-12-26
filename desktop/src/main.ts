@@ -856,7 +856,7 @@ function timeText() {
 }
 async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
   if (
-    ["tab", "tabs", "downloads"].includes(kind) ||
+    ["tab", "tabs", "downloads", "extensions"].includes(kind) ||
     (kind === "menu" && state.native && route !== "web")
   ) {
     await refresh();
@@ -1505,7 +1505,7 @@ function bind() {
         else await openLogin();
         break;
       case "addons":
-        if (!state.private) await openPopup("extensions", b, current().id);
+        if (!state.private) await openPopup("extensions", b);
         break;
       case "downloads-popup":
         await openPopup("downloads", b);

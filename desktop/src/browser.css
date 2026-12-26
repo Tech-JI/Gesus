@@ -1024,6 +1024,7 @@ body[data-surface="menu"] #app {
 }
 .surface-heading h2 {
   font-size: 15px;
+  line-height: 1.35;
 }
 .surface-heading .iconbutton {
   width: 27px;

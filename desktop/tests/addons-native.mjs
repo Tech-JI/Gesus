@@ -198,6 +198,12 @@ try {
     await list.locator('[data-cmd="media"]').waitFor({ timeout: 5000 });
     assert.equal((await api("state")).active, tab);
     assert.equal(await list.locator('[data-cmd="extensions"]').count(), 1);
+    await list.locator(".extension-list").evaluate((el) => {
+      if (el.scrollHeight > el.clientHeight)
+        throw Error(
+          `Extension list needs ${el.scrollHeight}px, got ${el.clientHeight}px`,
+        );
+    });
     await list.screenshot({ path: join(screenshots, "extensions-web.png") });
     await list.locator('[data-cmd="media"]').click();
   };
