@@ -142,6 +142,7 @@ const en: Record<string, string> = {
   最近调用: "Recent tool calls",
   "尚无外部调用。": "No external calls yet.",
   校园账号登录: "Campus sign-in",
+  "连接 jAccount": "Connect jAccount",
   校园服务: "Campus services",
   校园服务与隐私: "Campus services and privacy",
   "允许后，在 Gesus 登录交大网站即可同步课表、学分和 Canvas 待办。":

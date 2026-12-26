@@ -1,0 +1,300 @@
+:root {
+  --gc-bg: #f2f6fc;
+  --gc-card: #fff;
+  --gc-line: #8798b0;
+  --gc-ink: #173157;
+  --gc-muted: #576d89;
+  --gc-accent: #275ec5;
+  --gc-tint: #dce8ff;
+  --gc-on: white;
+  --gc-font: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+:root[data-gesus-theme="dark"] {
+  --gc-bg: #111c2b;
+  --gc-card: #19273a;
+  --gc-line: #617792;
+  --gc-ink: #e3ecff;
+  --gc-muted: #adc1dc;
+  --gc-accent: #9abfff;
+  --gc-tint: #293f60;
+  --gc-on: #111c2b;
+}
+html,
+body,
+#page,
+#content,
+#page .container,
+.login-layout,
+#login-form {
+  position: static !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  float: none !important;
+  background: var(--gc-bg) !important;
+  color: var(--gc-ink) !important;
+  font: 14px/1.5 var(--gc-font) !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  transform: none !important;
+}
+html {
+  overflow: auto !important;
+  scrollbar-width: thin;
+}
+#header,
+#footer,
+.login-bg,
+#login-form .login-header,
+#firefox_link {
+  display: none !important;
+}
+#login-form {
+  display: grid !important;
+  grid-template-columns: 190px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 18px;
+  text-align: left;
+}
+#gesus-methods {
+  grid-column: 1/-1;
+  display: flex;
+  border-radius: 24px;
+  border: 1px solid var(--gc-line);
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+#gesus-methods button,
+#login-form .gesus-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  font: 500 14px/1.4 var(--gc-font);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  color: var(--gc-ink);
+  padding: 0;
+}
+#gesus-methods button {
+  flex: 1;
+  gap: 6px;
+  height: 38px;
+}
+#gesus-methods button + button {
+  border-left: 1px solid var(--gc-line);
+}
+#gesus-methods button[aria-pressed="true"],
+#login-form .gesus-tool:hover {
+  background: var(--gc-tint);
+}
+#gesus-methods button[aria-pressed="false"] svg {
+  display: none;
+}
+#gesus-methods button:focus-visible,
+#login-form .gesus-tool:focus-visible {
+  outline: 2px solid var(--gc-accent);
+  outline-offset: -3px;
+}
+#gesus-methods svg,
+#login-form .gesus-tool svg {
+  width: 19px;
+  height: 19px;
+}
+#login-form .form-login,
+#login-form .login-qr {
+  display: block !important;
+  position: relative !important;
+  box-sizing: border-box;
+  float: none !important;
+  margin: 0 !important;
+  width: 100% !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+#login-form[data-gesus-mode="password"] :is(.login-qr, .gesus-qr-guide),
+#login-form[data-gesus-mode="qr"] .form-login {
+  display: none !important;
+}
+#login-form .form-login {
+  grid-column: 1/-1;
+}
+#login-form .input-control {
+  position: relative;
+  margin: 0 0 12px;
+}
+#login-form .input-control > .icon,
+#captcha-box .icon {
+  display: none;
+}
+#login-form input.form-input {
+  border: 1px solid var(--gc-line) !important;
+  background: var(--gc-card) !important;
+  color: var(--gc-ink) !important;
+  border-radius: 7px;
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  font: 15px var(--gc-font);
+  box-sizing: border-box;
+}
+#login-form input.form-input:focus {
+  outline: 2px solid var(--gc-accent);
+  outline-offset: -2px;
+}
+#login-form input.form-input::placeholder {
+  color: var(--gc-muted);
+}
+#login-form #input-login-pass {
+  padding-right: 48px;
+}
+#login-form .gesus-tool {
+  height: 38px;
+  width: 38px;
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  border-radius: 50%;
+}
+#login-form .gesus-eye[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  width: 21px;
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 1px var(--gc-card);
+  transform: rotate(45deg);
+}
+#login-form #captcha-box {
+  position: relative;
+  width: 100%;
+  min-height: 48px;
+}
+#login-form #operate-buttons {
+  min-height: 42px;
+}
+#login-form #input-login-captcha {
+  width: calc(100% - 168px);
+}
+#login-form #captcha-img {
+  position: absolute;
+  top: 2px;
+  right: 48px;
+  width: 110px;
+  height: 44px;
+  object-fit: contain;
+  border-radius: 7px;
+  background: white;
+  cursor: pointer;
+}
+#login-form .gesus-refresh {
+  right: 0;
+  border: 1px solid var(--gc-line);
+}
+#login-form .form-submit {
+  background: var(--gc-accent);
+  color: var(--gc-on);
+  height: 42px;
+  border-radius: 22px;
+  font: 600 15px var(--gc-font);
+  border: 0;
+}
+#login-form .form-submit:disabled {
+  opacity: 0.55;
+}
+#login-form #login-action {
+  margin-top: 12px;
+}
+#login-form #login-action + div {
+  margin-top: 8px !important;
+}
+#login-form a {
+  font: 13px/1.5 var(--gc-font);
+  color: var(--gc-accent) !important;
+}
+#login-form[data-gesus-mode="qr"] {
+  grid-template-rows: auto minmax(225px, calc(100vh - 76px));
+}
+#login-form .login-qr {
+  align-self: center;
+  text-align: center;
+  color: var(--gc-muted);
+  background: transparent;
+}
+#login-form #qr-img {
+  box-sizing: border-box;
+  width: 188px;
+  height: 188px;
+  padding: 10px;
+  margin: 0;
+  background: white;
+  border-radius: 15px;
+  object-fit: contain;
+  box-shadow: 0 2px 7px #0f284520;
+}
+#login-form .qr-title {
+  display: none;
+}
+#login-form .qr-tips {
+  color: var(--gc-muted);
+  background: transparent;
+  margin: 12px 0 0;
+  font: 13px/1.5 var(--gc-font);
+}
+#login-form .qr-tips span {
+  color: var(--gc-muted) !important;
+}
+#login-form .gesus-qr-guide h3 {
+  color: var(--gc-ink);
+  font: 600 15px/1.5 var(--gc-font);
+  margin: 0 0 14px;
+}
+#login-form .gesus-qr-guide ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+#login-form .gesus-qr-guide li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  font: 13px/1.5 var(--gc-font);
+}
+#login-form .gesus-qr-guide span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: var(--gc-tint);
+  color: var(--gc-accent);
+}
+@media (max-width: 369px) {
+  #login-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #login-form[data-gesus-mode="qr"] {
+    grid-template-rows: auto;
+  }
+  #login-form .gesus-qr-guide {
+    margin-top: 12px;
+  }
+}
+@media (max-height: 350px) {
+  #gesus-methods {
+    margin-bottom: 12px;
+  }
+  #login-form .input-control {
+    margin-bottom: 8px;
+  }
+  #login-form #login-action {
+    margin-top: 8px;
+  }
+}

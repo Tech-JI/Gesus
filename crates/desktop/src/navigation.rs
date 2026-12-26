@@ -206,10 +206,16 @@ wrap_task! {
     }
 }
 
-pub(super) fn layout_login(frame: &Frame) {
+pub(super) fn layout_login(frame: &Frame, prefs: &Preferences) {
     let url = CefString::from(&frame.url()).to_string();
     if url.split(['?', '#']).next() == Some("https://jaccount.sjtu.edu.cn/jaccount/jalogin") {
-        frame.execute_java_script(Some(&CefString::from(include_str!("login.js"))), None, 0);
+        let options = json!({"en": prefs.language == "en-US", "theme": prefs.theme});
+        let script = format!(
+            "({})({options},{})",
+            include_str!("login.js"),
+            json!(include_str!("login.css"))
+        );
+        frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
     }
 }
 

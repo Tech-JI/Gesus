@@ -2137,7 +2137,7 @@ wrap_load_handler! {
                     .filter(|b| Some(b.identifier()) == id)
                     .and_then(|b| b.main_frame())
                 {
-                    navigation::layout_login(&frame);
+                    navigation::layout_login(&frame, &e.prefs);
                 }
                 if normal.as_ref().is_some_and(|u| {
                     reqwest::Url::parse(u).is_ok_and(|u| u.host_str().is_some_and(campus_domain))

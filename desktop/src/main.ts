@@ -677,7 +677,7 @@ async function refresh() {
       $("#address").blur();
     syncDownloads(state, next);
     state = next;
-    displayLogin(next.auth, next.prefs.toolbar.edge);
+    displayLogin(next.auth);
     void processCanvasSource();
     const campusNext = JSON.stringify([
       next.canvas?.revision,
