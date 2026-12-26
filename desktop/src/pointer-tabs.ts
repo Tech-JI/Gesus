@@ -12,6 +12,7 @@ export function installPointerTabs(
     tab: number;
     pointer: number;
     origin: Point;
+    point: Point;
     moved: boolean;
     ghost: HTMLElement | null;
   } | null = null;
@@ -27,6 +28,63 @@ export function installPointerTabs(
     y >= r.y &&
     x < r.x + r.width &&
     y < r.y + r.height;
+  const strip = document.querySelector<HTMLElement>("#tabs")!;
+  let animation = 0;
+  let marker: HTMLElement | undefined;
+  const vertical = () => strip.getAttribute("aria-orientation") === "vertical";
+  function slot(point: Point, source: number) {
+    const rows = Array.from(
+      strip.querySelectorAll<HTMLElement>("[data-tab]"),
+    ).filter((row) => Number(row.dataset.tab) !== source);
+    const alongY = vertical();
+    const before = rows.findIndex((row) => {
+      const rect = row.getBoundingClientRect();
+      return alongY
+        ? point.y <= rect.y + rect.height / 2
+        : point.x <= rect.x + rect.width / 2;
+    });
+    const tentative = before < 0 ? rows.length : before;
+    const pinned = rows.filter((row) =>
+      row.classList.contains("pinned"),
+    ).length;
+    const index = strip
+      .querySelector(".tab-drag-source")
+      ?.classList.contains("pinned")
+      ? Math.min(pinned, tentative)
+      : Math.max(pinned, tentative);
+    return { rows, index };
+  }
+  function paint() {
+    animation = 0;
+    if (!held?.moved) return;
+    const { point, ghost } = held;
+    if (ghost)
+      ghost.style.transform =
+        "translate3d(" + (point.x + 12) + "px," + (point.y + 12) + "px,0)";
+    if (marker) delete marker.dataset.insert;
+    marker = undefined;
+    const rect = strip.getBoundingClientRect();
+    if (!inside(point.x, point.y, rect)) return;
+    const alongY = vertical();
+    const offset = alongY ? point.y - rect.top : point.x - rect.left;
+    const remaining = (alongY ? rect.height : rect.width) - offset;
+    const delta =
+      offset < 36
+        ? -Math.ceil((36 - offset) / 3)
+        : remaining < 44
+          ? Math.ceil((44 - remaining) / 4)
+          : 0;
+    if (delta) {
+      const prop = alongY ? "scrollTop" : "scrollLeft";
+      const start = strip[prop];
+      strip[prop] += delta;
+      if (strip[prop] !== start) animation = requestAnimationFrame(paint);
+    }
+    const { rows, index } = slot(point, held.tab);
+    marker = rows[index] ?? rows.at(-1);
+    if (marker)
+      marker.dataset.insert = index === rows.length ? "after" : "before";
+  }
   document.addEventListener("pointerdown", (e) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
     if (
@@ -40,10 +98,11 @@ export function installPointerTabs(
       tab: Number(target.dataset.tab),
       pointer: e.pointerId,
       origin: { x: e.clientX, y: e.clientY },
+      point: { x: e.clientX, y: e.clientY },
       moved: false,
       ghost: null,
     };
-    document.querySelector("#tabs")?.setPointerCapture(e.pointerId);
+    strip.setPointerCapture(e.pointerId);
   });
   document.addEventListener("pointermove", (e) => {
     if (!held || held.pointer !== e.pointerId) return;
@@ -62,24 +121,25 @@ export function installPointerTabs(
         source.classList.add("tab-drag-source");
         held.ghost = source.cloneNode(true) as HTMLElement;
         held.ghost.removeAttribute("data-tab");
+        held.ghost.setAttribute("aria-hidden", "true");
         held.ghost.className = "tab-drag-ghost";
         held.ghost.style.width =
           Math.min(source.getBoundingClientRect().width, 224) + "px";
         document.body.append(held.ghost);
       }
     }
-    if (held.ghost) {
-      held.ghost.style.left = e.clientX + 12 + "px";
-      held.ghost.style.top = e.clientY + 12 + "px";
-    }
+    held.point = { x: e.clientX, y: e.clientY };
+    if (!animation) animation = requestAnimationFrame(paint);
   });
   function clear() {
-    if (held) {
-      held.ghost?.remove();
-      const tabs = document.querySelector("#tabs");
-      if (tabs?.hasPointerCapture(held.pointer))
-        tabs.releasePointerCapture(held.pointer);
-    }
+    if (!held) return;
+    cancelAnimationFrame(animation);
+    animation = 0;
+    if (marker) delete marker.dataset.insert;
+    marker = undefined;
+    held.ghost?.remove();
+    if (strip.hasPointerCapture(held.pointer))
+      strip.releasePointerCapture(held.pointer);
     held = null;
     document.body.classList.remove("tab-pointer-drag");
     document
@@ -107,32 +167,25 @@ export function installPointerTabs(
           w.tabbar &&
           inside(e.screenX - w.rect.x, e.screenY - w.rect.y, w.tabbar),
       );
-    if (target) {
-      const rect = target.rect!;
-      const x = e.screenX - rect.x,
-        y = e.screenY - rect.y;
+    if (state.native && target && target.id !== own) {
+      void command("browser.tabs", {
+        action: "drop",
+        source_tab_id: drag.tab,
+        target_window_id: target.id,
+        x: e.screenX - target.rect!.x,
+        y: e.screenY - target.rect!.y,
+      });
+    } else if (inside(e.clientX, e.clientY, strip.getBoundingClientRect())) {
+      const { rows, index } = slot({ x: e.clientX, y: e.clientY }, drag.tab);
       if (state.native)
         void command("browser.tabs", {
-          action: "drop",
+          action: "move",
           source_tab_id: drag.tab,
-          target_window_id: target.id,
-          x,
-          y,
+          index,
         });
       else {
-        const rows = [
-          ...document.querySelectorAll<HTMLElement>("#tabs [data-tab]"),
-        ];
-        const index = rows.findIndex(
-          (row) =>
-            e.clientX <=
-            row.getBoundingClientRect().x +
-              row.getBoundingClientRect().width / 2,
-        );
-        const order = state.tabs
-          .map((t) => t.id)
-          .filter((id) => id !== drag.tab);
-        order.splice(index < 0 ? order.length : index, 0, drag.tab);
+        const order = rows.map((row) => Number(row.dataset.tab));
+        order.splice(index, 0, drag.tab);
         void command("browser.tabs", { action: "reorder", order });
       }
     } else if (
@@ -149,20 +202,6 @@ export function installPointerTabs(
         x: Math.round(e.screenX - 120),
         y: Math.round(e.screenY - 20),
       });
-    } else if (!state.native) {
-      const rows = [
-        ...document.querySelectorAll<HTMLElement>("#tabs [data-tab]"),
-      ];
-      const to = rows.findIndex((row) =>
-        inside(e.clientX, e.clientY, row.getBoundingClientRect()),
-      );
-      if (to >= 0) {
-        const order = state.tabs
-          .map((t) => t.id)
-          .filter((id) => id !== drag.tab);
-        order.splice(Math.min(to, order.length), 0, drag.tab);
-        void command("browser.tabs", { action: "reorder", order });
-      }
     }
     clear();
   });

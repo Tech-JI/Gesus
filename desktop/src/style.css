@@ -225,8 +225,8 @@ a {
   border-bottom: 1px solid var(--edge);
 }
 #toolbar > button {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
   font-size: 21px;
   border-radius: 50%;
@@ -636,13 +636,6 @@ a {
 .todos > div > button {
   color: var(--muted);
 }
-input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
 #todo-form {
   display: flex;
   gap: 10px;
@@ -952,9 +945,11 @@ dialog::backdrop {
   border-color: var(--soft);
 }
 .catalog-card > span {
+  display: grid;
+  place-items: center;
   color: var(--accent);
-  font-size: 22px;
-  width: 22px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
 }
 .catalog-card b {
@@ -1564,18 +1559,6 @@ dialog::backdrop {
   border-bottom: 1px solid #49625f;
   align-items: flex-start;
 }
-.bc-task > input {
-  margin-top: 6px;
-  accent-color: var(--bc-lime);
-  width: 17px;
-  height: 17px;
-}
-.bc-task .task-mark {
-  color: var(--bc-lime);
-  font-size: 20px;
-  width: 22px;
-  flex-shrink: 0;
-}
 .bc-task > .task-details {
   text-align: left;
   flex: 1;
@@ -2182,11 +2165,6 @@ dialog::backdrop {
   border: 1px solid var(--edge);
   background: var(--surface);
 }
-.account-button svg {
-  width: 20px;
-  height: 20px;
-  margin-top: 4px;
-}
 .shortcut-options {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2246,12 +2224,6 @@ dialog::backdrop {
   cursor: pointer;
   margin: 18px 0;
   font-weight: 600;
-}
-#campus-consent input {
-  height: 18px;
-  width: 18px;
-  accent-color: var(--accent);
-  flex: none;
 }
 #campus-consent button:disabled {
   opacity: 0.45;

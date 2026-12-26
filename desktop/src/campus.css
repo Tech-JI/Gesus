@@ -1,4 +1,3 @@
-/* Shared detail panels and compact campus readings. */
 .about-brand small {
   font-size: 12px;
   color: var(--muted);
@@ -497,7 +496,8 @@
     column-gap: 0;
   }
   .better-todo .todo-rings {
-    width: min(100%, clamp(138px, 68cqh, 242px));
+    --extra: max(0%, var(--split, 24%) - 24%);
+    width: min(100%, clamp(88px, 100cqh - 6rem - 22px + var(--extra), 242px));
     align-self: center;
     margin: auto;
     container-type: inline-size;

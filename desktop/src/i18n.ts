@@ -418,14 +418,14 @@ const en: Record<string, string> = {
   本机待办: "Local task",
   尚无已同步的成绩反馈: "No synced feedback yet",
   "登录校园账号后，日历和任务会自动同步。":
-    "Sign in to sync your calendar and tasks.",
+    "Sign in to sync tasks and calendar.",
   "这段时间没有待完成任务。": "No tasks due in this period.",
   "这段时间还没有已完成的任务。": "No completed tasks in this period.",
   "登录 Canvas 后自动获取个人日历与待办。":
     "Sign in to Canvas to sync your calendar and tasks.",
   "暂无已同步的课程通知。": "No synced announcements yet.",
-  "○ ICS 未接入": "○ Calendar not connected",
-  "● ICS 已接入": "● Calendar connected",
+  "○ ICS 未接入": "○ ICS not connected",
+  "● ICS 已接入": "● ICS connected",
   "本机配置 · Chromium": "Local profile · Chromium",
   "网页预览 · 未连接桌面引擎": "UI preview · desktop engine disconnected",
   "正在加载…": "Loading…",
@@ -504,4 +504,11 @@ export function accountStatus(status?: string) {
     signing_in: "正在登录",
   };
   return t(labels[status || ""] || "点击登录校园账号");
+}
+export function shortcutLabel(keys: string) {
+  if (!navigator.platform.startsWith("Mac")) return keys;
+  return keys
+    .replace("Ctrl+Shift+", "⇧⌘")
+    .replace("Ctrl+", "⌘")
+    .replace("Shift+", "⇧");
 }

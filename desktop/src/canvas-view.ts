@@ -1,5 +1,5 @@
 import { locale } from "./i18n";
-import { icon } from "./icons";
+import { icon, escapeHTML as esc } from "./icons";
 import { addDays, shanghaiDay } from "./calendar";
 import { periodRange, progress, type CanvasTask } from "./canvas-data";
 import type { BrowserState, Preferences } from "./types";
@@ -16,14 +16,6 @@ const tabIcons = {
     '<svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 7H7v22h19V17M4 11h6M4 17h6M4 23h6M18 18l2-6 8-8 4 4-8 8z"/><path d="m26 6 4 4"/></svg>',
   done: '<svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 17 7 7L28 8"/></svg>',
 };
-const esc = (s: unknown) =>
-  String(s ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
 const dateLabel = (value: string | null) =>
   value
     ? new Date(
@@ -40,7 +32,6 @@ export function todoView(
   state: BrowserState,
   prefs: Preferences,
   view: TodoViewState,
-  today: string,
 ) {
   const data = state.campus?.canvas?.data,
     meta = state.canvas;
@@ -88,7 +79,7 @@ export function todoView(
   const taskRows = current
     .map(
       (t) =>
-        `<div class="bc-task ${t.done ? "is-done" : ""}">${t.source === "local" ? `<input type="checkbox" data-todo="${esc(t.id)}" ${t.done ? "checked" : ""} aria-label="完成 ${esc(t.title)}">` : `<span class="task-mark" aria-hidden="true">${t.done ? "✓" : t.done === null ? "?" : "○"}</span>`}<${t.url ? "button" : "div"} class="task-details" ${t.url ? `data-open="${esc(t.url)}"` : ""}><b data-user-content>${esc(t.title)}</b>${t.source === "local" ? "" : `<span data-user-content>${esc(t.course)}</span>`}<small>${dateLabel(t.due_at)}${t.missing ? " · 已逾期" : ""}${t.done === null ? " · 完成状态未同步" : ""}</small></${t.url ? "button" : "div"}>${t.source === "local" ? `<button class="task-edit" data-edit-todo="${esc(t.id)}" title="编辑">${icon("edit")}</button><button class="task-delete" data-delete-todo="${esc(t.id)}" aria-label="删除 ${esc(t.title)}">×</button>` : ""}</div>`,
+        `<div class="bc-task ${t.done ? "is-done" : ""}">${t.source === "local" ? `<input type="checkbox" data-todo="${esc(t.id)}" ${t.done ? "checked" : ""} aria-label="完成 ${esc(t.title)}">` : `<span class="task-mark" aria-hidden="true">${t.done ? icon("check") : t.done === null ? "?" : ""}</span>`}<${t.url ? "button" : "div"} class="task-details" ${t.url ? `data-open="${esc(t.url)}"` : ""}><b data-user-content>${esc(t.title)}</b>${t.source === "local" ? "" : `<span data-user-content>${esc(t.course)}</span>`}<small>${dateLabel(t.due_at)}${t.missing ? " · 已逾期" : ""}${t.done === null ? " · 完成状态未同步" : ""}</small></${t.url ? "button" : "div"}>${t.source === "local" ? `<button class="task-edit" data-edit-todo="${esc(t.id)}" title="编辑">${icon("edit")}</button><button class="task-delete" data-delete-todo="${esc(t.id)}" aria-label="删除 ${esc(t.title)}">×</button>` : ""}</div>`,
     )
     .join("");
   const nextStart = range.end,

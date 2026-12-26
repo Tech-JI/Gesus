@@ -1,3 +1,7 @@
+import sizes from "./dock-sizes.json";
+import { downloadIndicator } from "./download-indicator";
+import { panelSize, positionPanel } from "./popup-layout";
+import { updateTabs, bindTabStrip } from "./tab-strip";
 import {
   askCampusConsent,
   displayLogin,
@@ -12,7 +16,12 @@ import "./browser.css";
 import { icon, escapeHTML as esc } from "./icons";
 import { downloadText, exportBookmarks, readBookmarks } from "./bookmark-files";
 import { t, setLanguage, localize, locale, accountStatus } from "./i18n";
-import { settingsView, managerView, downloadRows } from "./browser-pages";
+import {
+  settingsView,
+  managerView,
+  downloadRows,
+  syncDownloads,
+} from "./browser-pages";
 import { surfaceKind, startSurface, showMainMenu } from "./surface";
 import { api } from "./native";
 import {
@@ -46,6 +55,7 @@ import { installWidgetGestures } from "./widget-gestures";
 import { limits, sizeWidget } from "./model";
 import "./dashboard.css";
 import "./campus.css";
+import "./controls.css";
 import { installActivity, activityBody, syncActivity } from "./activities-view";
 import { diningBody, openDining, updateDining } from "./dining";
 import { installStudy, studyClick, studyWidget, syncStudy } from "./study-view";
@@ -71,7 +81,18 @@ let state: BrowserState,
   focusSeconds = 1500,
   focusRunning = false;
 let isPointerTabDrag = () => false;
-let tabBoundsSignature = "";
+let updateDownloads: ReturnType<typeof downloadIndicator>;
+let tabBoundsSignature = "",
+  bookmarkSignature = "",
+  toolbarLanguage = "",
+  geometryFrame = 0;
+function queueTabBounds() {
+  if (geometryFrame) return;
+  geometryFrame = requestAnimationFrame(() => {
+    geometryFrame = 0;
+    publishTabBounds();
+  });
+}
 let localNow = new Date();
 let settingsSection = "appearance",
   bookmarkFolder = "*";
@@ -97,6 +118,17 @@ async function command(method: string, params: unknown = {}) {
       await flush();
     const v = await api(method, params);
     await refresh();
+    if (
+      method === "browser.tabs" &&
+      (params as { action?: string }).action === "create" &&
+      v.tab_id === state.active &&
+      current().url === "gc://home" &&
+      prefs.toolbar.visible
+    ) {
+      const address = $("#address") as HTMLInputElement;
+      address.focus();
+      address.select();
+    }
     return v;
   } catch (e) {
     toast(String(e));
@@ -164,9 +196,19 @@ async function navigate(url: string, newTab = false) {
   const method = newTab ? "browser.tabs" : "browser.navigate";
   await command(method, newTab ? { action: "create", url } : { url });
 }
+function dismissPanels() {
+  document.getElementById("browser-menu")?.hidePopover();
+  document.getElementById("preview-popup")?.remove();
+  if (state.native) void api("ui.popup.close").catch(() => {});
+}
 function placeDocks() {
   if (!prefs) return;
-  const rect = { x: 0, y: 40, width: innerWidth, height: innerHeight - 40 };
+  const rect = {
+    x: 0,
+    y: sizes.title,
+    width: innerWidth,
+    height: innerHeight - sizes.title,
+  };
   document.documentElement.dataset.tabsEdge = prefs.tabs.visible
     ? prefs.tabs.edge
     : "hidden";
@@ -176,28 +218,22 @@ function placeDocks() {
     el.hidden = !d.visible;
     if (!d.visible) continue;
     el.dataset.edge = d.edge;
+    if (key === "tabs")
+      el.setAttribute(
+        "aria-orientation",
+        ["left", "right"].includes(d.edge) ? "vertical" : "horizontal",
+      );
     if (key === "tabs" && d.edge === "top") {
       Object.assign(el.style, {
         left: "44px",
         top: "0",
         width: Math.max(80, innerWidth - 188) + "px",
-        height: "40px",
+        height: sizes.title + "px",
       });
       continue;
     }
-    el.dataset.edge = d.edge;
     const vertical = d.edge === "left" || d.edge === "right";
-    const thickness = vertical
-      ? key === "tabs"
-        ? 192
-        : key === "toolbar"
-          ? 62
-          : 68
-      : key === "tabs"
-        ? 40
-        : key === "toolbar"
-          ? 46
-          : 48;
+    const thickness = vertical ? sizes[key].width : sizes[key].height;
     let x = rect.x,
       y = rect.y,
       w = rect.width,
@@ -227,10 +263,10 @@ function placeDocks() {
       left: rect.x + "px",
       top: rect.y + "px",
       width: rect.width + "px",
-      height: "30px",
+      height: sizes.bookmarks + "px",
     });
-    rect.y += 30;
-    rect.height -= 30;
+    rect.y += sizes.bookmarks;
+    rect.height -= sizes.bookmarks;
   }
   const content = $("#content");
   Object.assign(content.style, {
@@ -244,7 +280,7 @@ function placeDocks() {
   if (page) page.style.zoom = String((current()?.zoom || 100) / 100);
 
   publishLoginBounds();
-  requestAnimationFrame(publishTabBounds);
+  queueTabBounds();
 }
 function publishTabBounds() {
   const bar = $("#tabs").getBoundingClientRect();
@@ -277,62 +313,55 @@ function chrome() {
     prefs.language,
   ]);
   const tab = current();
-  $("#sidebar").innerHTML = [
-    ["home", "home", "首页"],
-    ["calendar", "calendar", "校历"],
-    ["bookmarks", "star", "书签"],
-    ["history", "history", "历史"],
-    ["downloads", "download", "下载"],
-    ["settings", "settings", "设置"],
-  ]
-    .map(
-      ([id, ico, label]) =>
-        `<button data-route="${id}" title="${t(label)}">${icon(ico)}<small>${t(label)}</small></button>`,
-    )
-    .join("");
-  for (const [selector, label] of [
-    ["#back", "后退"],
-    ["#forward", "前进"],
-    ["#reload", "刷新"],
-    ["#bookmark-button", "收藏当前页面"],
-    ['[data-action="menu"]', "浏览器菜单"],
-    ['[data-action="downloads-popup"]', "下载"],
-    [".tab-search", "搜索标签页"],
-  ]) {
-    const button = $(selector);
-    button.title = t(label);
-    button.setAttribute("aria-label", t(label));
-  }
-  $("#address").setAttribute("aria-label", t("网址或搜索"));
-  const titles: Record<string, string> = {
-    home: state.private ? "空白页" : "学院首页",
-    settings: "设置",
-    calendar: "校历",
-    bookmarks: "书签管理器",
-    history: "浏览历史",
-    downloads: "下载",
-    automation: "高级设置",
-    reading: "稍后阅读",
-  };
-  $("#tabs").innerHTML =
-    state.tabs
-      .map((row) => {
-        const label = row.url.startsWith("gc://")
-          ? t(titles[row.url.slice(5).split("/")[0]] || row.title)
-          : row.title;
-        return `<div class="tab ${row.id === state.active ? "active" : ""} ${row.pinned ? "pinned" : ""}" data-tab="${row.id}" draggable="false" title="${esc(label)}"><span class="favicon ${row.loading ? "is-loading" : ""}">${row.loading ? icon("reload") : state.private ? icon(row.url.startsWith("gc://") ? "shield" : "globe") : row.url.startsWith("gc://") ? '<img src="./gesus-small.svg" alt="">' : row.favicon ? `<img referrerpolicy="no-referrer" src="${esc(row.favicon)}" alt="">` : icon("globe")}</span><span class="tab-title" data-user-content>${esc(label || row.url)}</span>${row.muted ? `<span class="tab-muted">${icon("mute")}</span>` : ""}<button data-close="${row.id}" aria-label="${t("关闭")} ${esc(label)}">${icon("close")}</button></div>`;
-      })
-      .join("") +
-    `<button class="newtab iconbutton" data-action="new" aria-label="${t("新建标签页")}">${icon("plus")}</button>`;
-  $("#bookmark-bar").innerHTML =
-    prefs.bookmarks
-      .filter((b) => !b.folder)
+  if (toolbarLanguage !== prefs.language) {
+    toolbarLanguage = prefs.language;
+    $("#sidebar").innerHTML = [
+      ["home", "home", "首页"],
+      ["calendar", "calendar", "校历"],
+      ["bookmarks", "star", "书签"],
+      ["history", "history", "历史"],
+      ["downloads", "download", "下载"],
+      ["settings", "settings", "设置"],
+    ]
       .map(
-        (b) =>
-          `<button data-open="${esc(b.url)}" title="${esc(b.url)}">${icon("globe")}<span data-user-content>${esc(b.title)}</span></button>`,
+        ([id, ico, label]) =>
+          `<button data-route="${id}" title="${t(label)}">${icon(ico)}<small>${t(label)}</small></button>`,
       )
-      .join("") +
-    `<button class="all-bookmarks" data-route="bookmarks">${icon("folder")}<span>${t("书签管理器")}</span></button>`;
+      .join("");
+    for (const [selector, label] of [
+      ["#back", "后退"],
+      ["#forward", "前进"],
+      ["#reload", "刷新"],
+      ["#bookmark-button", "收藏当前页面"],
+      ['[data-action="menu"]', "浏览器菜单"],
+      [".tab-search", "搜索标签页"],
+    ]) {
+      const button = $(selector);
+      button.title = t(label);
+      button.setAttribute("aria-label", t(label));
+    }
+    $("#address").setAttribute("aria-label", t("网址或搜索"));
+    $("#toolbar [data-route=home]").title = t(
+      state.private ? "空白页" : "学院首页",
+    );
+    localize($("#toolbar"));
+    updateDownloads(state.downloads);
+  }
+  updateTabs($("#tabs"), state);
+  const bookmarks = JSON.stringify([prefs.bookmarks, prefs.language]);
+  if (bookmarks !== bookmarkSignature) {
+    bookmarkSignature = bookmarks;
+    const manager = t("书签管理器");
+    $("#bookmark-bar").innerHTML =
+      `<div class="bookmark-links">${prefs.bookmarks
+        .filter((b) => !b.folder)
+        .map(
+          (b) =>
+            `<button data-open="${esc(b.url)}" title="${esc(b.url)}">${icon("globe")}<span data-user-content>${esc(b.title)}</span></button>`,
+        )
+        .join("")}</div>` +
+      `<button class="all-bookmarks" data-route="bookmarks" aria-label="${manager}" title="${manager}">${icon("folder")}<span>${manager}</span></button>`;
+  }
   $("#bookmark-button").classList.toggle(
     "is-bookmarked",
     prefs.bookmarks.some((b) => b.url === tab?.url),
@@ -341,7 +370,11 @@ function chrome() {
     ($("#address") as HTMLInputElement).value = displayAddress();
   ($("#back") as HTMLButtonElement).disabled = !tab?.back;
   ($("#forward") as HTMLButtonElement).disabled = !tab?.forward;
-  $("#reload").innerHTML = icon(tab?.loading ? "close" : "reload");
+  const reloadIcon = tab?.loading ? "close" : "reload";
+  if ($("#reload").dataset.icon !== reloadIcon) {
+    $("#reload").dataset.icon = reloadIcon;
+    $("#reload").innerHTML = icon(reloadIcon);
+  }
   $("#reload").title = t(tab?.loading ? "停止加载" : "刷新");
   $("#reload").setAttribute("aria-label", $("#reload").title);
   document
@@ -357,7 +390,6 @@ function chrome() {
     account.title = `${state.auth?.name || "jAccount"} · ${accountStatus(state.auth?.status)}`;
   }
   account.setAttribute("aria-label", account.title);
-  localize($("#toolbar"));
   $("#status").textContent = state.native
     ? "本机配置 · Chromium"
     : "网页预览 · 未连接桌面引擎";
@@ -366,7 +398,7 @@ function chrome() {
     : tab?.url.startsWith("gc://")
       ? "Gesus"
       : tab?.url || "";
-  requestAnimationFrame(publishTabBounds);
+  queueTabBounds();
 }
 function widgetHead(w: Widget) {
   const l = limits(w.id);
@@ -414,7 +446,7 @@ function renderWidget(id: string): string {
     case "upcoming":
       return upcomingView(day, state.campus?.canvas?.data.events || []);
     case "assignments":
-      return todoView(state, prefs, todoState, day);
+      return todoView(state, prefs, todoState);
     case "activities":
       return activityBody(state, prefs);
     case "dining":
@@ -494,7 +526,7 @@ function settings() {
   return settingsView(prefs, state, settingsSection);
 }
 function automation() {
-  return `<div class="pagehead"><div class="eyebrow">SETTINGS / ADVANCED</div><h1>外部工具，连接这里。</h1><p>浏览器提供接口，由你选择的客户端调用。</p></div><section class="panel"><div class="setting-row"><span>MCP 控制接口<small>仅本机连接，默认关闭</small></span><input type="checkbox" data-pref="mcp_enabled" ${prefs.mcp_enabled ? "checked" : ""}></div><p>安装目录中的 gesus-mcp 通过标准输入输出连接当前本机配置。</p>${state.mcp_path ? `<pre id="mcp-config">${esc(JSON.stringify({ mcpServers: { gesus: { command: state.mcp_path, args: ["--profile", state.profile_dir] } } }, null, 2))}</pre><button class="tonal" data-action="copy-mcp">${locale() === "en-US" ? "Copy configuration" : "复制客户端配置"}</button>` : `<p>${locale() === "en-US" ? "Install gesus-mcp alongside the desktop executable." : "请将 gesus-mcp 安装在浏览器可执行文件旁。"}</p>`}<p class="micro">${locale() === "en-US" ? "Only connect trusted clients. They can read pages, source, resources and academic records, and interact with websites as you." : "仅连接可信客户端。启用后可读取页面、源码、资源及个人教务信息，也能以你的身份操作网站。"}</p><button class="outlined" data-action="stop-agent">停止并关闭接口</button></section><section class="panel"><h2>最近调用</h2>${
+  return `<div class="pagehead"><div class="eyebrow">SETTINGS / ADVANCED</div><h1>外部工具，连接这里。</h1><p>浏览器提供接口，由你选择的客户端调用。</p></div><section class="panel"><div class="setting-row"><span>MCP 控制接口<small>仅本机连接，默认关闭</small></span><input type="checkbox" role="switch" aria-label="MCP" data-pref="mcp_enabled" ${prefs.mcp_enabled ? "checked" : ""}></div><p>安装目录中的 gesus-mcp 通过标准输入输出连接当前本机配置。</p>${state.mcp_path ? `<pre id="mcp-config">${esc(JSON.stringify({ mcpServers: { gesus: { command: state.mcp_path, args: ["--profile", state.profile_dir] } } }, null, 2))}</pre><button class="tonal" data-action="copy-mcp">${locale() === "en-US" ? "Copy configuration" : "复制客户端配置"}</button>` : `<p>${locale() === "en-US" ? "Install gesus-mcp alongside the desktop executable." : "请将 gesus-mcp 安装在浏览器可执行文件旁。"}</p>`}<p class="micro">${locale() === "en-US" ? "Only connect trusted clients. They can read pages, source, resources and academic records, and interact with websites as you." : "仅连接可信客户端。启用后可读取页面、源码、资源及个人教务信息，也能以你的身份操作网站。"}</p><button class="outlined" data-action="stop-agent">停止并关闭接口</button></section><section class="panel"><h2>最近调用</h2>${
     state.events.length
       ? state.events
           .slice(-12)
@@ -522,6 +554,7 @@ function render() {
   if (changed) document.getElementById("browser-menu")?.hidePopover();
   route = next;
   $("#content").dataset.route = route;
+  const previousSection = settingsSection;
   if (route === "settings")
     settingsSection = current().url.split("/")[3] || "appearance";
   const content = $("#content");
@@ -548,7 +581,7 @@ function render() {
   else if (route === "campus")
     content.innerHTML = `<div class="home-content">${home()}</div>`;
   else content.innerHTML = `<div class="page-content">${listPage(route)}</div>`;
-  if (changed) content.scrollTop = 0;
+  if (changed || previousSection !== settingsSection) content.scrollTop = 0;
   chrome();
   localize(content);
   placeDocks();
@@ -570,7 +603,7 @@ function library() {
       .filter(([id]) => availableWidget(id))
       .map(([id, c]) => {
         const w = prefs.widgets.find((w) => w.id === id);
-        return `<button class="catalog-card ${w?.enabled ? "enabled" : ""}" data-toggle-widget="${id}"><span>${w?.enabled ? "✓" : "＋"}</span><div><b>${c.title}</b><small>${c.description}</small></div></button>`;
+        return `<button class="catalog-card ${w?.enabled ? "enabled" : ""}" data-toggle-widget="${id}" aria-pressed="${!!w?.enabled}"><span>${icon(w?.enabled ? "check" : "plus")}</span><div><b>${c.title}</b><small>${c.description}</small></div></button>`;
       })
       .join("")}</div>`,
   );
@@ -614,7 +647,8 @@ async function openLogin() {
 function requestConsent(login = false) {
   askCampusConsent(!!prefs.campus_consent, async (allowed) => {
     await refresh();
-    render();
+    // Consent can finish saving while a dashboard input has focus.
+    if (route === "settings") render();
     if (allowed && login) await openLogin();
   });
 }
@@ -633,7 +667,12 @@ async function refresh() {
     const next = (await api("state")) as BrowserState;
     if (sequence < appliedSequence) return;
     appliedSequence = sequence;
-    if (state.active !== next.active) $("#address").blur();
+    if (
+      state.active !== next.active &&
+      document.activeElement?.id === "address"
+    )
+      $("#address").blur();
+    syncDownloads(state, next);
     state = next;
     displayLogin(!!next.auth?.login_open);
     void processCanvasSource();
@@ -644,7 +683,6 @@ async function refresh() {
       next.auth?.login_open,
       next.prefs.campus_consent,
       next.campus?.canvas?.data.normalized_at,
-      next.downloads,
       next.prefs.bookmarks,
       next.prefs.bookmark_folders,
       next.prefs.reading,
@@ -665,6 +703,15 @@ async function refresh() {
     );
     for (const key of Object.keys(next.prefs) as (keyof Preferences)[]) {
       if (!dirtyPrefs.has(key)) {
+        if (key === "history") {
+          prefs.history = basePrefs.history = next.prefs.history;
+          continue;
+        }
+        if (
+          Object.is(prefs[key], next.prefs[key]) &&
+          Object.is(basePrefs[key], next.prefs[key])
+        )
+          continue;
         if (
           [
             "course_drafts",
@@ -684,8 +731,12 @@ async function refresh() {
       }
     }
     theme();
-    if (layoutChanged) placeDocks();
-    if (
+    updateDownloads(next.downloads);
+    if (layoutChanged) {
+      dismissPanels();
+      placeDocks();
+    }
+    const chromeChanged =
       chromeSignature !==
       JSON.stringify([
         next.tabs,
@@ -694,9 +745,7 @@ async function refresh() {
         prefs.show_bookmarks_bar,
         prefs.bookmarks,
         prefs.language,
-      ])
-    )
-      chrome();
+      ]);
     const signature = JSON.stringify([next.tabs, next.active]);
     if (signature !== tabSignature) {
       const oldRoute = route;
@@ -741,7 +790,7 @@ async function refresh() {
       const scroll = $("#content").scrollTop;
       render();
       $("#content").scrollTop = scroll;
-    }
+    } else if (chromeChanged) chrome();
   } catch (e) {
     if (!state) throw e;
   }
@@ -801,43 +850,31 @@ function timeText() {
   );
 }
 async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
-  const widths: Record<string, number> = {
-    menu: 312 + Math.max(0, prefs.font_size - 16) * 18,
-    account: 344,
-    bookmark: 370,
-    tabs: 420,
-    find: 430,
-    downloads: 400,
-    tab: 300,
-  };
-  const heights: Record<string, number> = {
-    menu: state.private ? 348 : 446,
-    account: 340,
-    bookmark: 345,
-    tabs: 430,
-    find: 62,
-    downloads: 440,
-    tab: 330,
-  };
-  const rect = anchor?.getBoundingClientRect();
-  const available =
-    kind === "menu" && rect && rect.bottom < innerHeight / 2
-      ? Math.max(340, innerHeight - rect.bottom - 14)
-      : innerHeight - 16;
-  const width = widths[kind] || 340,
-    height = Math.min(heights[kind] || 400, available, innerHeight - 16);
-  const x = Math.max(
-    8,
-    Math.min(
-      innerWidth - width - 8,
-      rect ? rect.right - width : innerWidth - width - 8,
-    ),
+  if (
+    ["tab", "tabs", "downloads"].includes(kind) ||
+    (kind === "menu" && state.native && route !== "web")
+  ) {
+    await refresh();
+    if (anchor && !anchor.isConnected) return;
+  }
+  if (!anchor && kind === "tabs") anchor = $(".tab-search");
+  if (!anchor && kind === "account") anchor = $("#account-button");
+  if (!anchor && kind === "find") anchor = $('#toolbar [data-action="menu"]');
+  const dock = anchor?.closest<HTMLElement>(".dock");
+  const rect = anchor?.offsetWidth ? anchor.getBoundingClientRect() : undefined;
+  const edge =
+    dock?.id === "tabs"
+      ? prefs.tabs.edge
+      : dock?.id === "toolbar"
+        ? prefs.toolbar.edge
+        : "top";
+  const { x, y, width, height } = positionPanel(
+    panelSize(kind, state),
+    { width: innerWidth, height: innerHeight },
+    rect,
+    edge,
+    kind === "tab" || kind === "tabs",
   );
-  const y = Math.max(
-    4,
-    Math.min(innerHeight - height - 8, rect ? rect.bottom + 6 : 90),
-  );
-  if (kind === "menu" && state.native && route !== "web") await refresh();
   if (kind === "menu" && route !== "web" && route !== "extensions") {
     showMainMenu({ ...state, prefs }, x, y, width, height);
     return;
@@ -923,6 +960,7 @@ async function start() {
     show: showDialog,
     login: openLogin,
   });
+  updateDownloads = downloadIndicator($('[data-action="downloads-popup"]'));
   window.__GC_OPEN_POPUP__ = openPopup;
   render();
   bind();
@@ -1106,9 +1144,7 @@ function bind() {
   });
   addEventListener("resize", () => {
     placeDocks();
-    document.getElementById("browser-menu")?.hidePopover();
-    document.getElementById("preview-popup")?.remove();
-    if (state.native) void api("ui.popup.close").catch(() => {});
+    dismissPanels();
   });
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => {
     theme();
@@ -1118,10 +1154,13 @@ function bind() {
     command,
     () => {
       chrome();
-      requestAnimationFrame(publishTabBounds);
+      queueTabBounds();
     },
   );
-  $("#tabs").addEventListener("scroll", publishTabBounds);
+  $("#tabs").addEventListener("scroll", queueTabBounds);
+  bindTabStrip($("#tabs"), (tab_id, close) =>
+    command("browser.tabs", { action: close ? "close" : "activate", tab_id }),
+  );
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement;
     if (
@@ -1142,13 +1181,11 @@ function bind() {
     );
     if (!b) return;
     if (b.dataset.settingsSection) {
-      settingsSection = b.dataset.settingsSection;
-      void navigate("gc://settings/" + settingsSection);
+      void navigate("gc://settings/" + b.dataset.settingsSection);
       return;
     }
     if (b.dataset.settingsOpen) {
-      settingsSection = b.dataset.settingsOpen;
-      void navigate("gc://settings/" + settingsSection);
+      void navigate("gc://settings/" + b.dataset.settingsOpen);
       return;
     }
     if (b.dataset.bookmarkFolder !== undefined) {
@@ -1194,7 +1231,6 @@ function bind() {
         id: b.dataset.id,
       });
       await refresh();
-      render();
       return;
     }
     if (b.dataset.close) {
@@ -1789,6 +1825,10 @@ function bind() {
   });
   document.addEventListener("change", async (e) => {
     const el = e.target as HTMLInputElement | HTMLSelectElement;
+    if (el.id === "settings-section") {
+      await navigate("gc://settings/" + el.value);
+      return;
+    }
     if (el.id === "language") {
       const value = el.value;
       prefs.language = value;

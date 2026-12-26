@@ -11,7 +11,7 @@ export function bytes(value: unknown) {
       : n + " B";
 }
 const toggle = (label: string, key: string, value: boolean) =>
-  `<label class="browser-setting"><span>${t(label)}</span><input type="checkbox" data-pref="${key}" ${value ? "checked" : ""}></label>`;
+  `<label class="browser-setting"><span>${t(label)}</span><input type="checkbox" role="switch" data-pref="${key}" ${value ? "checked" : ""}></label>`;
 const row = (label: string, content: string) =>
   `<div class="browser-setting"><span>${t(label)}</span>${content}</div>`;
 function fontSetting(size: number) {
@@ -31,7 +31,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     ["languages", "language", "语言"],
     ["privacy", "shield", "隐私与安全"],
     ["gc", "calendar", "GC 首页"],
-    ["extensions", "extensions", "扩展程序"],
+    ["extensions", "external", "扩展程序"],
     ["advanced", "settings", "高级设置"],
     ["about", "info", "关于 Gesus"],
   ];
@@ -43,7 +43,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
       .map((key, i) =>
         row(
           ["标签栏", "工具栏", "侧栏"][i],
-          `<select data-dock="${key}">${[
+          `<select aria-label="${t(["标签栏", "工具栏", "侧栏"][i])}" data-dock="${key}">${[
             ["top", "上方"],
             ["bottom", "下方"],
             ["left", "左侧"],
@@ -55,7 +55,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
             )
             .join(
               "",
-            )}</select><input aria-label="${t("显示") + t(["标签栏", "工具栏", "侧栏"][i])}" type="checkbox" data-visible="${key}" ${p[key].visible ? "checked" : ""}>`,
+            )}</select><input aria-label="${t("显示") + t(["标签栏", "工具栏", "侧栏"][i])}" type="checkbox" role="switch" data-visible="${key}" ${p[key].visible ? "checked" : ""}>`,
         ),
       )
       .join(
@@ -89,28 +89,96 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     content = `<h2>${t("高级设置")}</h2><p class="micro">${t("供需要自动化和调试的用户使用。")}</p><div class="browser-setting"><span>${t("Agent 与 MCP 接口")}</span><button class="outlined" data-open="gc://automation">${t("设置")}</button></div><p class="micro">${t("默认关闭。启用后，外部工具可调用浏览器页面操作。")}</p><button class="textbutton" data-action="devtools">${t("开发者工具")}${icon("external")}</button>`;
   else
     content = `<div class="about-brand"><img src="./gesus.svg" width="54" height="54" alt=""><div><h2>Gesus</h2><small>Powered by TechJI</small></div></div><p>${s.version === "0.0.0-dev" ? (locale() === "en-US" ? "Development build" : "开发构建") : esc(s.version)} · Chromium / CEF 158</p><div class="browser-setting"><span>${t("发布仓库")}</span><button class="textbutton" data-open="https://github.com/${esc(p.release_repository)}">${esc(p.release_repository)} ↗</button></div>${toggle("自动检查新版本", "auto_update_check", p.auto_update_check)}<button class="outlined" data-action="update">${t("检查更新")}</button><div id="update-result" role="status"></div>`;
-  return `<div class="browser-settings"><aside class="settings-nav"><h1>${icon("settings")}${t("设置")}</h1>${sections.map(([id, ico, label]) => `<button data-settings-section="${id}" class="${section === id ? "active" : ""}">${icon(ico)}${t(label)}</button>`).join("")}</aside><section class="settings-detail"><h1>${t(sections.find((x) => x[0] === section)?.[2] || "设置")}</h1><div class="settings-card">${content}</div></section></div>`;
+  const compact = `<label class="settings-compact">${icon("settings")}${t("设置")}<select id="settings-section">${sections.map(([id, , label]) => `<option value="${id}" ${id === section ? "selected" : ""}>${t(label)}</option>`).join("")}</select></label>`;
+  return `<div class="browser-settings">${compact}<aside class="settings-nav"><h1>${icon("settings")}${t("设置")}</h1>${sections.map(([id, ico, label]) => `<button data-settings-section="${id}" aria-current="${section === id ? "page" : "false"}" class="${section === id ? "active" : ""}">${icon(ico)}${t(label)}</button>`).join("")}</aside><section class="settings-detail"><h1>${t(sections.find((x) => x[0] === section)?.[2] || "设置")}</h1><div class="settings-card">${content}</div></section></div>`;
 }
-export function downloadRows(s: BrowserState, compact = false) {
-  const rows = [...s.downloads].reverse().slice(0, compact ? 4 : 500);
+type Download = BrowserState["downloads"][number];
+
+function transferLabel(d: Download) {
+  const status = d.complete
+    ? "已完成"
+    : d.canceled
+      ? "已取消"
+      : d.interrupted
+        ? "下载中断"
+        : d.paused
+          ? "已暂停"
+          : "正在下载";
+  return (
+    t(status) +
+    " · " +
+    bytes(d.received) +
+    (d.total > 0 ? " / " + bytes(d.total) : "") +
+    (d.in_progress && !d.paused ? " · " + bytes(d.speed) + "/s" : "")
+  );
+}
+
+function transferPercent(d: Download) {
+  if (d.total <= 0) return d.paused ? 0 : null;
+  return Math.min(100, Math.max(0, Math.floor((100 * d.received) / d.total)));
+}
+
+function downloadCards(rows: Download[], compact: boolean) {
   return rows.length
     ? rows
-        .map((raw) => {
-          const d = raw as any;
+        .map((d) => {
           const key = esc(d.id);
-          const status = d.complete
-            ? "已完成"
-            : d.canceled
-              ? "已取消"
-              : d.interrupted
-                ? "下载中断"
-                : d.paused
-                  ? "已暂停"
-                  : "正在下载";
-          return `<article class="download-card manager-entry" data-search="${esc(String(d.name || "").toLowerCase())}"><div class="file-icon">${icon(d.complete ? "check" : "download")}</div><div class="download-details"><b data-user-content>${esc(d.name)}</b>${!compact ? `<small data-user-content>${esc(d.url)}</small>` : ""}<p>${t(status)} · ${bytes(d.received)}${Number(d.total) > 0 ? " / " + bytes(d.total) : ""}${d.in_progress && !d.paused ? " · " + bytes(d.speed) + "/s" : ""}</p>${d.in_progress ? `<progress max="100" value="${Math.max(0, Number(d.percent) || 0)}"></progress>` : ""}<div class="file-actions">${d.complete ? `<button data-download="open" data-id="${key}">${t("打开文件")}</button><button data-download="show" data-id="${key}">${t("在文件夹中显示")}</button>` : d.in_progress ? `<button data-download="${d.paused ? "resume" : "pause"}" data-id="${key}">${t(d.paused ? "继续" : "暂停")}</button><button data-download="cancel" data-id="${key}">${t("取消")}</button>` : ""}</div></div>${!d.in_progress ? `<button class="iconbutton" data-download="remove" data-id="${key}" title="${t("从记录中移除")}">${icon("close")}</button>` : ""}</article>`;
+          const amount = transferPercent(d);
+          return `<article class="download-card manager-entry" data-search="${esc(String(d.name || "").toLowerCase())}"><div class="file-icon">${icon(d.complete ? "check" : "download")}</div><div class="download-details"><b data-user-content>${esc(d.name)}</b>${!compact ? `<small data-user-content>${esc(d.url)}</small>` : ""}<p>${transferLabel(d)}</p>${d.in_progress ? `<progress aria-label="${esc(d.name)}" max="100"${amount === null ? "" : ` value="${amount}"`}></progress>` : ""}<div class="file-actions">${d.complete ? `<button data-download="open" data-id="${key}">${t("打开文件")}</button><button data-download="show" data-id="${key}">${t("在文件夹中显示")}</button>` : d.in_progress ? `<button data-download="${d.paused ? "resume" : "pause"}" data-id="${key}">${t(d.paused ? "继续" : "暂停")}</button><button data-download="cancel" data-id="${key}">${t("取消")}</button>` : ""}</div></div>${!d.in_progress ? `<button class="iconbutton" data-download="remove" data-id="${key}" title="${t("从记录中移除")}">${icon("close")}</button>` : ""}</article>`;
         })
         .join("")
     : `<div class="manager-empty">${icon("download")}<p>${t("没有下载记录")}</p></div>`;
+}
+function visibleFiles(state: BrowserState, compact: boolean) {
+  return state.downloads.slice(compact ? -4 : -500).reverse();
+}
+export function downloadRows(s: BrowserState, compact = false) {
+  return `<div id="download-list" data-compact="${compact}">${downloadCards(visibleFiles(s, compact), compact)}</div>`;
+}
+
+// A progress tick can arrive between pointerdown and pointerup.
+export function syncDownloads(previous: BrowserState, next: BrowserState) {
+  const list = document.getElementById("download-list");
+  if (!list) return;
+  const compact = list.dataset.compact === "true";
+  const before = visibleFiles(previous, compact);
+  const rows = visibleFiles(next, compact);
+  if (
+    before.length !== rows.length ||
+    rows.some((d, i) => {
+      const p = before[i];
+      return (
+        d.id !== p.id ||
+        d.name !== p.name ||
+        d.url !== p.url ||
+        d.in_progress !== p.in_progress ||
+        d.paused !== p.paused ||
+        d.canceled !== p.canceled ||
+        d.complete !== p.complete ||
+        d.interrupted !== p.interrupted
+      );
+    })
+  ) {
+    list.innerHTML = downloadCards(rows, compact);
+    const filter = document.getElementById(
+      "manager-search",
+    ) as HTMLInputElement | null;
+    if (filter?.value)
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  rows.forEach((d, i) => {
+    if (!d.in_progress) return;
+    const card = list.children[i];
+    const label = card.querySelector("p")!;
+    const text = transferLabel(d);
+    if (label.textContent !== text) label.textContent = text;
+    const progress = card.querySelector("progress")!;
+    const amount = transferPercent(d);
+    if (amount === null) progress.removeAttribute("value");
+    else if (progress.value !== amount || !progress.hasAttribute("value"))
+      progress.value = amount;
+  });
 }
 export function managerView(kind: string, s: BrowserState, folder: string) {
   const p = s.prefs;
@@ -132,7 +200,7 @@ export function managerView(kind: string, s: BrowserState, folder: string) {
   );
   return `<div class="browser-manager"><header><h1>${icon(bookmarks ? "star" : history ? "history" : kind === "reading" ? "bookmark" : "download")}${title}</h1><label class="manager-search">${icon("search")}<input id="manager-search" placeholder="${t(bookmarks ? "搜索书签" : history ? "搜索历史记录" : kind === "reading" ? "搜索稍后阅读" : "搜索下载内容")}"></label>${kind === "downloads" && !s.private ? `<button class="iconbutton" data-settings-open="downloads" title="${t("下载位置")}">${icon("settings")}</button>` : bookmarks ? `<button class="outlined" data-action="add-bookmark">${t("添加书签")}</button><button class="iconbutton" data-action="new-bookmark-folder" title="${t("新建文件夹")}">${icon("folder")}</button>` : history ? `<button class="outlined" data-action="confirm-clear-history">${t("清除历史记录")}</button>` : ""}</header>${history && entries.length ? bulkActions() : ""}${
     kind === "downloads"
-      ? `<p class="micro">${t("移除记录不会删除文件。")}</p><div id="download-list">${downloadRows(s)}</div>`
+      ? `<p class="micro">${t("移除记录不会删除文件。")}</p>${downloadRows(s)}`
       : `<div class="manager-columns">${bookmarks ? `<nav class="bookmark-folders"><button data-bookmark-folder="*" class="${folder === "*" ? "active" : ""}">${icon("star")}${t("全部")}</button><button data-bookmark-folder="" class="${folder === "" ? "active" : ""}">${icon("folder")}${t("书签栏")}</button>${p.bookmark_folders.map((f) => `<button data-bookmark-folder="${esc(f)}" class="${folder === f ? "active" : ""}">${icon("folder")}<span data-user-content>${esc(f)}</span></button>`).join("")}<div class="bookmark-files"><label class="outlined filebutton">${t("导入 HTML")}<input type="file" id="import-bookmarks" accept=".html,.htm,text/html" hidden></label><button class="outlined" data-action="export-bookmarks">${t("导出 HTML")}</button></div>${folder && folder !== "*" ? `<button data-action="edit-folder">${icon("edit")}${t("编辑文件夹")}</button>` : ""}</nav>` : ""}<section class="manager-items">${
           entries.length
             ? entries

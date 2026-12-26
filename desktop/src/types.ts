@@ -109,7 +109,20 @@ export interface BrowserState {
     warnings?: string[];
     range?: { start: string; end: string };
   };
-  downloads: Record<string, unknown>[];
+  downloads: {
+    id: string;
+    name: string;
+    url: string;
+    received: number;
+    total: number;
+    speed: number;
+    percent: number;
+    complete: boolean;
+    canceled: boolean;
+    interrupted: boolean;
+    paused: boolean;
+    in_progress: boolean;
+  }[];
   events: { time: number; method: string; tab_id: number }[];
   find?: { count: number; active: number };
   fullscreen?: boolean;

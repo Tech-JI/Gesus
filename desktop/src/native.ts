@@ -1,5 +1,16 @@
 import { defaults } from "./model";
 import type { BrowserState } from "./types";
+export function closeTargets(
+  tabs: BrowserState["tabs"],
+  id: number,
+  right: boolean,
+) {
+  const index = tabs.findIndex((t) => t.id === id);
+  if (index < 0) return [];
+  return tabs.filter(
+    (t, i) => !t.pinned && t.id !== id && (!right || i > index),
+  );
+}
 const boot = window.__GC_BOOT__;
 let preview: BrowserState = {
   version: "0.0.0-dev",
@@ -195,6 +206,14 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
       preview.tabs = (p.order as number[]).map(
         (id) => preview.tabs.find((t) => t.id === id)!,
       );
+    if (p.action === "close-others" || p.action === "close-right") {
+      for (const tab of closeTargets(
+        preview.tabs,
+        p.tab_id,
+        p.action === "close-right",
+      ))
+        await api("browser.tabs", { action: "close", tab_id: tab.id });
+    }
     if (p.action === "close") {
       const closed = preview.tabs.find((t) => t.id === p.tab_id);
       if (closed) preview.recently_closed?.unshift(closed.url);
