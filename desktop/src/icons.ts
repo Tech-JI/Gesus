@@ -1,4 +1,10 @@
 const paths: Record<string, string> = {
+  courses: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
+  grade:
+    '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/>',
+  media:
+    '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/>',
+  camera: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
   extensions:
     '<path d="M8 3v3H3v5h3a2 2 0 1 1 0 4H3v6h6v-3a2 2 0 1 1 4 0v3h6v-6h-3a2 2 0 1 1 0-4h3V6h-6V3a2.5 2.5 0 0 0-5 0Z"/>',
   back: '<path d="m14 6-6 6 6 6"/>',

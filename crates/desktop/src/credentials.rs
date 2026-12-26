@@ -35,6 +35,11 @@ impl CampusCookie {
     pub fn valid(&self) -> bool {
         campus_domain(&self.domain) && self.expires.is_none_or(|t| t > epoch())
     }
+    pub fn for_canvas(&self) -> bool {
+        let domain = self.domain.trim_start_matches('.');
+        self.valid()
+            && (domain == "oc.sjtu.edu.cn" || (cfg!(debug_assertions) && domain == "127.0.0.1"))
+    }
     pub fn key(&self) -> (&str, &str, &str) {
         (&self.name, &self.domain, &self.path)
     }
@@ -65,7 +70,12 @@ impl CampusCookie {
         CefCookie {
             name: CefString::from(self.name.as_str()),
             value: CefString::from(self.value.as_str()),
-            domain: CefString::from(self.domain.as_str()),
+            // CEF infers a host-only cookie from the URL when domain is empty.
+            domain: if self.domain.starts_with('.') {
+                CefString::from(self.domain.as_str())
+            } else {
+                CefString::default()
+            },
             path: CefString::from(self.path.as_str()),
             secure: self.secure as i32,
             httponly: self.http_only as i32,
@@ -207,11 +217,32 @@ impl CredentialVault {
         }
         self.replace(cookies)
     }
-    pub fn has_jaccount(&self) -> bool {
-        self.cookies.iter().any(|c| {
-            let d = c.domain.trim_start_matches('.');
-            c.valid() && (d == "sjtu.edu.cn" || d == "jaccount.sjtu.edu.cn")
-        })
+    pub fn duplicate_login_cookies(&self) -> Vec<CampusCookie> {
+        // Older builds restored host cookies with a Domain attribute.
+        self.cookies
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.domain.as_str(),
+                    ".oc.sjtu.edu.cn" | ".jaccount.sjtu.edu.cn"
+                )
+            })
+            .filter(|c| {
+                let host = c.domain.trim_start_matches('.');
+                self.cookies
+                    .iter()
+                    .any(|h| h.domain == host && h.name == c.name && h.path == c.path)
+            })
+            .cloned()
+            .map(|mut c| {
+                c.expires = Some(1);
+                c.value.clear();
+                c
+            })
+            .collect()
+    }
+    pub fn has_canvas_cookies(&self) -> bool {
+        self.cookies.iter().any(CampusCookie::for_canvas)
     }
     fn save(&self) -> Result<(), String> {
         let bytes = serde_json::to_vec(
@@ -241,8 +272,26 @@ impl CredentialVault {
 mod tests {
     use super::*;
     use reqwest::cookie::{CookieStore, Jar};
+
+    // The macOS test binary loads CEF before the first CefString.
+    #[cfg(target_os = "macos")]
+    fn load_test_cef() {
+        static LOAD: std::sync::Once = std::sync::Once::new();
+        LOAD.call_once(|| {
+            let framework = cef::sys::get_cef_dir()
+                .expect("CEF SDK missing")
+                .join(cef::sys::FRAMEWORK_PATH);
+            let path = std::ffi::CString::new(framework.as_os_str().as_encoded_bytes()).unwrap();
+            // SAFETY: The path is NUL-terminated and valid for the load call.
+            assert_eq!(unsafe { cef::sys::cef_load_library(path.as_ptr()) }, 1);
+            let _ = cef::api_hash(cef::sys::CEF_API_VERSION_LAST, 0);
+        });
+    }
+
     #[test]
     fn same_site_modes_round_trip_across_cef_and_storage() {
+        #[cfg(target_os = "macos")]
+        load_test_cef();
         for (mode, stored) in [
             (CookieSameSite::UNSPECIFIED, 0),
             (CookieSameSite::NO_RESTRICTION, 1),
@@ -259,6 +308,8 @@ mod tests {
     }
     #[test]
     fn session_cookie_is_persistent_but_server_expiry_and_scope_are_preserved() {
+        #[cfg(target_os = "macos")]
+        load_test_cef();
         let dir = std::env::temp_dir().join(format!("gc-credentials-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir).unwrap();
         let url = reqwest::Url::parse("https://oc.sjtu.edu.cn/api/v1/profile").unwrap();
@@ -277,9 +328,28 @@ mod tests {
         assert!(restored.http_only && restored.secure);
         assert_eq!(restored.same_site, 3);
         assert!(restored.expires.is_none());
-        let cef = restored.to_cef();
-        let back = CampusCookie::from_cef(&cef);
-        assert!(back == c);
+        assert!(restored.to_cef().domain.to_string().is_empty());
+        let domain = CampusCookie::from_header(
+            "session=old; Domain=oc.sjtu.edu.cn; Path=/api; HttpOnly; Secure",
+            &url,
+        )
+        .unwrap();
+        assert_eq!(domain.to_cef().domain.to_string(), ".oc.sjtu.edu.cn");
+        let parent = CampusCookie::from_header(
+            "session=shared; Domain=sjtu.edu.cn; Path=/api; Secure",
+            &url,
+        )
+        .unwrap();
+        let mut different_path = domain.clone();
+        different_path.path = "/".into();
+        store.merge(&[domain, parent, different_path]).unwrap();
+        let duplicates = store.duplicate_login_cookies();
+        assert_eq!(duplicates.len(), 1);
+        assert!(!duplicates[0].valid());
+        store.merge(&duplicates).unwrap();
+        assert_eq!(store.cookies.len(), 3);
+        assert!(store.cookies.contains(&c));
+        store.replace(vec![c.clone()]).unwrap();
         let jar = Jar::default();
         jar.add_cookie_str(&c.header(), &url);
         assert!(jar.cookies(&url).is_some());

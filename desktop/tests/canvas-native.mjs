@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-import { waitForShell } from "./fixtures/shell.mjs";
+import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, mkdir, stat } from "node:fs/promises";
@@ -76,7 +76,7 @@ const mock = createServer((req, res) => {
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(
-    "<!doctype html><title>Offline Canvas fixture</title><h1>本机 Canvas 模拟站点</h1><button id=\"login\" onclick=\"fetch('/fixture/login',{method:'POST'}).then(()=>location.reload())\">模拟用户登录</button>",
+    "<!doctype html><title>Offline Canvas fixture</title><button id=\"login\" onclick=\"fetch('/fixture/login',{method:'POST'}).then(()=>location.reload())\">登录</button>",
   );
 });
 await new Promise((r) => mock.listen(0, "127.0.0.1", r));
@@ -112,7 +112,7 @@ async function launch() {
   proc = spawn(
     bin,
     [
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--disable-gpu",
       "--force-device-scale-factor=1",
       ...(process.platform === "linux" ? ["--ozone-platform=x11"] : []),
@@ -175,7 +175,6 @@ try {
   );
   assert.equal((await api("state")).canvas.subscribed, false);
   await web.locator("#login").click();
-  // No refresh click and no import: login navigation must trigger collection.
   await until(async () => {
     const s = await api("state");
     return (
@@ -245,7 +244,6 @@ try {
     .click();
   assert((await shell.locator(".day-detail").innerText()).includes("两天活动"));
   await shell.screenshot({ path: join(out, "canvas-personal-calendar.png") });
-  // Subscription refresh still works after the Canvas tab closes, without cookies.
   await api("browser.tabs", { action: "close", tab_id: tab });
   fixture.ics = fixture.ics.replace("两天活动", "更新后的活动");
   await api("campus.refresh", { service: "canvas" });
@@ -265,7 +263,6 @@ try {
   fixture.planner = fixture.planner.slice(0, 2);
   fixture.ics = fixture.ics.replace(/BEGIN:VEVENT[\s\S]*?END:VEVENT\r\n/g, "");
   fixture.feedback = [];
-  // Reopen a logged-in page as another synthetic user and ensure prior data clears.
   const switched = (
     await api("browser.tabs", { action: "create", url: origin + "/" })
   ).tab_id;
@@ -285,10 +282,6 @@ try {
   assert(state.prefs.todos.some((t) => t.text === "本机复习任务" && t.done));
   await stop();
   assert.deepEqual(errors, []);
-  console.log(
-    "Canvas native login detection, automatic private ICS, worker parsing, true completion rings, task actions, calendar merge, feed refresh and offline persistence passed. Screenshots: " +
-      out,
-  );
 } finally {
   await browser?.close().catch(() => {});
   if (proc && proc.exitCode === null) proc.kill();

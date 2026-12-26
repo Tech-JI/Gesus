@@ -1,13 +1,24 @@
-import { api } from "./native";
+import { panelSize } from "./popup-layout";
+import { tabTitle } from "./tab-strip";
+import { mountMedia } from "./media";
+import { currentCourse, extensionList, tr } from "./addons";
+import { api, closeTargets } from "./native";
+import { startAddressSurface } from "./address";
 import { icon, escapeHTML as esc } from "./icons";
-import { t, setLanguage, locale, accountStatus } from "./i18n";
-import { downloadRows } from "./browser-pages";
-import type { BrowserState, Tab } from "./types";
+import { t, setLanguage, accountStatus, shortcutLabel } from "./i18n";
+import { downloadRows, syncDownloads } from "./browser-pages";
+import type { BrowserState } from "./types";
 export const surfaceKind =
   new URLSearchParams(location.search).get("surface") || "";
 const targetID = Number(new URLSearchParams(location.search).get("tab"));
-const item = (ico: string, label: string, cmd: string, shortcut = "") =>
-  `<button class="menu-item" data-cmd="${cmd}">${icon(ico)}<span>${t(label)}</span>${shortcut ? `<kbd>${shortcut}</kbd>` : ""}</button>`;
+const item = (
+  ico: string,
+  label: string,
+  cmd: string,
+  shortcut = "",
+  disabled = false,
+) =>
+  `<button class="menu-item" data-cmd="${cmd}"${disabled ? " disabled" : ""}>${icon(ico)}<span>${t(label)}</span>${shortcut ? `<kbd>${shortcutLabel(shortcut)}</kbd>` : ""}</button>`;
 let state: BrowserState;
 function showError(error: unknown) {
   const app =
@@ -87,7 +98,8 @@ function menuView() {
     item("user", "校园账号", "account") + item("calendar", "校历", "calendar"),
     group(
       print,
-      item("extensions", "扩展程序", "extensions"),
+      item("extensions", "扩展程序", "extension-list"),
+      item("settings", "管理 Chrome 扩展", "extensions"),
       /^https?:\/\//.test(tab.url)
         ? item("external", "在扩展兼容窗口打开", "compatible")
         : "",
@@ -115,25 +127,94 @@ function bookmarkView() {
 }
 function tabView() {
   const tab = target();
-  return `<section class="menu-group">${item("reload", "刷新", "reload")}${item("copy", "复制标签页", "duplicate")}${state.private ? "" : item("external", "移至新窗口", "detach")}${item("pin", tab.pinned ? "取消固定" : "固定标签页", "pin")}${item(tab.muted ? "volume" : "mute", tab.muted ? "取消静音" : "静音标签页", "mute")}</section><section class="menu-group">${item("close", "关闭标签页", "close-tab", "Ctrl+W")}${item("close", "关闭其他标签页", "close-others")}${item("close", "关闭右侧标签页", "close-right")}${state.recently_closed?.length ? item("history", "重新打开关闭的标签", "restore", "Ctrl+Shift+T") : ""}</section>`;
-}
-function tabTitle(tab: Tab) {
-  if (!tab.url.startsWith("gc://")) return tab.title;
-  const titles: Record<string, string> = {
-    home: state.private ? "空白页" : "学院首页",
-    calendar: "校历",
-    settings: "设置",
-    bookmarks: "书签管理器",
-    history: "浏览历史",
-    downloads: "下载",
-    reading: "稍后阅读",
-    automation: "高级设置",
-  };
-  return t(titles[tab.url.slice(5).split("/")[0]] || tab.title);
+  const group = (...items: string[]) =>
+    `<section class="menu-group">${items.join("")}</section>`;
+  return (
+    group(
+      item("reload", "刷新", "reload"),
+      item(
+        "copy",
+        "复制标签页",
+        "duplicate",
+        "",
+        tab.url.startsWith("chrome://extensions/"),
+      ),
+      state.private ? "" : item("external", "移至新窗口", "detach"),
+      item("pin", tab.pinned ? "取消固定" : "固定标签页", "pin"),
+      item(
+        tab.muted ? "volume" : "mute",
+        tab.muted ? "取消静音" : "静音标签页",
+        "mute",
+      ),
+    ) +
+    group(
+      item("close", "关闭标签页", "close-tab", "Ctrl+W"),
+      item(
+        "close",
+        "关闭其他标签页",
+        "close-others",
+        "",
+        !closeTargets(state.tabs, tab.id, false).length,
+      ),
+      item(
+        "close",
+        "关闭右侧标签页",
+        "close-right",
+        "",
+        !closeTargets(state.tabs, tab.id, true).length,
+      ),
+      state.recently_closed?.length
+        ? item("history", "重新打开关闭的标签", "restore", "Ctrl+Shift+T")
+        : "",
+    )
+  );
 }
 function tabList() {
-  return `<div class="surface-heading"><h2>${t("搜索标签页")}</h2><button class="iconbutton" data-cmd="close">${icon("close")}</button></div><label class="surface-search">${icon("search")}<input id="tab-search" placeholder="${t("搜索标签页")}"></label><div class="surface-tabs">${state.tabs.map((tab) => `<button data-activate="${tab.id}" data-search="${esc((tabTitle(tab) + " " + tab.title + " " + tab.url).toLowerCase())}">${icon(tab.url.startsWith("gc://") ? "home" : "globe")}<span data-user-content><b>${esc(tabTitle(tab))}</b><small>${state.private && tab.url === "gc://home" ? "" : esc(tab.url)}</small></span></button>`).join("")}</div>`;
+  return `<div class="surface-heading"><h2>${t("搜索标签页")}</h2><button class="iconbutton" data-cmd="close">${icon("close")}</button></div><label class="surface-search">${icon("search")}<input id="tab-search" placeholder="${t("搜索标签页")}"></label><div class="surface-tabs">${state.tabs.map((tab) => `<button data-activate="${tab.id}" data-search="${esc((tabTitle(tab, state.private) + " " + tab.title + " " + tab.url).toLowerCase())}">${icon(tab.url.startsWith("gc://") ? "home" : "globe")}<span data-user-content><b>${esc(tabTitle(tab, state.private))}</b><small>${state.private && tab.url === "gc://home" ? "" : esc(tab.url)}</small></span></button>`).join("")}</div>`;
 }
+
+function showExtensions(app: HTMLElement) {
+  const tab = target();
+  const web = /^https?:\/\//.test(tab.url);
+  app.innerHTML = `<div class="surface-heading"><h2>${t("扩展程序")}</h2>
+    <button class="iconbutton" data-cmd="close" aria-label="${t("关闭")}">${icon("close")}</button></div>
+    <div class="extension-list">${extensionList(state.prefs, tab.url)}<div id="chrome-extensions"></div></div>
+    <section class="menu-group extension-actions">
+      ${item("settings", "管理内置扩展", "addons")}
+      ${state.native ? item("extensions", "管理 Chrome 扩展", "extensions") : ""}
+      ${state.native && web ? item("external", "在扩展兼容窗口打开", "compatible") : ""}
+    </section>`;
+  if (state.native) void loadChromeExtensions(app);
+}
+
+async function loadChromeExtensions(app: HTMLElement) {
+  const list = app.querySelector<HTMLElement>("#chrome-extensions")!;
+  try {
+    const { result } = await api("ui.extensions.list");
+    if (!Array.isArray(result)) throw Error();
+    for (const entry of result) {
+      if (typeof entry?.name !== "string" || !/^[a-p]{32}$/.test(entry.id))
+        continue;
+      const button = document.createElement("button");
+      button.className = "extension-row";
+      button.dataset.cmd = "extensions";
+      button.dataset.extensionId = entry.id;
+      button.innerHTML = `<span class="addon-icon">${icon("extensions")}</span><span><b data-user-content>${esc(entry.name)}</b><small>${tr("Chrome 扩展详情", "Chrome extension details")}</small></span>${icon("chevron")}`;
+      list.append(button);
+    }
+  } catch {
+    list.className = "extension-empty";
+    list.textContent = tr(
+      "Chrome 扩展列表暂时不可用",
+      "Chrome extensions unavailable",
+    );
+  }
+  if (!list.isConnected) return;
+  const height = panelSize("extensions", state).height + list.offsetHeight;
+  if (height === innerHeight) return;
+  void api("ui.popup.fit", { kind: "extensions", height }).catch(showError);
+}
+
 function render() {
   const app = document.querySelector<HTMLElement>("#app")!;
   setLanguage(state.prefs.language);
@@ -145,6 +226,14 @@ function render() {
         ? "dark"
         : "light"
       : state.prefs.theme;
+  if (surfaceKind === "addons") {
+    mountMedia(app, state, target());
+    return;
+  }
+  if (surfaceKind === "extensions") {
+    showExtensions(app);
+    return;
+  }
   app.innerHTML =
     surfaceKind === "menu"
       ? `<div id="browser-menu">${menuView()}</div>`
@@ -197,15 +286,16 @@ async function close() {
     await api("browser.find", { stop: true, tab_id: target().id });
   void api("ui.popup.close").catch(() => {});
 }
-async function open(kind: string, height = 480, width = 360) {
-  if (!surfaceKind) await close();
-  void api("ui.popup.open", {
+async function open(kind: string) {
+  if (!surfaceKind) {
+    await close();
+    return window.__GC_OPEN_POPUP__?.(kind);
+  }
+  await api("ui.popup.open", {
     kind,
-    width,
-    height,
-    y: 88,
+    ...panelSize(kind, state),
     tab_id: target().id,
-  }).catch(showError);
+  });
 }
 async function find(next = false, forward = true) {
   const text = (document.querySelector("#find-text") as HTMLInputElement).value;
@@ -218,8 +308,13 @@ async function find(next = false, forward = true) {
   });
 }
 export async function startSurface() {
+  if (surfaceKind === "address") return startAddressSurface();
   document.body.dataset.surface = surfaceKind;
   state = await api("state");
+  if (surfaceKind === "tab" && !state.tabs.some((t) => t.id === targetID)) {
+    await close();
+    return;
+  }
   render();
   document
     .querySelector<HTMLInputElement>(
@@ -255,11 +350,8 @@ export async function startSurface() {
   setInterval(async () => {
     try {
       const next = await api("state");
-      const downloadsChanged =
-        surfaceKind === "downloads" &&
-        JSON.stringify(state.downloads) !== JSON.stringify(next.downloads);
+      if (surfaceKind === "downloads") syncDownloads(state, next);
       state = next;
-      if (downloadsChanged) render();
       if (surfaceKind === "find") {
         document.querySelector("#find-count")!.textContent =
           `${state.find?.active || 0}/${state.find?.count || 0}`;
@@ -270,7 +362,7 @@ export async function startSurface() {
 
 function bindActions(root: HTMLElement) {
   root.addEventListener("keydown", (e) => {
-    if (!surfaceKind || surfaceKind === "menu") {
+    if (!surfaceKind || ["menu", "tab", "extensions"].includes(surfaceKind)) {
       if (
         e.key === "ArrowLeft" &&
         document.querySelector("#menu-tools:not([hidden])")
@@ -291,7 +383,7 @@ function bindActions(root: HTMLElement) {
         e.preventDefault();
         const buttons = [
           ...root.querySelectorAll<HTMLButtonElement>("button"),
-        ].filter((b) => b.offsetHeight);
+        ].filter((b) => b.offsetHeight && !b.disabled);
         const current = buttons.findIndex((b) => b === document.activeElement);
         const index =
           e.key === "ArrowDown"
@@ -351,8 +443,9 @@ function bindActions(root: HTMLElement) {
           action: b.dataset.download,
           id: b.dataset.id,
         });
-        state = await api("state");
-        render();
+        const next = await api("state");
+        syncDownloads(state, next);
+        state = next;
         return;
       }
       const cmd = b.dataset.cmd;
@@ -361,21 +454,13 @@ function bindActions(root: HTMLElement) {
         switchMenu(cmd === "more");
         return;
       }
+      if (surfaceKind === "tab") {
+        state = await api("state");
+        if (!state.tabs.some((t) => t.id === targetID)) return void close();
+      }
       const tab = target();
       if (["menu", "account", "bookmark", "tabs", "find"].includes(cmd)) {
-        await open(
-          cmd,
-          cmd === "find"
-            ? 62
-            : cmd === "account"
-              ? 340
-              : cmd === "bookmark"
-                ? 340
-                : cmd === "tabs"
-                  ? 450
-                  : 660,
-          cmd === "find" ? 430 : 360,
-        );
+        await open(cmd);
         return;
       }
       if (cmd === "new-window" || cmd === "new-private") {
@@ -407,18 +492,43 @@ function bindActions(root: HTMLElement) {
         await find(true, false);
         return;
       }
+      if (cmd === "extension-list" || cmd === "media") {
+        await open(cmd === "media" ? "addons" : "extensions");
+        return;
+      }
+      if (cmd === "addons" || cmd === "canvas" || cmd === "grades") {
+        const course = currentCourse(tab.url);
+        const url =
+          cmd === "addons"
+            ? "gc://settings/addons"
+            : cmd === "canvas"
+              ? "https://oc.sjtu.edu.cn/"
+              : "https://oc.sjtu.edu.cn/courses" +
+                (course ? "/" + course + "/grades" : "");
+        const existing = state.tabs.find((row) => row.url === url);
+        if (existing)
+          await api("browser.tabs", {
+            action: "activate",
+            tab_id: existing.id,
+          });
+        else if (cmd === "addons" && tab.url === "gc://home")
+          await api("browser.navigate", { url });
+        else await api("browser.tabs", { action: "create", url });
+        await close();
+        return;
+      }
       if (cmd === "extensions" || cmd === "compatible") {
         await api(
           cmd === "extensions"
             ? "ui.extensions.open"
             : "ui.extensions.compatible",
-          { tab_id: tab.id },
+          { tab_id: tab.id, id: b.dataset.extensionId },
         );
         await close();
         return;
       }
       if (cmd === "login") {
-        void api("auth.open").catch(showError);
+        void api("auth.open", { fresh: true }).catch(showError);
         return;
       }
       if (cmd === "sync") {
@@ -464,21 +574,15 @@ function bindActions(root: HTMLElement) {
           url: "gc://home",
         });
       } else if (cmd === "close-others" || cmd === "close-right") {
-        const index = state.tabs.findIndex((t) => t.id === tab.id);
-        for (const row of state.tabs.filter(
-          (r, i) =>
-            !r.pinned &&
-            r.id !== tab.id &&
-            (cmd === "close-others" || i > index),
-        ))
-          await api("browser.tabs", { action: "close", tab_id: row.id });
+        await api("browser.tabs", { action: cmd, tab_id: tab.id });
       } else if (["print", "devtools"].includes(cmd))
         await api("browser." + cmd, { tab_id: tab.id });
       else if (cmd === "reload")
         await api("browser.navigate", { action: "reload", tab_id: tab.id });
       else if (cmd === "fullscreen") await api("window.fullscreen");
       else if (cmd === "exit") {
-        await api("window.close");
+        if (!surfaceKind) await close();
+        await api(state.private ? "window.close" : "window.quit");
         return;
       } else if (
         [

@@ -1,6 +1,5 @@
-// Exercises real native input, Chromium DevTools, PDF print preview and MV3 loading.
 import { chromium } from "playwright-core";
-import { waitForShell } from "./fixtures/shell.mjs";
+import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -9,11 +8,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const dir = await mkdtemp(join(tmpdir(), "gc-tools-native-"));
+const dir = await mkdtemp(join(tmpdir(), "gc-tabs-native-"));
 const profile = join(dir, "profile");
-const extension = join(dir, "extension");
 await mkdir(profile);
-await mkdir(extension);
 await writeFile(
   join(profile, "preferences.json"),
   JSON.stringify({
@@ -22,36 +19,9 @@ await writeFile(
     dashboard_version: 2,
   }),
 );
-await writeFile(
-  join(extension, "manifest.json"),
-  JSON.stringify({
-    manifest_version: 3,
-    name: "GC MV3 local test",
-    version: "1.0",
-    permissions: ["storage"],
-    host_permissions: ["http://127.0.0.1/*"],
-    background: { service_worker: "background.js" },
-    content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["content.js"] }],
-    action: { default_popup: "popup.html" },
-  }),
-);
-await writeFile(
-  join(extension, "background.js"),
-  "chrome.runtime.onMessage.addListener((m,s,reply)=>{if(m.type==='gc-probe'){chrome.storage.local.get('gcProbe',x=>reply({worker:'ready',value:x.gcProbe}));return true;}});",
-);
-await writeFile(
-  join(extension, "content.js"),
-  "chrome.storage.local.set({gcProbe:'stored'},()=>{chrome.storage.local.get('gcProbe',x=>{if(x.gcProbe==='stored'){document.documentElement.dataset.gcExtension='content-storage-ready';chrome.runtime.sendMessage({type:'gc-probe'},r=>{if(r?.worker==='ready'&&r.value==='stored')document.documentElement.dataset.gcWorker='ready';});}});});",
-);
-await writeFile(
-  join(extension, "popup.html"),
-  "<html><body><h1>GC extension action</h1></body></html>",
-);
 const site = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html;charset=utf-8");
-  res.end(
-    "<!doctype html><title>GC printing and tools fixture</title><style>section{break-before:page}</style><h1>GC PRINT WEB FIRST</h1><p>Print the actual page.</p><section><h2>GC PRINT WEB SECOND</h2></section>",
-  );
+  res.end("<!doctype html><title>Tab transfer</title><h1>Tab transfer</h1>");
 });
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 const origin = "http://127.0.0.1:" + site.address().port;
@@ -61,7 +31,6 @@ const port = portServer.address().port;
 await new Promise((r) => portServer.close(r));
 const bin = process.env.GC_BROWSER_BINARY || join(root, "target/debug/gesus");
 let proc, browser, shell, control;
-let pdfPath;
 const errors = [];
 const pages = () => browser.contexts().flatMap((c) => c.pages());
 async function until(fn, label) {
@@ -95,14 +64,13 @@ async function detach() {
   await browser.close();
   browser = null;
 }
-async function launch(output) {
-  pdfPath = join(dir, output);
+async function launch() {
   proc = spawn(
     bin,
     [
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--disable-gpu",
-      "--ozone-platform=x11",
+      ...(process.platform === "linux" ? ["--ozone-platform=x11"] : []),
       "--force-device-scale-factor=1",
     ],
     {
@@ -111,8 +79,6 @@ async function launch(output) {
         ...process.env,
         LD_LIBRARY_PATH: dirname(bin),
         GESUS_PROFILE: profile,
-        GC_EXTENSION_TEST_DIRECTORY: extension,
-        GC_PRINT_TEST_PATH: pdfPath,
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -146,15 +112,7 @@ async function launch(output) {
     }
   }, "debug frontend");
 }
-async function stop() {
-  await api("window.close");
-  await until(() => proc.exitCode !== null, "clean close with native windows");
-  assert.equal(proc.exitCode, 0);
-  await browser?.close().catch(() => {});
-  browser = null;
-}
-// Native window creation/destruction can finish before the renderer redraws
-// its strip. Never measure pointer coordinates against the previous order.
+// Wait for the renderer to reflect the native tab order.
 async function waitForTabStrip(page, windowId) {
   const { active, tabs } = await api("state", { window_id: windowId });
   await page.waitForFunction(
@@ -174,29 +132,8 @@ async function nativeReady(prefix) {
   await attach();
   return until(() => pages().find((p) => p.url().startsWith(prefix)), prefix);
 }
-async function printPage(id, name) {
-  await detach();
-  await api("browser.print", { tab_id: id });
-  const print = await nativeReady("chrome://print");
-  await print.getByRole("button", { name: "Save", exact: true }).waitFor();
-  await until(
-    () => print.getByRole("button", { name: "Save", exact: true }).isEnabled(),
-    "preview ready",
-  );
-  execFileSync("import", ["-window", "root", join(dir, name + "-preview.png")]);
-  await print.getByRole("button", { name: "Save", exact: true }).click();
-  await until(async () => {
-    try {
-      return (await readFile(pdfPath)).subarray(0, 5).toString() === "%PDF-";
-    } catch {
-      return false;
-    }
-  }, "native Save as PDF");
-  const text = execFileSync("pdftotext", [pdfPath, "-"], { encoding: "utf8" });
-  return text;
-}
 try {
-  await launch("unused.pdf");
+  await launch();
   assert(
     !pages().some((p) => !p.url() || p.url() === "about:blank"),
     "Unexpected blank Chromium target",
@@ -260,9 +197,7 @@ try {
   );
   await manager.locator("extensions-manager").waitFor();
   const id = (await api("state", { window_id: 1 })).active;
-  // A DOM click alone can pass when Chrome paints at (0,0) and the
-  // visible switch actually covers the window's close button. Compare the
-  // physical screen at the target before and after a real window click.
+  // Compare screen pixels at the native switch hit point.
   const toggle = manager.locator("extensions-toolbar #devMode");
   await toggle.waitFor();
   async function physicalToggle(expected) {
@@ -291,27 +226,30 @@ try {
       x: Math.round(x + box.width / 2),
       y: Math.round(y + box.height / 2),
     };
-    // Let the OS cursor reach the resized Chrome view before pressing. Check
-    // the real native hit target and issue exactly one click.
     await api("debug.pointer", { ...point, move_only: true });
     await until(
       () => toggle.evaluate((el) => el.matches(":hover")),
       "native pointer over developer switch",
     );
-    const before = crop();
+    const before =
+      process.platform === "linux" ? crop() : await toggle.screenshot();
     await api("debug.pointer", point);
     await until(
       () => toggle.evaluate((el, wanted) => el.checked === wanted, expected),
       "native developer switch",
     );
     await manager.waitForTimeout(360);
-    const after = crop();
-    assert.equal(before.length, after.length);
-    assert(
-      before.filter((val, i) => Math.abs(val - after[i]) > 20).length >
-        before.length / 12,
-      "Developer switch must paint where it receives mouse input",
-    );
+    if (process.platform === "linux") {
+      const after = crop();
+      assert.equal(before.length, after.length);
+      assert(
+        before.filter((val, i) => Math.abs(val - after[i]) > 20).length >
+          before.length / 12,
+        "Developer switch must paint where it receives mouse input",
+      );
+    } else {
+      assert.notDeepEqual(before, await toggle.screenshot());
+    }
     assert.equal((await api("state")).active, id);
   }
   await physicalToggle(true);
@@ -383,7 +321,8 @@ try {
     (await api("debug.window", { window_id: 1 })).native_windows.length,
     0,
   );
-  execFileSync("import", ["-window", "root", join(dir, "store-tab.png")]);
+  if (process.platform === "linux")
+    execFileSync("import", ["-window", "root", join(dir, "store-tab.png")]);
   await api("browser.tabs", { action: "activate", tab_id: id, window_id: 1 });
   await until(
     async () =>
@@ -391,14 +330,13 @@ try {
       String(id),
     "manager tab active",
   );
-  await new Promise((r) => setTimeout(r, 300));
-  execFileSync("import", [
-    "-window",
-    "root",
-    join(dir, "embedded-extensions.png"),
-  ]);
+  if (process.platform === "linux")
+    execFileSync("import", [
+      "-window",
+      "root",
+      join(dir, "embedded-extensions.png"),
+    ]);
 
-  // Check every internal route with the manager still attached in the background.
   await api("browser.tabs", { action: "activate", tab_id: 1, window_id: 1 });
   for (const name of [
     "home",
@@ -428,7 +366,6 @@ try {
     assert.equal(layout.shell.width, layout.window.width);
     assert(await shell.locator("#address").isVisible());
   }
-  // Reordering uses an opaque drag payload, never text/plain tab:1.
   await api("browser.tabs", {
     action: "activate",
     tab_id: first.tab_id,
@@ -504,7 +441,6 @@ try {
   }).then((r) => r.json());
   assert(bad.error);
   web = pages().find((p) => p.url() === origin + "/state");
-  // Cross-window drop invokes the same live transfer path; form/JS state survive.
   const again = await api("browser.tabs", {
     action: "detach",
     tab_id: first.tab_id,
@@ -575,7 +511,6 @@ try {
   );
   assert.equal(await web.locator("#preserve").inputValue(), "keep this value");
   assert.equal(await web.evaluate(() => window.gesusTransfer), "preserved");
-  // A normal physical tab click must keep working after installing tab dragging.
   await waitForTabStrip(shell, 1);
   const tab = shell.locator(`#tabs [data-tab="${third.tab_id}"]`);
   await tab.click({ trial: true });
@@ -590,7 +525,6 @@ try {
     "physical tab activation",
   );
   await waitForTabStrip(shell, 1);
-  // Dragging beyond the window creates a bounded window, rather than a navigation.
   const dragOut = await shell
     .locator(`[data-tab="${first.tab_id}"]`)
     .boundingBox();
@@ -625,7 +559,6 @@ try {
     async () => (await api("state", { window_id: 1 })).windows.length === 1,
     "drag-out window merged back",
   );
-  // Closing the first window must keep a second, independently usable window alive.
   const last = await api("window.new", { window_id: 1 });
   await until(
     async () =>
@@ -644,19 +577,6 @@ try {
   await browser.close().catch(() => {});
   browser = null;
   assert.deepEqual(errors, []);
-  console.log(
-    "Physical developer switch, docked and resized extensions tab, Store managed tab and live detach/merge passed. Evidence: " +
-      dir,
-  );
-} catch (error) {
-  console.log("Failure with process exit", proc?.exitCode, "evidence", dir);
-  await new Promise((r) => setTimeout(r, 200));
-  try {
-    console.log("Server alive", (await fetch(control.url)).status);
-  } catch (e) {
-    console.log("Server dead", String(e));
-  }
-  throw error;
 } finally {
   await browser?.close().catch(() => {});
   if (proc?.exitCode === null) proc.kill();

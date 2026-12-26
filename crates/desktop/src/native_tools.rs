@@ -1,6 +1,59 @@
 use super::*;
 
 impl Engine {
+    pub(super) fn list_extensions(&mut self, reply: Reply) {
+        let host = self
+            .extensions_view
+            .as_ref()
+            .and_then(|view| view.browser())
+            .filter(|b| {
+                b.main_frame().is_some_and(|frame| {
+                    gesus_core::is_extensions_url(&CefString::from(&frame.url()).to_string())
+                })
+            })
+            .and_then(|b| b.host());
+        let Some(host) = host else {
+            let _ = reply.send(json!({"error":"扩展管理器尚未就绪"}));
+            return;
+        };
+        let Some(observer) = host.add_dev_tools_message_observer(Some(&mut DevObserver::new()))
+        else {
+            let _ = reply.send(json!({"error":"扩展列表暂时不可用"}));
+            return;
+        };
+        let expression = r#"new Promise(resolve => chrome.developerPrivate.getExtensionsInfo(
+            {includeDisabled: false, includeTerminated: false},
+            items => resolve(items.filter(x => x.state === 'ENABLED' && x.type === 'EXTENSION')
+                .map(({id, name}) => ({id, name})))
+        ))"#;
+        self.send_cdp(
+            &host,
+            "Runtime.evaluate",
+            json!({
+                "expression": expression, "returnByValue": true, "awaitPromise": true
+            }),
+            reply,
+            resources::Read::Standard,
+            Some(observer),
+        );
+    }
+
+    pub(super) fn open_extensions(&mut self, id: &str) -> Result<u32, String> {
+        let mut url = "chrome://extensions/".to_owned();
+        if !id.is_empty() {
+            if id.len() != 32 || !id.bytes().all(|b| (b'a'..=b'p').contains(&b)) {
+                return Err("扩展 ID 无效".into());
+            }
+            url.push_str("?id=");
+            url.push_str(id);
+        }
+        let tab = self.create_tab(&url)?;
+        if self.tabs[&tab].url != url {
+            self.load(tab, &url)?;
+        }
+        Ok(tab)
+    }
+
     pub(super) fn page_browser(&self, id: u32) -> Option<Browser> {
         let tab = self.tabs.get(&id)?;
         if tab.url.starts_with("gc://") {

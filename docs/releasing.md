@@ -25,18 +25,17 @@ Apple bundle fields use the numeric base version. The full version is recorded i
 ## Pipeline
 
 1. Validate the tag and look for a successful push CQ on the same commit. Run a full CQ if no reusable run exists.
-2. Build the UI once. Compile x64 and arm64 on native Linux, macOS and Windows runners. Check architecture, launch with a temporary profile, render a local page and verify the MCP version.
-3. Merge macOS slices, including CEF and helper processes. Preserve both architectures’ V8 snapshots and WebUI caches and apply ad hoc signatures. Validate the universal application on Apple Silicon.
-4. Check the inventory of eight packages, generate `SHA256SUMS.txt` and `release-manifest.json`, and request build provenance attestations.
-5. Upload to a draft, verify the server digests and publish. A retry can resume a matching draft. The publisher rejects conflicting assets and existing public releases.
+2. Build the desktop UI once. Compile each target below and run the package smoke test.
+3. Build Windows installers from the staging ZIPs. Verify the seven release packages and generate `SHA256SUMS.txt`, `release-manifest.json` and provenance attestations.
+4. Upload the assets to a draft, verify the server digests and publish. Retries resume a matching draft. Conflicting assets or an existing public release stop publication.
 
-| Platform     | Architectures | Artifacts   |
-| ------------ | ------------- | ----------- |
-| Ubuntu 24.04 | x64, arm64    | DEB, tar.gz |
-| Windows      | x64, arm64    | ZIP         |
-| macOS        | Universal     | DMG, ZIP    |
+| Platform     | Architectures | Release files |
+| ------------ | ------------- | ------------- |
+| Ubuntu 24.04 | x64, arm64    | DEB, tar.gz   |
+| Windows      | x64, arm64    | Setup.exe     |
+| macOS        | arm64         | DMG           |
 
-Package names use the version without the leading `v`. A single `Gesus_0.0.1-beta1_macOS.dmg` supports both Mac architectures. Open it and drag `Gesus.app` to `Applications`. The build mounts the finished image read-only and checks the shortcut and app signature. Linux and Windows packages include the architecture, as in `Gesus_0.0.1-beta1_linux_amd64.deb` and `Gesus_0.0.1-beta1_windows_arm64.zip`. Extract the entire Windows ZIP before running `gesus.exe`.
+File names use the tag without the leading `v`, for example `Gesus_0.0.1_macOS_arm64.dmg`. On macOS, drag `Gesus.app` to `Applications`. On Windows, run the installer for your processor.
 
 The publish job needs write access to contents, OIDC tokens and attestations. Add release notes in `docs/releases/<tag>.md` or let GitHub generate them using `.github/release.yml`. The publisher appends download links for each platform. Windows binaries are unsigned. macOS builds lack Developer ID notarization. Updates require manual installation.
 

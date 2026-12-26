@@ -15,10 +15,14 @@ A desktop browser for students at Shanghai Jiao Tong University's Global College
 - Add **Second classroom** to see upcoming events and your labor hours. Use the gear to rank events by interests and availability. Select the hours chart to inspect the transcript by category and activity.
 - Check Minhang dining availability directly on the dashboard. Between meals, explore yesterday’s floor traffic and peak times.
 - Pick campus shortcuts including [Atlas](https://atlas.gcers.org/), Canvas and MyDegree. Existing profiles keep their selection. Use **Customize shortcuts → Reset shortcuts** to restore the defaults.
-- Add local tasks without signing in. Edit their titles and due dates, check them off or delete them. Sign in through jAccount to sync Canvas. Dismissing an announcement hides it on this device. **Restore dismissed announcements** brings it back. Canvas submissions and read receipts stay under Canvas control.
+- Add local tasks without signing in. Edit their titles and due dates, check them off or delete them. To sync Canvas, enable campus services and [sign in](docs/campus.md#sign-in) from the account button or a Canvas tab. Dismissing an announcement hides it on this device. **Restore dismissed announcements** brings it back. Canvas submissions and read receipts stay under Canvas control.
 - Move the pointer over Longbin Hall to change the viewing angle. The drawing respects reduced motion and has a pause button.
 
 Screenshots use sample data. [Second classroom](docs/screenshots/activities.png) · [Labor hours](docs/screenshots/hours.png) · [Between meals](docs/screenshots/dining-zh.png) · [Dark appearance](docs/screenshots/dashboard-dark.png)
+
+## Built-in extensions
+
+Click the puzzle icon to see enabled extensions. Choose [**Manage built-ins**](docs/built-ins.md) to configure Canvas, jAccount shortcuts and media tools, or **Manage Chrome extensions** for installed extensions. On a web page, choose **Media tools** to change playback speed, download media or export frames as a ZIP.
 
 ## Running from source
 
@@ -53,6 +57,6 @@ See [Architecture](docs/architecture.md) for the data boundaries and [Connecting
 
 ## Distribution
 
-See [GitHub Releases](https://github.com/Tech-JI/Gesus/releases) for available builds. The [release workflow](docs/releasing.md) targets Ubuntu x64 and arm64, Windows x64 and arm64, and universal macOS. Updates require a manual download. macOS builds use ad hoc signatures and Windows builds are unsigned.
+See [GitHub Releases](https://github.com/Tech-JI/Gesus/releases) for available builds. The [release workflow](docs/releasing.md) targets Ubuntu x64 and arm64, Windows x64 and arm64, and macOS on Apple Silicon. Updates require a manual download. macOS builds use ad hoc signatures and Windows builds are unsigned.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)

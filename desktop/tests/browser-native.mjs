@@ -1,6 +1,7 @@
-// Real native browser operations against a local website and temporary profile.
+import { tabMenuChecks, downloadChecks } from "./fixtures/browser-checks.mjs";
+import { checkConsentTyping, checkMenuExit } from "./fixtures/mac-windows.mjs";
 import { chromium } from "playwright-core";
-import { waitForShell } from "./fixtures/shell.mjs";
+import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, mkdir } from "node:fs/promises";
@@ -79,7 +80,7 @@ async function launch() {
   proc = spawn(
     bin,
     [
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--disable-gpu",
       "--force-device-scale-factor=1",
       "--ozone-platform=x11",
@@ -110,7 +111,9 @@ async function launch() {
       return false;
     }
   }, "launch");
-  shell = await waitForShell(browser);
+  shell = await waitForShell(browser, {
+    acceptCampus: process.platform !== "darwin",
+  });
   shell.on("pageerror", (e) => errors.push(e.message));
   await shell.locator("#address").waitFor();
 }
@@ -121,11 +124,12 @@ async function stop() {
   await browser.close().catch(() => {});
   browser = null;
 }
-async function click(page, selector, surface = false) {
+async function click(page, selector, surface = false, button = "left") {
   const box = await until(() => page.locator(selector).boundingBox(), selector);
   const state = await api("debug.window");
   const offset = surface ? state.popup.rect : { x: 0, y: 0 };
   await api("debug.pointer", {
+    button,
     x: Math.round(box.x + box.width / 2 + offset.x),
     y: Math.round(box.y + box.height / 2 + offset.y),
   });
@@ -153,7 +157,11 @@ async function route(url) {
 }
 try {
   await launch();
+  if (process.platform === "darwin")
+    await checkConsentTyping({ shell, click, api, until });
   assert.equal((await api("state")).prefs.sidebar.visible, false);
+  if (process.platform === "darwin")
+    await tabMenuChecks({ shell, api, until, popup, click, browser, origin });
   const layout = await shell.evaluate(() => ({
     tabs: document.querySelector("#tabs").getBoundingClientRect().toJSON(),
     toolbar: document
@@ -169,6 +177,7 @@ try {
   assert.equal(layout.tabs.height, 40);
   assert.equal(layout.toolbar.y, 40);
   assert.equal(layout.content.y, 86);
+  const windowWidth = await shell.evaluate(() => innerWidth);
   await shell.evaluate(() => document.fonts.ready);
   assert(
     (
@@ -199,6 +208,31 @@ try {
       String(tab_id),
     "shell tab state",
   );
+  await click(shell, "#address");
+  const address = shell.locator("#address");
+  await address.fill("ca");
+  const suggestions = await popup("address");
+  await suggestions.locator("#address-option-1").waitFor();
+  const popupState = await api("debug.window");
+  assert.equal(
+    popupState.popup.rect.width,
+    Math.round((await shell.locator("#address-form").boundingBox()).width),
+  );
+  assert(popupState.views.some((v) => v.id === tab_id && v.visible));
+  assert(
+    await address.evaluate(
+      (el) => document.hasFocus() && el === document.activeElement,
+    ),
+  );
+  await shell.keyboard.type("n");
+  await shell.keyboard.press("ArrowDown");
+  await suggestions
+    .locator('#address-option-1[aria-selected="true"]')
+    .waitFor();
+  assert.equal(await address.inputValue(), "https://oc.sjtu.edu.cn/");
+  await shell.keyboard.press("Escape");
+  await until(async () => !(await api("debug.window")).popup, "address close");
+  assert.equal(await address.inputValue(), "can");
   await click(shell, '[data-action="menu"]');
   const readingMenu = await popup("menu");
   await click(readingMenu, '[data-cmd="reading-add"]', true);
@@ -247,7 +281,7 @@ try {
   );
   assert.equal(
     await shell.evaluate(() => innerWidth),
-    1380,
+    windowWidth,
     "Web zoom must not rescale browser chrome",
   );
   await click(menu, '[data-cmd="find"]', true);
@@ -303,25 +337,7 @@ try {
       ),
     "slow transfer",
   );
-  await api("browser.downloads", { action: "pause", id: slow.id });
-  await until(
-    async () =>
-      (await api("state")).downloads.find((d) => d.id === slow.id)?.paused,
-    "pause download",
-  );
-  await api("browser.downloads", { action: "resume", id: slow.id });
-  await until(
-    async () =>
-      (await api("state")).downloads.find((d) => d.id === slow.id)?.received >
-      slow.received,
-    "resume download",
-  );
-  await api("browser.downloads", { action: "cancel", id: slow.id });
-  await until(
-    async () =>
-      (await api("state")).downloads.find((d) => d.id === slow.id)?.canceled,
-    "cancel download",
-  );
+  await downloadChecks({ shell, api, until, popup, click, web, slow });
   await route("gc://downloads");
   await shell.locator(".download-card").first().waitFor();
   assert.equal(await shell.locator(".download-card").count(), 3);
@@ -412,9 +428,13 @@ try {
   await api("browser.tabs", { action: "mute", tab_id });
   assert((await api("state")).tabs.find((t) => t.id === tab_id).pinned);
   assert((await api("state")).tabs.find((t) => t.id === tab_id).muted);
-  await stop();
+  if (process.platform === "darwin")
+    await checkMenuExit({ shell, api, browser, proc, click });
+  else await stop();
   await launch();
   const saved = await api("state");
+  if (process.platform === "darwin")
+    assert.equal(saved.prefs.notes, "Last edit before menu exit");
   assert.equal(saved.prefs.language, "en-US");
   assert.equal(saved.prefs.font_size, 20);
   assert.equal(saved.prefs.download_directory, downloads);
@@ -496,10 +516,6 @@ try {
   );
   assert.deepEqual(errors, []);
   await stop();
-  console.log(
-    "Native anchored menus, visible web content, zoom/find, bookmark folders, safe duplicate filenames, download pause/resume/cancel/history, language, theme and restart passed. Evidence: " +
-      profile,
-  );
 } finally {
   await browser?.close().catch(() => {});
   if (proc?.exitCode === null) proc.kill();

@@ -1,6 +1,6 @@
-// Exercises real native input, Chromium DevTools, PDF print preview and MV3 loading.
 import { chromium } from "playwright-core";
-import { waitForShell } from "./fixtures/shell.mjs";
+import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
+import { checkMacWindow } from "./fixtures/mac-windows.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -18,6 +18,8 @@ await writeFile(
   join(profile, "preferences.json"),
   JSON.stringify({
     language: "en-US",
+    auto_update_check: false,
+    ...(process.platform === "darwin" ? { campus_consent: false } : {}),
     browser_ui_version: 1,
     dashboard_version: 2,
   }),
@@ -29,9 +31,9 @@ await writeFile(
     name: "GC MV3 local test",
     version: "1.0",
     permissions: ["storage"],
-    host_permissions: ["http://*/*"],
+    host_permissions: ["http://127.0.0.1/*"],
     background: { service_worker: "background.js" },
-    content_scripts: [{ matches: ["http://*/*"], js: ["content.js"] }],
+    content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["content.js"] }],
     action: { default_popup: "popup.html" },
   }),
 );
@@ -100,7 +102,7 @@ async function launch(output) {
   proc = spawn(
     bin,
     [
-      "--remote-debugging-port=" + port,
+      ...testBrowserArgs(port),
       "--disable-gpu",
       "--ozone-platform=x11",
       "--force-device-scale-factor=1",
@@ -189,10 +191,141 @@ async function printPage(id, name) {
   const text = execFileSync("pdftotext", [pdfPath, "-"], { encoding: "utf8" });
   return text;
 }
-try {
+async function macExtensions() {
+  const checkPage = async (enabled) => {
+    const { tab_id } = await api("browser.tabs", {
+      action: "create",
+      url: origin,
+    });
+    await until(async () => {
+      const { result } = await api("ui.extensions.list");
+      return (
+        result.some((item) => item.name === "GC MV3 local test") === enabled
+      );
+    }, "enabled Chrome extensions");
+    const web = await until(
+      () => pages().find((p) => p.url() === origin + "/"),
+      "test page",
+    );
+    await web.locator("h1").waitFor({ timeout: 4000 });
+    await web.waitForLoadState("load");
+    if (enabled)
+      await web.waitForFunction(
+        () =>
+          document.documentElement.dataset.gcWorker === "ready" &&
+          document.documentElement.dataset.gcExtension ===
+            "content-storage-ready",
+        null,
+        { timeout: 5000 },
+      );
+    assert.equal(
+      await web.evaluate(
+        () => document.documentElement.dataset.gcInjected === "yes",
+      ),
+      enabled,
+    );
+    assert.equal(
+      await shell.evaluate(() => document.documentElement.dataset.gcInjected),
+      undefined,
+    );
+    await api("browser.tabs", { action: "close", tab_id });
+    await until(() => web.isClosed(), "test page closed");
+    await checkMacWindow(api);
+  };
+  const openManager = async () => {
+    const { tab_id } = await api("ui.extensions.open");
+    const manager = await until(
+      () => pages().find((p) => p.url().startsWith("chrome://extensions")),
+      "extensions manager",
+    );
+    manager.setDefaultTimeout(5000);
+    const toggle = async (control, enabled) => {
+      await control.scrollIntoViewIfNeeded();
+      assert.equal(await control.evaluate((el) => el.checked), !enabled);
+      const rect = await until(async () => {
+        const layout = await api("debug.window");
+        const view = layout.views.find((v) => v.id === tab_id);
+        if (!view?.visible) return;
+        assert.deepEqual(view.rect, layout.requested);
+        return view.rect;
+      }, "manager visible");
+      const box = await control.boundingBox();
+      await api("debug.pointer", {
+        x: Math.round(rect.x + box.x + box.width / 2),
+        y: Math.round(rect.y + box.y + box.height / 2),
+      });
+      await until(
+        () => control.evaluate((el) => el.checked).then((v) => v === enabled),
+        "extension switch",
+      );
+      await checkMacWindow(api);
+    };
+    const control = manager
+      .locator("extensions-item")
+      .filter({ hasText: "GC MV3 local test" })
+      .locator("#enableToggle");
+    return { manager, control, toggle, tab_id };
+  };
+
+  await launch("unused.pdf");
+  await checkMacWindow(api);
+  const first = await openManager();
+  await first.toggle(
+    first.manager.locator("extensions-toolbar #devMode"),
+    true,
+  );
+  await first.manager
+    .getByRole("button", { name: "Load unpacked", exact: true })
+    .click();
+  await first.control.waitFor();
+  await shell.locator("#addons-button").click();
+  const list = await until(
+    () => pages().find((p) => p.url().includes("surface=extensions")),
+    "extension list",
+  );
+  const extension = list
+    .locator("[data-extension-id]")
+    .filter({ hasText: "GC MV3 local test" });
+  await extension.waitFor({ timeout: 5000 });
+  const id = await extension.getAttribute("data-extension-id");
+  await extension.click();
+  await until(
+    () => first.manager.url().endsWith("?id=" + id),
+    "extension details",
+  );
+  assert.equal((await api("ui.extensions.open")).tab_id, first.tab_id);
+  await first.control.waitFor();
+  await checkPage(true);
+  await api("browser.tabs", { action: "activate", tab_id: first.tab_id });
+  await first.toggle(first.control, false);
+  await checkPage(false);
+  await stop();
+
+  await launch("unused.pdf");
+  await checkMacWindow(api);
+  const again = await openManager();
+  await again.control.waitFor();
+  assert.equal(await again.control.evaluate((el) => el.checked), false);
+  await checkPage(false);
+  await api("preferences.patch", { tabs: { edge: "left", visible: true } });
+  await api("debug.resize", { width: 994, height: 618 });
+  await until(async () => {
+    const layout = await api("debug.window");
+    return layout.shell.width === 994 && layout.requested.x === 192;
+  }, "left dock and resize");
+  await api("browser.tabs", { action: "activate", tab_id: again.tab_id });
+  await again.toggle(again.control, true);
+  await checkPage(true);
+  await stop();
+  await launch("unused.pdf");
+  await checkMacWindow(api);
+  await checkPage(true);
+  await stop();
+  assert.deepEqual(errors, []);
+}
+async function x11Tools() {
   await launch("web.pdf");
   await shell.locator(".widget-grid").waitFor();
-  // This uses native window hit testing and would fail if the control is draggable.
   assert.equal(
     await shell
       .locator(".tab-search")
@@ -230,7 +363,6 @@ try {
     "tab search activates selection and closes",
   );
   await api("browser.tabs", { action: "close", tab_id: other.tab_id });
-  // F12 must work on the local GC page, and the actual frontend must load.
   await shell.keyboard.press("F12");
   await detach();
   await until(async () => {
@@ -393,7 +525,6 @@ try {
   );
   await stop();
   await launch("local.pdf");
-  // No --load-extension switch: the extension must persist in the GC profile.
   const again = await api("browser.tabs", { action: "create", url: origin });
   web = await until(
     () => pages().find((p) => p.url() === origin + "/"),
@@ -425,10 +556,10 @@ try {
   assert.equal((await api("debug.window")).native_windows.length, 0);
   await stop();
   assert.deepEqual(errors, []);
-  console.log(
-    "Physical tab search, GC/web DevTools, native multi-page PDF printing, MV3 UI import, content/storage/worker, compatible-window action popup and restart persistence passed. Evidence: " +
-      dir,
-  );
+}
+try {
+  if (process.platform === "darwin") await macExtensions();
+  else await x11Tools();
 } finally {
   await browser?.close().catch(() => {});
   if (proc?.exitCode === null) proc.kill();

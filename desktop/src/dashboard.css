@@ -1,4 +1,3 @@
-/* The drawing and the week bars use the same drafting ink. */
 :root {
   --ink: #173157;
   --accent: #275ec5;
@@ -260,7 +259,18 @@
 .widget-grid .teaching-row {
   padding: 8px 0;
   gap: 10px;
-  grid-template-columns: 45px 96px 1fr 76px;
+}
+@container widget (width >= 460px) {
+  .teaching-weeks {
+    display: grid;
+    align-content: start;
+    grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+    column-gap: 10px;
+  }
+  .widget-grid .teaching-row {
+    grid-column: 1/-1;
+    grid-template-columns: subgrid;
+  }
 }
 .teaching-row:nth-child(2) {
   --accent: var(--green);
@@ -308,6 +318,13 @@
 .todo-rings {
   width: 98px;
   margin: 6px auto;
+}
+.todo-rings svg {
+  display: block;
+}
+.bc-period > button[data-canvas-today] {
+  width: auto;
+  min-width: 22px;
 }
 .todo-rings strong {
   font-size: 16px;
@@ -359,10 +376,7 @@
   gap: 8px;
   overflow-wrap: anywhere;
 }
-.announcement input {
-  margin-top: 17px;
-  accent-color: var(--accent);
-}
+
 .bc-task .task-details {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -564,13 +578,123 @@
   }
 }
 #address-form {
+  gap: 9px;
   background: var(--card);
 }
-#address-form:has(#address:focus) {
+#address-form:focus-within {
   box-shadow: 0 2px 10px #183e7020;
 }
-#address::-webkit-calendar-picker-indicator {
-  display: none !important;
+#address-form[data-suggestions] {
+  outline: none;
+  border-color: transparent;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 2px 8px #12284a1a;
+}
+#address-form[data-suggestions="top"] {
+  border-radius: 15px 15px 0 0;
+}
+#address-form[data-suggestions="bottom"] {
+  border-radius: 0 0 15px 15px;
+}
+#address-form .site-indicator svg:not(.ui-icon) {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+#address-form #address,
+#address-results {
+  font:
+    14px/1.5 system-ui,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+}
+#address::selection {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 28%, var(--card));
+}
+#address-results {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 120;
+  width: 100%;
+  max-height: 100%;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 10px 24px #0b204127;
+  padding: 5px 0 8px;
+  border-radius: 15px;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  user-select: none;
+}
+#address-results[data-edge="top"] {
+  border-radius: 0 0 15px 15px;
+}
+#address-results[data-edge="bottom"] {
+  border-radius: 15px 15px 0 0;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 -10px 24px #0b204127;
+}
+#address-results [role="option"] {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-height: max(38px, 2.35rem);
+  padding: 0 12px;
+  margin-right: 12px;
+  border-radius: 0 24px 24px 0;
+  cursor: pointer;
+}
+#address-results [role="option"]:hover {
+  background: var(--surface);
+}
+#address-results [aria-selected="true"] {
+  background: var(--soft);
+}
+#address-results [aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 5px auto 5px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+#address-results svg {
+  color: var(--muted);
+  width: 17px;
+  height: 17px;
+  margin-right: 9px;
+}
+#address-results [aria-selected="true"] svg,
+#address-results svg:not(.ui-icon) {
+  color: var(--accent);
+}
+.suggestion-detail {
+  color: color-mix(in srgb, var(--accent) 70%, var(--muted));
+}
+.suggestion-title,
+.suggestion-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suggestion-title:has(+ .suggestion-detail) {
+  max-width: 60%;
+  flex-shrink: 0;
+}
+.suggestion-detail::before {
+  content: "–";
+  margin: 0 9px;
+  color: var(--muted);
+}
+#address-results strong {
+  font-weight: 700;
 }
 .bookmark-folders button span {
   overflow-wrap: anywhere;
@@ -677,9 +801,7 @@
 .bc-task .task-delete {
   font-size: 16px;
 }
-.bc-task > input {
-  margin: 0;
-}
+
 .bc-task small,
 .bc-task span:not(.task-mark) {
   font-size: 10px;
@@ -699,11 +821,14 @@
     flex-wrap: nowrap;
     gap: 4px;
     overflow-x: auto;
+    scroll-snap-type: x proximity;
     scrollbar-width: thin;
     scrollbar-color: var(--edge) transparent;
   }
   .widget-grid .shortcut-row > button {
-    flex: 1 0 72px;
+    --slots: clamp(1, round(down, (100cqw + 4px) / 69px, 1), 9);
+    flex: 1 0 calc((100% + 4px) / var(--slots) - 4px);
+    scroll-snap-align: start;
   }
   .shortcut-row > button svg {
     width: 22px;
@@ -726,6 +851,34 @@
   }
   .bc-task .task-details small {
     line-height: 1.25;
+  }
+}
+@container widget (height<300px) {
+  .bc-task-list .bc-empty {
+    padding-block: 5px;
+    margin: 0;
+  }
+  .bc-feedback {
+    margin-block: 4px;
+  }
+  .bc-add {
+    padding-block: 4px;
+  }
+}
+@container widget (width < 365px) and (height < 300px) {
+  .bc-task-list .bc-empty,
+  .bc-tabs button,
+  .bc-connection {
+    font-family: system-ui, sans-serif;
+  }
+  .bc-task-list .bc-empty {
+    line-height: 1.3;
+  }
+  .bc-period {
+    line-height: 1.25;
+  }
+  .todo-rings {
+    margin-block: 3px;
   }
 }
 @container widget (width<340px) {

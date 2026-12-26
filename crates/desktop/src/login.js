@@ -1,61 +1,99 @@
-(() => {
+function layoutLogin({ en, theme }, css) {
   if (
+    window !== top ||
     location.origin !== "https://jaccount.sjtu.edu.cn" ||
-    location.pathname !== "/jaccount/jalogin" ||
-    document.getElementById("gesus-methods")
+    location.pathname !== "/jaccount/jalogin"
   )
     return;
   const card = document.querySelector("#login-form");
-  if (!card?.querySelector(".login-qr") || !card.querySelector(".form-login"))
+  const password = card?.querySelector("#passwordForm #input-login-pass");
+  const qr = card?.querySelector(".login-qr");
+  if (
+    !card?.querySelector(".form-login #input-login-user") ||
+    !password ||
+    !qr?.querySelector("#qr-img")
+  )
     return;
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const palette = () => {
+    document.documentElement.dataset.gesusTheme =
+      theme === "system" ? (dark.matches ? "dark" : "light") : theme;
+  };
+  palette();
+  if (card.querySelector("#gesus-methods")) return;
+  if (theme === "system") dark.addEventListener("change", palette);
   const style = document.createElement("style");
-  style.textContent = `
-    html, body, #page, #content, #page .container, .login-layout, #login-form {
-      position: static !important; width: 100% !important; min-width: 0 !important;
-      margin: 0 !important; padding: 0 !important; height: auto !important;
-      min-height: 0 !important; float: none !important; background: white !important;
-      box-shadow: none !important; border: 0 !important; transform: none !important;
-    }
-    #header, #footer, .login-bg, #login-form .login-header { display: none !important }
-    #gesus-methods {
-      display: flex; background: #eff3fa; border-radius: 12px; padding: 4px;
-      margin: 12px auto 18px; width: min(320px, 90%);
-    }
-    #gesus-methods button {
-      flex: 1; cursor: pointer; height: 36px; background: none; border: 0;
-      border-radius: 9px; color: #475b79; font: 500 14px system-ui;
-    }
-    #gesus-methods button[aria-pressed=true] { color: #2558bc; background: white; box-shadow: 0 1px 4px #19386523; }
-    #login-form .form-login, #login-form .login-qr {
-      display: block !important; margin: auto !important; float: none !important;
-      padding: 0 !important; border: 0 !important;
-    }
-    #login-form .form-login { width: min(320px, 90%) !important; }
-    #login-form .login-qr { width: 185px !important; }
-    #login-form[data-method=password] .login-qr,
-    #login-form[data-method=qr] .form-login { display: none !important; }
-  `;
+  style.textContent = css;
+  const label = (zh, english) => (en ? english : zh);
+  const glyph = (path) =>
+    `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+  const tool = (name, title, path) => {
+    const button = document.createElement("button");
+    button.className = "gesus-tool " + name;
+    button.type = "button";
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.innerHTML = glyph(path);
+    return button;
+  };
+  const show = label("显示密码", "Show password");
+  const hide = label("隐藏密码", "Hide password");
+  const eye = tool(
+    "gesus-eye",
+    show,
+    "M2 12Q12 -4 22 12Q12 28 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  );
+  const reveal = (visible) => {
+    password.type = visible ? "text" : "password";
+    eye.title = visible ? hide : show;
+    eye.setAttribute("aria-label", eye.title);
+    eye.setAttribute("aria-pressed", String(visible));
+  };
+  eye.onclick = () => reveal(password.type === "password");
+  password.after(eye);
+  window.addEventListener("pagehide", () => reveal(false));
+  const captcha = card.querySelector("#captcha-img");
+  if (captcha) {
+    const refresh = tool(
+      "gesus-refresh",
+      label("刷新验证码", "Refresh verification code"),
+      "M20 5v6h-6 M20 11A8 8 0 1 0 19 16",
+    );
+    refresh.onclick = () => captcha.click();
+    captcha.after(refresh);
+  }
   const group = document.createElement("div");
   group.id = "gesus-methods";
   group.setAttribute("role", "group");
+  group.setAttribute("aria-label", label("登录方式", "Sign-in method"));
+  const guide = document.createElement("div");
+  guide.className = "gesus-qr-guide";
+  const steps = [
+    label("打开「交我办」App", "Open the SJTU app"),
+    label("扫描左侧二维码", "Scan the QR code"),
+    label("在手机上确认登录", "Confirm on your phone"),
+  ];
+  guide.innerHTML = `<h3>${label("手机扫码登录", "Sign in with your phone")}</h3>
+    <ol>${steps.map((text, i) => `<li><span>${i + 1}</span>${text}</li>`).join("")}</ol>`;
+  qr.after(guide);
   const select = (mode) => {
-    card.dataset.method = mode;
+    card.dataset.gesusMode = mode;
+    reveal(false);
     for (const button of group.children)
-      button.setAttribute("aria-pressed", String(button.value === mode));
+      button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
   };
-  const en = navigator.language.startsWith("en");
-  for (const [mode, label] of [
-    ["password", en ? "Password" : "账号密码"],
-    ["qr", en ? "QR code" : "扫码登录"],
+  for (const [mode, name] of [
+    ["password", label("账号密码", "Password")],
+    ["qr", label("扫码登录", "QR code")],
   ]) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = label;
-    button.value = mode;
+    button.dataset.mode = mode;
+    button.innerHTML = glyph("m5 12 4 4L19 6") + name;
     button.onclick = () => select(mode);
     group.append(button);
   }
   select("password");
   document.head.append(style);
   card.prepend(group);
-})();
+}

@@ -80,6 +80,8 @@ const en: Record<string, string> = {
   扩展程序: "Extensions",
   "Chrome 扩展": "Chrome extensions",
   打开扩展管理: "Manage extensions",
+  管理内置扩展: "Manage built-ins",
+  "管理 Chrome 扩展": "Manage Chrome extensions",
   在扩展兼容窗口打开: "Open in extension-compatible window",
   在扩展兼容窗口打开当前网页:
     "Open this page in an extension-compatible window",
@@ -140,6 +142,7 @@ const en: Record<string, string> = {
   最近调用: "Recent tool calls",
   "尚无外部调用。": "No external calls yet.",
   校园账号登录: "Campus sign-in",
+  "连接 jAccount": "Connect jAccount",
   校园服务: "Campus services",
   校园服务与隐私: "Campus services and privacy",
   "允许后，在 Gesus 登录交大网站即可同步课表、学分和 Canvas 待办。":
@@ -212,6 +215,7 @@ const en: Record<string, string> = {
   周五: "Fri",
   周六: "Sat",
   新建标签页: "New tab",
+  内置扩展: "Built-in extensions",
   重新打开关闭的标签: "Reopen closed tab",
   搜索标签页: "Search tabs",
   标签页: "Tabs",
@@ -239,6 +243,7 @@ const en: Record<string, string> = {
   删除: "Delete",
   编辑: "Edit",
   搜索: "Search",
+  前往: "Go to",
   全部: "All",
   名称: "Name",
   网址: "URL",
@@ -249,11 +254,16 @@ const en: Record<string, string> = {
   登录校园账号: "Sign in to jAccount",
   校园登录状态: "Campus account status",
   重新登录: "Sign in again",
+  "Canvas 登录未完成": "Canvas sign-in was not completed",
+  "在标签页中打开 Canvas": "Open Canvas in a tab",
+  "正在确认 Canvas 登录状态…": "Checking your Canvas session…",
+  请在当前标签页完成登录: "Complete sign-in in the current tab",
+  "请登录 Canvas 后再同步。": "Sign in to Canvas to sync.",
   立即同步: "Sync now",
   已登录: "Signed in",
   正在同步: "Syncing",
   会话已保存: "Session saved",
-  登录已过期: "Session expired",
+  需要登录: "Sign-in required",
   正在登录: "Signing in",
   点击登录校园账号: "Sign in to jAccount",
   "离线，使用本机缓存": "Offline · local cache",
@@ -417,14 +427,14 @@ const en: Record<string, string> = {
   本机待办: "Local task",
   尚无已同步的成绩反馈: "No synced feedback yet",
   "登录校园账号后，日历和任务会自动同步。":
-    "Sign in to sync your calendar and tasks.",
+    "Sign in to sync tasks and calendar.",
   "这段时间没有待完成任务。": "No tasks due in this period.",
   "这段时间还没有已完成的任务。": "No completed tasks in this period.",
   "登录 Canvas 后自动获取个人日历与待办。":
     "Sign in to Canvas to sync your calendar and tasks.",
   "暂无已同步的课程通知。": "No synced announcements yet.",
-  "○ ICS 未接入": "○ Calendar not connected",
-  "● ICS 已接入": "● Calendar connected",
+  "○ ICS 未接入": "○ ICS not connected",
+  "● ICS 已接入": "● ICS connected",
   "本机配置 · Chromium": "Local profile · Chromium",
   "网页预览 · 未连接桌面引擎": "UI preview · desktop engine disconnected",
   "正在加载…": "Loading…",
@@ -498,9 +508,16 @@ export function accountStatus(status?: string) {
     connected: "已登录",
     checking: "正在同步",
     saved: "会话已保存",
-    needs_login: "登录已过期",
+    needs_login: "需要登录",
     offline: "离线，使用本机缓存",
     signing_in: "正在登录",
   };
   return t(labels[status || ""] || "点击登录校园账号");
+}
+export function shortcutLabel(keys: string) {
+  if (!navigator.platform.startsWith("Mac")) return keys;
+  return keys
+    .replace("Ctrl+Shift+", "⇧⌘")
+    .replace("Ctrl+", "⌘")
+    .replace("Shift+", "⇧");
 }

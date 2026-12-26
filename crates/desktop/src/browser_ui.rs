@@ -47,10 +47,27 @@ fn remove_visits(history: &mut Vec<Link>, params: &Json) -> Result<(), String> {
 
 pub(super) struct Popup {
     pub view: BrowserView,
-    pub overlay: OverlayController,
+    pub overlay: ContentLayer,
     pub kind: String,
     pub created: Instant,
 }
+
+pub(super) fn download_source(raw: &str) -> String {
+    if raw.starts_with("data:") {
+        return "data:".into();
+    }
+    let Ok(url) = reqwest::Url::parse(raw) else {
+        return String::new();
+    };
+    if matches!(url.scheme(), "http" | "https") {
+        return format!("{}{}", url.origin().ascii_serialization(), url.path());
+    }
+    if url.scheme() == "blob" {
+        return url.origin().ascii_serialization();
+    }
+    format!("{}:", url.scheme())
+}
+
 pub(super) fn load_downloads(profile: &Path) -> Vec<Json> {
     let mut rows: Vec<Json> = fs::read(profile.join("downloads.json"))
         .ok()
@@ -106,6 +123,59 @@ pub(super) fn download_path(
     }
     directory.join(format!("{stem}-{}{extension}", uuid::Uuid::new_v4()))
 }
+// CEF uses integer DIPs. Layout can report half-pixel anchors.
+fn popup_bounds(params: &Json, bounds: &Rect, menu: Option<Rect>, edge: gesus_core::Edge) -> Rect {
+    use gesus_core::Edge;
+    let dip = |key: &str, default: i32| params[key].as_f64().map_or(default, |v| v.round() as i32);
+    let width = if params["kind"] == "address" {
+        dip("width", 360).clamp(1, bounds.width.max(1))
+    } else {
+        dip("width", 360).clamp(240, 500).min(bounds.width.max(1))
+    };
+    let mut height = dip("height", 480).clamp(62, (bounds.height - 8).max(62));
+    let (x, y) = if let Some(menu) = menu {
+        let available = match edge {
+            Edge::Bottom => menu.y + menu.height - 44,
+            Edge::Top => bounds.height - menu.y - 8,
+            _ => bounds.height - 52,
+        };
+        height = height.min(available.max(62));
+        let x = if edge == Edge::Left {
+            menu.x
+        } else {
+            menu.x + menu.width - width
+        };
+        let y = if edge == Edge::Bottom {
+            menu.y + menu.height - height
+        } else {
+            menu.y.min(bounds.height - height - 8)
+        };
+        (x, y)
+    } else {
+        (bounds.width - width - 8, 90)
+    };
+    Rect {
+        x: dip("x", x).clamp(0, (bounds.width - width).max(0)),
+        y: dip("y", y).clamp(0, (bounds.height - height).max(0)),
+        width,
+        height,
+    }
+}
+
+impl Popup {
+    pub(super) fn dismiss(self) {
+        let browser = self.view.browser();
+        if self.overlay.is_valid() != 0 {
+            self.overlay.set_visible(0);
+            self.overlay.destroy();
+        }
+        if let Some(browser) = browser {
+            let mut task = CloseTab::new(browser);
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+    }
+}
+
 impl Engine {
     pub(super) fn save_downloads(&mut self) {
         if self.bridge.private {
@@ -134,27 +204,23 @@ impl Engine {
     }
     pub(super) fn close_popup(&mut self) {
         if let Some(popup) = self.popup.take() {
-            if popup.overlay.is_valid() != 0 {
-                popup.overlay.set_visible(0);
-                popup.overlay.destroy();
-            }
-            if let Some(browser) = popup.view.browser() {
-                let mut task = CloseTab::new(browser);
-                post_task(ThreadId::UI, Some(&mut task));
-            }
+            popup.dismiss();
         }
     }
     pub(super) fn open_popup(&mut self, params: &Json) -> Result<(), String> {
-        self.close_popup();
         let kind = strarg(params, "kind");
+        let address_list = kind == "address";
         if ![
             "menu",
+            "address",
             "account",
             "bookmark",
             "tab",
             "find",
             "tabs",
             "downloads",
+            "extensions",
+            "addons",
         ]
         .contains(&kind)
         {
@@ -165,19 +231,27 @@ impl Engine {
             .as_ref()
             .map(|v| v.bounds())
             .ok_or("窗口尚未就绪")?;
-        let width = params["width"].as_i64().unwrap_or(360).clamp(240, 500) as i32;
-        let height = (params["height"].as_i64().unwrap_or(480) as i32)
-            .clamp(70, (bounds.height - 8).max(70));
-        let rect = Rect {
-            x: (params["x"]
-                .as_i64()
-                .unwrap_or((bounds.width - width - 8) as i64) as i32)
-                .clamp(0, (bounds.width - width).max(0)),
-            y: (params["y"].as_i64().unwrap_or(90) as i32)
-                .clamp(0, (bounds.height - height).max(0)),
-            width,
-            height,
-        };
+        let menu = self
+            .popup
+            .as_ref()
+            .filter(|p| {
+                matches!(p.kind.as_str(), "menu" | "extensions" | "addons")
+                    && p.overlay.is_valid() != 0
+            })
+            .map(|p| p.overlay.bounds());
+        let rect = popup_bounds(params, &bounds, menu, self.prefs.toolbar.edge);
+        // Resizing the same suggestion view preserves keyboard focus while typing.
+        if address_list {
+            if let Some(list) = self
+                .popup
+                .as_ref()
+                .filter(|p| p.kind == kind && p.overlay.is_valid() != 0)
+            {
+                list.overlay.set_bounds(Some(&rect));
+                return Ok(());
+            }
+        }
+        self.close_popup();
         let address = format!(
             "{}?window={}&surface={kind}&tab={}",
             self.bridge.shell_url,
@@ -195,7 +269,24 @@ impl Engine {
             Some(&mut delegate),
         )
         .ok_or("无法打开面板")?;
-        let overlay = self.attach_content(&view)?;
+        #[cfg(target_os = "macos")]
+        let overlay = {
+            if address_list {
+                view.set_focusable(0);
+            }
+            self.attach_content(&view)?
+        };
+        #[cfg(not(target_os = "macos"))]
+        let overlay = if address_list {
+            // Mouse input goes to the list, while the shell retains IME and key events.
+            self.window
+                .as_ref()
+                .ok_or("窗口尚未初始化")?
+                .add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0)
+                .ok_or("无法打开地址建议")?
+        } else {
+            self.attach_content(&view)?
+        };
         overlay.set_bounds(Some(&rect));
         overlay.set_visible(1);
         self.popup = Some(Popup {
@@ -228,15 +319,7 @@ impl Engine {
                                 self.prefs = previous;
                                 result = json!({"error":error});
                             } else {
-                                if self.prefs.font_size != previous.font_size
-                                    || self.prefs.theme != previous.theme
-                                {
-                                    self.apply_web_appearance();
-                                }
-                                self.bridge.enabled.store(
-                                    self.prefs.mcp_enabled,
-                                    std::sync::atomic::Ordering::Relaxed,
-                                );
+                                self.preferences_changed(&previous);
                                 result = json!({"ok":true,"prefs":self.prefs});
                             }
                         }
@@ -335,7 +418,31 @@ impl Engine {
                     result = json!({"error":e});
                 }
             }
-            "ui.popup.close" if !c.external => self.close_popup(),
+            "ui.popup.fit" if !c.external && c.params["kind"] == "extensions" => {
+                if let (Some(popup), Some(shell)) = (&self.popup, &self.shell) {
+                    if popup.kind == "extensions" && popup.overlay.is_valid() != 0 {
+                        let anchor = popup.overlay.bounds();
+                        let size = json!({"width":anchor.width, "height":c.params["height"]});
+                        let rect = popup_bounds(
+                            &size,
+                            &shell.bounds(),
+                            Some(anchor),
+                            self.prefs.toolbar.edge,
+                        );
+                        popup.overlay.set_bounds(Some(&rect));
+                    }
+                }
+            }
+            "ui.popup.close" if !c.external => {
+                if c.params["kind"].is_null()
+                    || self
+                        .popup
+                        .as_ref()
+                        .is_some_and(|p| p.kind == c.params["kind"])
+                {
+                    self.close_popup();
+                }
+            }
             "ui.downloads.choose" if !c.external => {
                 if let Some(host) = self
                     .shell
@@ -497,6 +604,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn panels_keep_fractional_anchors_and_menu_edges() {
+        use gesus_core::Edge;
+        let window = Rect {
+            width: 720,
+            height: 480,
+            ..Default::default()
+        };
+        let opts = json!({"x":243.5,"y":72.25,"width":400,"height":62});
+        let panel = popup_bounds(&opts, &window, None, Edge::Right);
+        assert_eq!(
+            (panel.x, panel.y, panel.width, panel.height),
+            (244, 72, 400, 62)
+        );
+        let menu = Rect {
+            x: 400,
+            y: 86,
+            width: 312,
+            height: 386,
+        };
+        let find = json!({"width":430,"height":62});
+        let row = popup_bounds(&find, &window, Some(menu.clone()), Edge::Top);
+        assert_eq!((row.x, row.y), (282, 86));
+        let row = popup_bounds(&find, &window, Some(menu), Edge::Bottom);
+        assert_eq!((row.x, row.y), (282, 410));
+    }
+
+    #[test]
+    fn downloads_only_keep_the_source_path() {
+        assert_eq!(
+            download_source("https://example.org:8080/video.mp4?signature=sample#time"),
+            "https://example.org:8080/video.mp4"
+        );
+        assert_eq!(
+            download_source("blob:https://example.org/123"),
+            "https://example.org"
+        );
+        assert_eq!(download_source("data:text/plain,example"), "data:");
+    }
+
+    #[test]
     fn history_range_is_half_open_and_stale_selection_is_atomic() {
         let mut rows = [30, 20, 10]
             .into_iter()
@@ -538,7 +685,52 @@ mod tests {
 wrap_find_handler! {pub(super) struct Finder;impl FindHandler{
  fn on_find_result(&self,_browser:Option<&mut Browser>,_identifier:i32,count:i32,_rect:Option<&Rect>,active:i32,_final_update:i32){with_engine(|e|e.find_result=json!({"count":count,"active":active}));}
 }}
-wrap_focus_handler! {pub(super) struct Focus;impl FocusHandler{
- fn on_got_focus(&self,browser:Option<&mut Browser>){let id=browser.as_ref().map(|b|b.identifier());let mut close=false;with_engine(|e|{if let Some(owner)=id.and_then(|id|e.browser_window(id)){e.select_window(owner);}close=e.popup.as_ref().is_some_and(|p|p.created.elapsed()>Duration::from_millis(180)&&p.kind!="find"&&p.view.browser().is_some_and(|b|Some(b.identifier())!=id));});if close{let mut task=DismissPopup::new(self_current_window());post_task(ThreadId::UI,Some(&mut task));}}
-}}
-wrap_task! {pub(super) struct DismissPopup{id:u32}impl Task{fn execute(&self){with_engine(|e|{if e.select_window(self.id){e.close_popup();}});}}}
+wrap_focus_handler! {
+    pub(super) struct Focus;
+    impl FocusHandler {
+        #[cfg(target_os = "macos")]
+        fn on_set_focus(&self, browser: Option<&mut Browser>, source: FocusSource) -> i32 {
+            if source != FocusSource::NAVIGATION {
+                return 0;
+            }
+            let allowed = crate::mac::is_active()
+                && browser_view_get_for_browser(browser).is_some_and(|view| {
+                    view.is_drawn() != 0 && view.window().is_some_and(|w| w.is_active() != 0)
+                });
+            i32::from(!allowed)
+        }
+        fn on_got_focus(&self, browser: Option<&mut Browser>) {
+            let id = browser.as_ref().map(|b| b.identifier());
+            let mut close = false;
+            with_engine(|e| {
+                if let Some(owner) = id.and_then(|id| e.browser_window(id)) {
+                    e.select_window(owner);
+                }
+                close = e.popup.as_ref().is_some_and(|p| {
+                    p.created.elapsed() > Duration::from_millis(180)
+                        && p.kind != "find"
+                        && p.kind != "address"
+                        && p.view.browser().is_some_and(|b| Some(b.identifier()) != id)
+                });
+            });
+            if close {
+                let mut task = DismissPopup::new(self_current_window());
+                post_task(ThreadId::UI, Some(&mut task));
+            }
+        }
+    }
+}
+wrap_task! {
+    pub(super) struct DismissPopup {
+        id: u32,
+    }
+    impl Task {
+        fn execute(&self) {
+            with_engine(|e| {
+                if e.select_window(self.id) {
+                    e.close_popup();
+                }
+            });
+        }
+    }
+}

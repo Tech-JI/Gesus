@@ -1,6 +1,7 @@
 import { api } from "./native";
 import { t } from "./i18n";
 import { icon } from "./icons";
+import type { BrowserState } from "./types";
 
 export function askCampusConsent(
   enabled: boolean,
@@ -63,23 +64,41 @@ export function askCampusConsent(
   void api("overlay", { visible: true });
 }
 
-export function displayLogin(open: boolean) {
-  const existing = document.getElementById("campus-login");
-  if (!open) {
+export function displayLogin(auth: BrowserState["auth"]) {
+  const existing = document.querySelector<HTMLDialogElement>("#campus-login");
+  if (!auth?.login_open) {
+    existing?.close();
     existing?.remove();
     return;
   }
-  if (existing) return;
-  const panel = document.createElement("aside");
+  const page = auth.login_page || "waiting";
+  if (existing?.dataset.page === page) return;
+  const panel = existing || document.createElement("dialog");
   panel.id = "campus-login";
-  panel.setAttribute("aria-label", t("校园账号登录"));
+  panel.dataset.page = page;
+  panel.setAttribute("aria-labelledby", "campus-login-title");
+  panel.oncancel = (event) => {
+    event.preventDefault();
+    void api("auth.close");
+  };
+  const body =
+    page === "failed"
+      ? `<div class="login-message" role="alert">${icon("info")}<h3>${t("Canvas 登录未完成")}</h3>
+          <button class="filled" data-action="restart-login">${t("重新登录")}</button>
+          <button class="textbutton" data-action="open-canvas">${t("在标签页中打开 Canvas")}${icon("external")}</button></div>`
+      : page === "checking"
+        ? `<div class="login-message" role="status">${icon("reload")}${t("正在确认 Canvas 登录状态…")}</div>`
+        : `<div id="login-viewport" aria-label="${t("学校登录页面")}"></div>`;
   panel.innerHTML = `
-    <header>${icon("user")}<h2>jAccount</h2>
-    <button class="iconbutton" data-action="restart-login" title="${t("刷新登录页")}" aria-label="${t("刷新登录页")}">${icon("reload")}</button>
+    <header>${icon("user")}<h2 id="campus-login-title">${t("连接 jAccount")}</h2>
+    ${page === "waiting" ? `<button class="iconbutton" data-action="restart-login" title="${t("刷新登录页")}" aria-label="${t("刷新登录页")}">${icon("reload")}</button>` : ""}
     <button class="iconbutton" data-action="close-login" aria-label="${t("关闭")}">${icon("close")}</button></header>
-    <div id="login-viewport" aria-label="${t("学校登录页面")}"></div>
+    ${body}
     <small>${icon("shield")}${t("由学校验证，Gesus 不保存密码。")}</small>`;
-  document.querySelector("#app")!.append(panel);
+  if (!existing) {
+    document.querySelector("#app")!.append(panel);
+    panel.showModal();
+  }
   publishLoginBounds();
 }
 

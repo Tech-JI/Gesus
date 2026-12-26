@@ -225,8 +225,8 @@ a {
   border-bottom: 1px solid var(--edge);
 }
 #toolbar > button {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
   font-size: 21px;
   border-radius: 50%;
@@ -636,13 +636,6 @@ a {
 .todos > div > button {
   color: var(--muted);
 }
-input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
 #todo-form {
   display: flex;
   gap: 10px;
@@ -952,9 +945,11 @@ dialog::backdrop {
   border-color: var(--soft);
 }
 .catalog-card > span {
+  display: grid;
+  place-items: center;
   color: var(--accent);
-  font-size: 22px;
-  width: 22px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
 }
 .catalog-card b {
@@ -1564,18 +1559,6 @@ dialog::backdrop {
   border-bottom: 1px solid #49625f;
   align-items: flex-start;
 }
-.bc-task > input {
-  margin-top: 6px;
-  accent-color: var(--bc-lime);
-  width: 17px;
-  height: 17px;
-}
-.bc-task .task-mark {
-  color: var(--bc-lime);
-  font-size: 20px;
-  width: 22px;
-  flex-shrink: 0;
-}
 .bc-task > .task-details {
   text-align: left;
   flex: 1;
@@ -2182,11 +2165,6 @@ dialog::backdrop {
   border: 1px solid var(--edge);
   background: var(--surface);
 }
-.account-button svg {
-  width: 20px;
-  height: 20px;
-  margin-top: 4px;
-}
 .shortcut-options {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2247,38 +2225,64 @@ dialog::backdrop {
   margin: 18px 0;
   font-weight: 600;
 }
-#campus-consent input {
-  height: 18px;
-  width: 18px;
-  accent-color: var(--accent);
-  flex: none;
-}
 #campus-consent button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 #campus-login {
   position: fixed;
-  z-index: 100;
-  right: 12px;
-  top: clamp(44px, 9vh, 88px);
-  width: min(400px, 95vw);
-  height: min(500px, calc(100vh - clamp(44px, 9vh, 88px) - 12px));
-  display: flex;
-  flex-direction: column;
-  padding: 12px;
+  inset: 0;
+  margin: auto;
+  width: min(470px, 94vw);
+  height: min(508px, calc(100vh - 56px));
+  max-height: calc(100vh - 56px);
+  padding: 20px 24px 16px;
   background: var(--bg);
   border: 1px solid var(--edge);
-  border-radius: 18px;
-  box-shadow: 0 10px 32px #182a4924;
+  border-radius: 26px;
+  box-shadow: 0 14px 48px #10223f35;
+  overflow: hidden;
+  animation: none;
+}
+#campus-login[open] {
+  display: flex;
+  flex-direction: column;
+}
+#campus-login:not([data-page="waiting"]) {
+  height: min(340px, calc(100vh - 56px));
 }
 #campus-login header {
-  padding: 0 0 8px 6px;
+  position: relative;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 14px;
+}
+#campus-login h2 {
+  font:
+    600 21px/1.4 system-ui,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  color: var(--ink);
+}
+#campus-login header button {
+  position: absolute;
+  top: -4px;
+  color: var(--muted);
+}
+#campus-login [data-action="restart-login"] {
+  left: -6px;
+}
+#campus-login [data-action="close-login"] {
+  right: -6px;
 }
 #campus-login small {
   color: var(--muted);
-  padding: 10px 6px 0;
+  justify-content: center;
+  padding-top: 10px;
   font-size: 12px;
+  gap: 6px;
+  font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 #campus-login small svg {
   width: 16px;
@@ -2288,7 +2292,51 @@ dialog::backdrop {
   flex: 1;
   min-height: 0;
   width: 100%;
-  background: white;
+  background: var(--bg);
+}
+@media (max-height: 560px) {
+  #campus-login {
+    height: calc(100vh - 32px);
+    max-height: calc(100vh - 32px);
+    padding-block: 12px;
+  }
+  #campus-login header {
+    flex-direction: row;
+    justify-content: center;
+    padding-bottom: 10px;
+    min-height: 40px;
+  }
+  #campus-login h2 {
+    flex: none;
+    font-size: 18px;
+  }
+  #campus-login small {
+    padding-top: 6px;
+  }
+}
+.login-message {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 10px;
+  text-align: center;
+}
+.login-message > svg {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+.login-message h3 {
+  font-size: 1rem;
+  margin: 0 0 6px;
+}
+.login-message .textbutton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 @keyframes pulse {
   to {

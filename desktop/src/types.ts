@@ -39,6 +39,11 @@ export interface Preferences {
   auto_update_check: boolean;
   campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
+  canvas_dashboard: boolean;
+  canvas_grades: boolean;
+  media_tools: boolean;
+  quick_login: boolean;
+  quick_login_sites: string[];
   release_repository: string;
   search_engine: string;
   notes: string;
@@ -96,6 +101,7 @@ export interface BrowserState {
     status: string;
     name: string;
     login_open: boolean;
+    login_page?: "waiting" | "checking" | "failed";
     cookie_count: number;
     saved_at: number | null;
   };
@@ -109,7 +115,20 @@ export interface BrowserState {
     warnings?: string[];
     range?: { start: string; end: string };
   };
-  downloads: Record<string, unknown>[];
+  downloads: {
+    id: string;
+    name: string;
+    url: string;
+    received: number;
+    total: number;
+    speed: number;
+    percent: number;
+    complete: boolean;
+    canceled: boolean;
+    interrupted: boolean;
+    paused: boolean;
+    in_progress: boolean;
+  }[];
   events: { time: number; method: string; tab_id: number }[];
   find?: { count: number; active: number };
   fullscreen?: boolean;

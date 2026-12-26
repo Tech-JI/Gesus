@@ -1,3 +1,5 @@
+import { layoutUI } from "./layout-ui.mjs";
+import { addonsUI } from "./addons-ui.mjs";
 import { campusUI } from "./campus-ui.mjs";
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
@@ -81,6 +83,36 @@ try {
     false,
   );
   await page.screenshot({ path: join(dir, "home.png") });
+
+  const address = page.locator("#address");
+  const results = page.locator("#address-results");
+  await address.fill("can");
+  const bar = await page.locator("#address-form").boundingBox();
+  const panel = await results.boundingBox();
+  assert.equal(panel.x, bar.x);
+  assert.equal(panel.width, bar.width);
+  assert.equal(panel.y, bar.y + bar.height);
+  assert.equal(await address.getAttribute("aria-expanded"), "true");
+  assert.equal(await results.locator("strong").first().innerText(), "Can");
+  await address.press("ArrowDown");
+  assert.equal(await address.inputValue(), "https://oc.sjtu.edu.cn/");
+  assert.equal(
+    await address.getAttribute("aria-activedescendant"),
+    await results.locator('[aria-selected="true"]').getAttribute("id"),
+  );
+  await address.press("ArrowUp");
+  assert.equal(await address.inputValue(), "can");
+  await address.press("Escape");
+  assert(await results.isHidden());
+  await address.press("Escape");
+  assert.equal(await address.inputValue(), "gc://home");
+  await address.fill("教学");
+  await results.getByRole("option").last().click();
+  await page.locator('#content[data-route="web"]').waitFor();
+  assert.equal(await address.inputValue(), "https://i.sjtu.edu.cn/");
+  assert(await results.isHidden());
+  await go("home");
+  await page.locator('[data-widget="calendar"]').waitFor();
   assert.equal(
     await page.locator('[data-open="https://atlas.gcers.org/"]').count(),
     1,
@@ -107,8 +139,7 @@ try {
     ),
   );
   assert.equal(await motion.textContent(), "▶");
-  // Sample during resize delivery too. Setting canvas.width clears the bitmap
-  // synchronously, so painting in a later frame used to leave a blank flash.
+  // Assigning canvas.width clears the bitmap synchronously.
   const painted = await hall.evaluate(async (canvas) => {
     const before = canvas.style.width;
     const observations = [];
@@ -544,7 +575,10 @@ try {
     1,
   );
   await campusUI(browser, url, dir);
-  console.log("UI checks passed, screenshots at " + dir);
+  if (process.argv.includes("--extended")) {
+    await addonsUI(browser, url, dir);
+    await layoutUI(browser, url);
+  }
 } finally {
   await browser.close();
   server?.kill();
