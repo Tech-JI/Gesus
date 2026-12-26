@@ -323,6 +323,72 @@ input:disabled {
   padding: 20px 24px;
   border-radius: 14px;
 }
+.browser-setting.addon {
+  padding: 14px 0;
+  gap: 14px;
+}
+.addon span:nth-child(2) {
+  flex: 1;
+}
+.addon b {
+  font-weight: 650;
+}
+.addon small,
+.addon-note {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+  line-height: 1.6;
+}
+.addon-icon {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+#login-sites {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 0 14px;
+  padding: 10px 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}
+#login-sites label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  line-height: 20px;
+}
+#login-sites:disabled {
+  color: var(--muted);
+}
+#login-sites:disabled input {
+  opacity: 0.55;
+}
+.addon-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--surface);
+}
+.addon-note .ui-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.settings-card .micro:last-child {
+  margin-bottom: 0;
+}
 @media screen {
   .settings-nav {
     position: sticky;
@@ -393,6 +459,9 @@ input:disabled {
   }
   .font-setting small {
     grid-row: 3;
+  }
+  .addon-icon {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

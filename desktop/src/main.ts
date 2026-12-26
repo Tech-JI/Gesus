@@ -2,6 +2,7 @@ import sizes from "./dock-sizes.json";
 import { downloadIndicator } from "./download-indicator";
 import { panelSize, positionPanel } from "./popup-layout";
 import { updateTabs, bindTabStrip } from "./tab-strip";
+import { syncAddonSettings } from "./addons";
 import {
   askCampusConsent,
   displayLogin,
@@ -730,6 +731,8 @@ async function refresh() {
         (basePrefs as any)[key] = structuredClone(next.prefs[key]);
       }
     }
+    if (route === "settings" && settingsSection === "addons")
+      syncAddonSettings(prefs);
     theme();
     updateDownloads(next.downloads);
     if (layoutChanged) {
@@ -1884,11 +1887,23 @@ function bind() {
       save();
       render();
     }
+    if (el.dataset.loginSite) {
+      const sites = new Set(prefs.quick_login_sites);
+      if ((el as HTMLInputElement).checked) sites.add(el.dataset.loginSite);
+      else sites.delete(el.dataset.loginSite);
+      prefs.quick_login_sites = [...sites];
+      save();
+      await flush();
+    }
     if (el.dataset.pref) {
       (prefs as unknown as Record<string, unknown>)[el.dataset.pref] = (
         el as HTMLInputElement
       ).checked;
       save();
+      if (el.dataset.pref === "quick_login")
+        ($("#login-sites") as HTMLFieldSetElement).disabled =
+          !prefs.quick_login;
+      if (settingsSection === "addons") await flush();
       if (el.dataset.pref === "show_bookmarks_bar") {
         chrome();
         placeDocks();

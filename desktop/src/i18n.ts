@@ -212,6 +212,7 @@ const en: Record<string, string> = {
   周五: "Fri",
   周六: "Sat",
   新建标签页: "New tab",
+  内置扩展: "Built-in extensions",
   重新打开关闭的标签: "Reopen closed tab",
   搜索标签页: "Search tabs",
   标签页: "Tabs",

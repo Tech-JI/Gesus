@@ -59,6 +59,9 @@ pub fn preferences() -> Preferences {
     let mut prefs = Preferences {
         auto_update_check: false,
         canvas_auto_sync: false,
+        canvas_dashboard: false,
+        canvas_grades: false,
+        quick_login_sites: vec![],
         ask_download_location: true,
         bookmarks: vec![],
         widgets: vec![],

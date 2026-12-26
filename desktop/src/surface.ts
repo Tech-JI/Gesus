@@ -96,6 +96,7 @@ function menuView() {
     item("user", "校园账号", "account") + item("calendar", "校历", "calendar"),
     group(
       print,
+      item("settings", "内置扩展", "addons"),
       item("extensions", "扩展程序", "extensions"),
       /^https?:\/\//.test(tab.url)
         ? item("external", "在扩展兼容窗口打开", "compatible")
@@ -436,6 +437,14 @@ function bindActions(root: HTMLElement) {
       }
       if (cmd === "find-prev") {
         await find(true, false);
+        return;
+      }
+      if (cmd === "addons") {
+        await api("browser.tabs", {
+          action: "create",
+          url: "gc://settings/addons",
+        });
+        await close();
         return;
       }
       if (cmd === "extensions" || cmd === "compatible") {

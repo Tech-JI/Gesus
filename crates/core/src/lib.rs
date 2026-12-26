@@ -107,6 +107,10 @@ pub struct Preferences {
     pub auto_update_check: bool,
     pub campus_consent: Option<bool>,
     pub canvas_auto_sync: bool,
+    pub canvas_dashboard: bool,
+    pub canvas_grades: bool,
+    pub quick_login: bool,
+    pub quick_login_sites: Vec<String>,
     pub release_repository: String,
     pub search_engine: String,
     pub notes: String,
@@ -251,6 +255,12 @@ impl Default for Preferences {
             auto_update_check: true,
             campus_consent: None,
             canvas_auto_sync: true,
+            canvas_dashboard: true,
+            canvas_grades: true,
+            quick_login: false,
+            quick_login_sites: ["degree", "bpm", "canvas", "academics"]
+                .map(String::from)
+                .into(),
             release_repository: "Tech-JI/Gesus".into(),
             search_engine: "bing".into(),
             notes: String::new(),
@@ -297,6 +307,14 @@ impl Preferences {
             self.sidebar.visible = false;
             self.browser_ui_version = 1;
         }
+        self.quick_login_sites.retain(|id| {
+            matches!(
+                id.as_str(),
+                "degree" | "bpm" | "canvas" | "academics" | "latex" | "other"
+            )
+        });
+        self.quick_login_sites.sort();
+        self.quick_login_sites.dedup();
         self.bookmark_folders.sort();
         self.bookmark_folders.dedup();
         self.bookmark_folders.truncate(100);
@@ -551,6 +569,25 @@ pub fn preview_channel(current: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn built_ins_migrate_without_enabling_automatic_sign_in() {
+        let mut p: Preferences = serde_json::from_str("{}").unwrap();
+        p.validate().unwrap();
+        assert!(p.canvas_dashboard && p.canvas_grades);
+        assert!(!p.quick_login);
+        assert_eq!(
+            p.quick_login_sites,
+            ["academics", "bpm", "canvas", "degree"]
+        );
+        p.quick_login = true;
+        p.quick_login_sites = ["latex", "bpm", "bpm", "unknown"].map(String::from).into();
+        p.validate().unwrap();
+        let restored: Preferences =
+            serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
+        assert!(restored.quick_login);
+        assert_eq!(restored.quick_login_sites, ["bpm", "latex"]);
+    }
+
     #[test]
     fn normalizes_and_rejects_unsafe_schemes() {
         assert_eq!(

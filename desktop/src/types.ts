@@ -39,6 +39,10 @@ export interface Preferences {
   auto_update_check: boolean;
   campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
+  canvas_dashboard: boolean;
+  canvas_grades: boolean;
+  quick_login: boolean;
+  quick_login_sites: string[];
   release_repository: string;
   search_engine: string;
   notes: string;

@@ -10,6 +10,8 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[path = "addons/mod.rs"]
+mod addons;
 #[cfg(target_os = "macos")]
 #[path = "mac_content.rs"]
 mod mac_content;
@@ -450,6 +452,7 @@ impl Engine {
         if self.prefs.font_size != previous.font_size || self.prefs.theme != previous.theme {
             self.apply_web_appearance();
         }
+        self.update_addons(previous);
         self.bridge
             .enabled
             .store(self.prefs.mcp_enabled, std::sync::atomic::Ordering::Relaxed);
@@ -1589,6 +1592,9 @@ impl Engine {
                     self.campus = json!({});
                     self.vault = CredentialVault::empty(&self.bridge.profile);
                 }
+                if self.prefs.campus_consent != previous {
+                    self.refresh_canvas_addons();
+                }
             }
             "auth.open" => {
                 self.close_popup();
@@ -2225,12 +2231,13 @@ wrap_load_handler! {
     impl LoadHandler {
         fn on_load_start(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             _transition: TransitionType,
         ) {
             if let Some(frame) = frame {
                 navigation::upgrade_lecture_requests(frame);
+                addons::start(browser, frame);
             }
         }
         fn on_loading_state_change(

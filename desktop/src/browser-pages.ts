@@ -1,3 +1,4 @@
+import { addonSettings } from "./addons";
 import { bulkActions } from "./history";
 import type { BrowserState, Preferences, Link } from "./types";
 import { icon, escapeHTML as esc } from "./icons";
@@ -31,6 +32,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     ["languages", "language", "语言"],
     ["privacy", "shield", "隐私与安全"],
     ["gc", "calendar", "GC 首页"],
+    ["addons", "extensions", "内置扩展"],
     ["extensions", "external", "扩展程序"],
     ["advanced", "settings", "高级设置"],
     ["about", "info", "关于 Gesus"],
@@ -83,8 +85,9 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     content = `<h2>${t("隐私与安全")}</h2>${s.native ? row("校园服务", `<button class="outlined" data-action="campus-privacy">${t(p.campus_consent ? "已启用 · 管理授权" : "未启用 · 查看授权")}</button>`) : ""}<p>${t("校园会话保存在这台设备。")}</p><div class="browser-setting"><span>${t("浏览历史")}</span><button class="outlined" data-action="confirm-clear-history">${t("清除历史记录")}</button></div><p class="micro">${t("只移除本机浏览记录，保留网站登录和下载文件。")}</p><p class="micro">${locale() === "en-US" ? "Normal web pages use Chromium’s sandbox and origin protections. GC session collection is limited to SJTU domains." : "普通网页沿用 Chromium 沙箱与同源隔离，GC 会话收集仅限交大域名。"}</p>`;
   else if (section === "gc")
     content = `<h2>${t("首页组件")}</h2><p>${locale() === "en-US" ? "Choose widgets, adjust their size and drag them into place on your home page." : "在首页选择组件、调整宽度和拖动排列。"}</p><div class="settings-actions"><button class="tonal" data-action="customize-home">${t("自定义首页")}</button><button class="outlined" data-action="library">${t("打开组件库")}</button><button class="outlined" data-action="presets">${t("布局预设")}</button><button class="outlined" data-action="export">${t("导出布局")}</button><label class="outlined filebutton">${t("导入布局")}<input type="file" id="import-layout" accept="application/json,.json" hidden></label></div>${toggle("自动同步 Canvas", "canvas_auto_sync", p.canvas_auto_sync)}`;
+  else if (section === "addons") content = addonSettings(p);
   else if (section === "extensions")
-    content = `<h2>${t("Chrome 扩展")}</h2><p>${t("在扩展管理中打开开发者模式，加载包含 manifest.json 的解压目录。")}</p><button class="filled" data-action="extensions">${t("打开扩展管理")}${icon("external")}</button><p class="micro">${t("扩展使用当前 GC 浏览器的独立配置，不读取或修改系统 Chrome 的账号资料。")}</p><p class="micro">${t("内容脚本等可直接运行；依赖原生工具栏或窗口接口的扩展，请在扩展兼容窗口中使用。")}</p>`;
+    content = `<button class="textbutton" data-settings-open="addons">${t("内置扩展")}${icon("chevron")}</button><h2>${t("Chrome 扩展")}</h2><p>${t("在扩展管理中打开开发者模式，加载包含 manifest.json 的解压目录。")}</p><button class="filled" data-action="extensions">${t("打开扩展管理")}${icon("external")}</button><p class="micro">${t("扩展使用当前 GC 浏览器的独立配置，不读取或修改系统 Chrome 的账号资料。")}</p><p class="micro">${t("内容脚本等可直接运行；依赖原生工具栏或窗口接口的扩展，请在扩展兼容窗口中使用。")}</p>`;
   else if (section === "advanced")
     content = `<h2>${t("高级设置")}</h2><p class="micro">${t("供需要自动化和调试的用户使用。")}</p><div class="browser-setting"><span>${t("Agent 与 MCP 接口")}</span><button class="outlined" data-open="gc://automation">${t("设置")}</button></div><p class="micro">${t("默认关闭。启用后，外部工具可调用浏览器页面操作。")}</p><button class="textbutton" data-action="devtools">${t("开发者工具")}${icon("external")}</button>`;
   else

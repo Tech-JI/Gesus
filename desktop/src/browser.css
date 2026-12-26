@@ -544,7 +544,7 @@ footer {
   padding: 12px 0;
   font-size: 12px;
 }
-.browser-setting > span:first-child {
+.browser-setting:not(.addon) > span:first-child {
   flex: 1;
 }
 .font-setting {
