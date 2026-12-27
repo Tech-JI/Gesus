@@ -269,11 +269,18 @@ impl Engine {
         let options = json!({"action":action,"id":p["id"],"value":p["value"]});
         let expression = if action == "scan" {
             format!(
-                "({})({options}, {}, {})",
+                "({})({options}, {}, {}, {}, {})",
                 include_str!("media.js"),
                 include_str!("frames.js"),
-                include_str!("hls.js")
+                include_str!("hls.js"),
+                include_str!("download.js"),
+                include_str!("bilibili.js")
             )
+        } else if matches!(action, "save" | "hls")
+            && matches!(p["value"]["format"].as_str(), Some("mp4" | "mkv" | "m4a"))
+        {
+            let remux = include_str!("../../../../desktop/dist/gesus-remux.js");
+            format!("window[Symbol.for('gesus.media')]?.({options}, {remux})")
         } else {
             format!("window[Symbol.for('gesus.media')]?.({options})")
         };
@@ -282,7 +289,7 @@ impl Engine {
             "Runtime.evaluate",
             json!({
                 "expression": expression, "returnByValue": true, "awaitPromise": true,
-                "userGesture": matches!(action, "play" | "frames" | "hls")
+                "userGesture": matches!(action, "play" | "frames" | "hls" | "save")
             }),
             command.reply,
         );

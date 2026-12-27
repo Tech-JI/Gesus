@@ -1,3 +1,4 @@
+import { mediaDownloads } from "./media-native.mjs";
 import { bookingNative } from "./booking-native.mjs";
 import { chromium } from "playwright-core";
 import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
@@ -313,6 +314,37 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   const direct = await download(".mp4");
   assert.equal(direct.url, origin + "/lesson.mp4");
   assert.deepEqual(await readFile(join(downloads, direct.name)), data);
+  assert.equal(await pop.locator('[name="threads"]').inputValue(), "4");
+  await pop.locator('[name="threads"]').selectOption("1");
+  await pop.locator('[data-media="save"]').click();
+  const original = await download("Study.mp4");
+  assert.deepEqual(await readFile(join(downloads, original.name)), data);
+  await pop.locator("#media-job").waitFor({ state: "hidden" });
+  await pop.locator('[name="format"]').selectOption("m4a");
+  await pop.locator('[data-media="save"]').click();
+  await pop.locator("#media-status").filter({ hasText: "音轨" }).waitFor();
+  await pop.locator('[name="format"]').selectOption("mkv");
+  await pop
+    .locator('[name="source"]')
+    .selectOption({ label: "HLS · lesson.m3u8" });
+  await pop.locator('[data-media="save"]').click();
+  const mkv = await download("Study.mkv");
+  const packets = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-count_packets",
+      "-show_entries",
+      "stream=nb_read_packets",
+      "-of",
+      "csv=p=0",
+      join(downloads, mkv.name),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(Number(packets.trim()), 36);
+  await pop.locator("#media-job").waitFor({ state: "hidden" });
   await page.evaluate(async () => {
     const controller = window[Symbol.for("gesus.media")];
     const { players } = await controller({ action: "scan" });
@@ -409,6 +441,19 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.equal(await page.locator("video").evaluate((v) => v.currentTime), 1.5);
   await api("preferences.patch", { media_tools: true });
   await page.waitForFunction(() => !!window[Symbol.for("gesus.resources")]);
+  await mediaDownloads({
+    page,
+    openMedia,
+    wait,
+    ctx,
+    download,
+    api,
+    ff,
+    data,
+    profile,
+    downloads,
+    screenshots,
+  });
   await page.route("https://*.sjtu.edu.cn/**", (route) =>
     route.fulfill({
       contentType: "text/html;charset=utf-8",

@@ -117,6 +117,7 @@ body[data-surface="addons"] #app {
   width: 70px;
   text-align: right;
 }
+#media-download:not(:empty),
 #frames-form,
 #media-sources {
   margin-top: 14px;
@@ -128,11 +129,15 @@ body[data-surface="addons"] #app {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
+.download-fields {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(68px, 0.6fr);
+}
 .frame-fields label {
   font-size: 11px;
   color: var(--muted);
 }
-.frame-fields input {
+.frame-fields input,
+.frame-fields select {
   display: block;
   color: var(--ink);
   margin-top: 4px;
@@ -141,13 +146,20 @@ body[data-surface="addons"] #app {
   justify-content: space-between;
   margin: 10px 0 6px;
 }
-#frames-submit {
+.frame-footer .filled {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   padding: 7px 14px;
   white-space: nowrap;
   flex: none;
+}
+#media-download .frame-footer {
+  margin-bottom: 0;
+}
+.media select:disabled {
+  cursor: default;
+  opacity: 0.65;
 }
 .media-source {
   gap: 8px;

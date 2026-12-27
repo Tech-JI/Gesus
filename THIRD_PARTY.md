@@ -8,6 +8,7 @@
 - The Gesus icon is a custom rendering of the college's Blue Tiger mascot based on a supplied sticker. Visual references include the [college sports meeting](https://gc.sjtu.edu.cn/cn/off-the-press-zh/2022-11-19/135221/) and an [SJTU mascot photograph](https://news.sjtu.edu.cn/zhxw/20230715/186123.html). The photographs are not bundled.
 - The UI embeds the Maple Mono NF CN Regular and Bold fonts in WOFF2 format. The [SIL Open Font License](desktop/public/fonts/Maple-LICENSE.txt) is included in the embedded assets.
 - Calendar parsing and recurrence use [ICAL.js 2.2.1](https://github.com/kewisch/ical.js/tree/v2.2.1) under MPL-2.0. The [license](desktop/public/fonts/ICAL-LICENSE.txt) is included in the embedded assets.
+- Media tools use [Mediabunny 1.66.8](https://github.com/Vanilagy/mediabunny/tree/v1.66.8) under [MPL-2.0](desktop/public/fonts/ICAL-LICENSE.txt) for local demuxing and muxing. The source is also distributed in the pinned npm package.
 - Vite, TypeScript, Playwright Core and other dependencies retain their upstream licenses. `Cargo.lock` and `desktop/package-lock.json` record the dependency graph.
 
 The task panel, browser menus and local session architecture draw on design references from Better Canvas, Chromium and RunningMan. Gesus implements these features in Rust and TypeScript.

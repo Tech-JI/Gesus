@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build && node tools/build-reader.mjs",
+    "build": "tsc --noEmit && vite build && node tools/build-reader.mjs && node tools/build-media.mjs",
     "icons": "node tools/icons.mjs",
     "format:check": "prettier --check src tests tools",
     "check": "tsc --noEmit",
@@ -31,6 +31,7 @@
   "dependencies": {
     "darkreader": "4.9.135",
     "ical.js": "2.2.1",
+    "mediabunny": "1.66.8",
     "qrcode-generator": "2.0.4"
   }
 }

@@ -40,13 +40,15 @@ MyDegree, Just in Time, Canvas and SJTU Academics are preselected. Enable SJTU L
 
 Start playback and choose **Media tools** from the puzzle menu. Select a player or click **Scan again**. Filter long lists by file, format or host.
 
-| Action         | Settings and limits                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Playback speed | 0.25× to 16×. Sites can reset the rate.                                                                                                   |
-| Download       | Saves the direct file or DASH manifest. Copied links may contain private query parameters.                                                |
-| Merge          | Combines unencrypted HLS video on demand into TS or fragmented MP4. Audio and video must share a stream. Maximum 4,000 parts and 512 MiB. |
-| Save ZIP       | Exports up to 600 JPEGs or 256 MiB per archive. The longest side is at most 1,920 pixels.                                                 |
+Under **Download video**, choose a source, a format and 1–8 download threads (default 4). The thread count limits simultaneous requests for byte ranges or HLS segments. If the server ignores ranges or hides the range information, Gesus uses one connection. Keep the tab open until the file reaches Downloads. You can cancel from the panel.
 
-For **Save ZIP**, enter a start, end and interval in seconds. The minimum interval is 0.25 seconds. A range of 0–60 with a 10-second interval produces six images at 0, 10, 20, 30, 40 and 50 seconds.
+- **Original** preserves a direct file byte for byte. For unencrypted HLS video on demand, it joins the segments into TS or fragmented MP4. Audio and video must share a stream. The playlist limit is 4,000 parts.
+- **MP4** and **MKV** package the original encoded video and audio without re-encoding. **M4A audio** extracts the audio track. The selected container must support the original codecs.
+- On **Bilibili** video pages, the source menu can show qualities supplied by the player. When audio and video arrive separately, Gesus combines the matching tracks into MP4 by default. If the page exposes only one track or the pair is ambiguous, play the video and scan again.
+- Configurable downloads require page access to the media bytes and have a combined input limit of 512 MiB. For larger direct files, choose **Direct** under **Media sources** to use the browser download manager. **Manifest** saves only the DASH playlist. Copied URLs can contain private query parameters.
 
-Keep the page open during export. On completion or cancellation, Gesus restores the playback position and state if the same video is still loaded. Frame capture requires a seekable video with permission to read its pixels. Protected streams are unsupported.
+**Playback speed** ranges from 0.25× to 16×. Sites can reset the rate.
+
+**Save ZIP** exports up to 600 JPEGs or 256 MiB per archive. The longest side is at most 1,920 pixels. Enter a start, end and interval in seconds. The minimum interval is 0.25 seconds. A range of 0–60 with a 10-second interval produces six images at 0, 10, 20, 30, 40 and 50 seconds.
+
+Keep the page open during frame capture. On completion or cancellation, Gesus restores the playback position and state if the same video is still loaded. Frame capture requires a seekable video with permission to read its pixels. Protected streams are unsupported.
