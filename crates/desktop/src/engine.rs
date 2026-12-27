@@ -21,6 +21,8 @@ mod mac_content;
 use mac_content::ContentLayer;
 #[cfg(not(target_os = "macos"))]
 type ContentLayer = OverlayController;
+#[path = "crx.rs"]
+mod crx;
 #[path = "native_tools.rs"]
 mod native_tools;
 #[path = "navigation.rs"]
@@ -58,6 +60,7 @@ struct Tab {
     favicon: String,
     local_zoom: f64,
     trail: tab_history::History,
+    download_opener: Option<(u32, Instant)>,
 }
 
 fn tab_text(value: &CefString) -> String {
@@ -102,6 +105,7 @@ struct Pending {
     deadline: Instant,
     read: resources::Read,
     _observer: Option<Registration>,
+    crx_folder: Option<(i32, tempfile::TempDir)>,
 }
 struct Engine {
     bridge: Bridge,
@@ -137,6 +141,8 @@ struct Engine {
     downloads: Vec<Json>,
     download_callbacks: BTreeMap<String, DownloadItemCallback>,
     download_session: String,
+    crx_reviews: crx::Reviews,
+    download_tabs: BTreeMap<String, Tab>,
     download_paths: BTreeMap<String, std::path::PathBuf>,
     download_saved_at: Instant,
     popup: Option<ui::Popup>,
@@ -260,13 +266,16 @@ impl Engine {
             .store(self.prefs.mcp_enabled, std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn apply_web_appearance(&self) {
-        let context = if self.bridge.private {
+    fn web_context(&self) -> Option<RequestContext> {
+        if self.bridge.private {
             self.private_context.clone()
         } else {
             request_context_get_global_context()
-        };
-        let Some(context) = context else {
+        }
+    }
+
+    fn apply_web_appearance(&self) {
+        let Some(context) = self.web_context() else {
             return;
         };
         let mode = match self.prefs.theme.as_str() {
@@ -540,6 +549,7 @@ impl Engine {
                 favicon: String::new(),
                 local_zoom: 0.0,
                 trail: tab_history::History::default(),
+                download_opener: None,
             },
         );
         self.tab_order.push(id);
@@ -594,28 +604,7 @@ impl Engine {
             if self.closed_tabs.len() > 30 {
                 self.closed_tabs.remove(0);
             }
-            if gesus_core::is_extensions_url(&tab.url) {
-                if let Some(view) = &tab.view {
-                    view.set_visible(0);
-                }
-            } else if let Some(view) = tab.view {
-                let browser = view.browser();
-                if let Some(controller) = tab.overlay {
-                    if controller.is_valid() != 0 {
-                        controller.set_visible(0);
-                        controller.destroy();
-                    }
-                }
-                if view.is_attached() != 0 {
-                    if let Some(window) = &self.window {
-                        window.remove_child_view(Some(&mut View::from(&view)));
-                    }
-                }
-                if let Some(browser) = browser {
-                    let mut task = CloseTab::new(browser);
-                    post_task(ThreadId::UI, Some(&mut task));
-                }
-            }
+            self.release_tab(tab);
         }
         if self.tab_order.is_empty() {
             let mut task = WindowAction::new("window.close".into(), self.current_window);
@@ -627,10 +616,36 @@ impl Engine {
         self.persist();
     }
 
-    fn load(&mut self, id: u32, url: &str) -> Result<(), String> {
-        if !self.tabs.contains_key(&id) {
-            return Err("标签页不存在".into());
+    fn release_tab(&self, tab: Tab) {
+        if gesus_core::is_extensions_url(&tab.url) {
+            if let Some(view) = &tab.view {
+                view.set_visible(0);
+            }
+        } else if let Some(view) = tab.view {
+            let browser = view.browser();
+            if let Some(controller) = tab.overlay {
+                if controller.is_valid() != 0 {
+                    controller.set_visible(0);
+                    controller.destroy();
+                }
+            }
+            if view.is_attached() != 0 {
+                if let Some(window) = &self.window {
+                    window.remove_child_view(Some(&mut View::from(&view)));
+                }
+            }
+            if let Some(browser) = browser {
+                let mut task = CloseTab::new(browser);
+                post_task(ThreadId::UI, Some(&mut task));
+            }
         }
+    }
+
+    fn load(&mut self, id: u32, url: &str) -> Result<(), String> {
+        let Some(tab) = self.tabs.get_mut(&id) else {
+            return Err("标签页不存在".into());
+        };
+        tab.download_opener = None;
         if gesus_core::is_extensions_url(url) {
             if self.activate_manager(Some(id)).is_some() {
                 return Ok(());
@@ -781,6 +796,7 @@ impl Engine {
                 deadline: Instant::now() + Duration::from_secs(15),
                 read,
                 _observer: observer,
+                crx_folder: None,
             },
         );
         if host.send_dev_tools_message(Some(&bytes)) == 0 {
@@ -1323,6 +1339,37 @@ impl Engine {
                     result = json!({"error":"当前页面尚未就绪，无法打开开发者工具"});
                 }
             }
+            "ui.extensions.import" if !c.external => {
+                let id = strarg(&c.params, "id");
+                self.close_popup();
+                if let Some(frame) = self
+                    .shell
+                    .as_ref()
+                    .and_then(|v| v.browser())
+                    .and_then(|b| b.main_frame())
+                {
+                    let script = format!(
+                        "window.dispatchEvent(new CustomEvent('gesus:import-crx', {{detail:{}}}))",
+                        json!(id)
+                    );
+                    frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+                }
+            }
+            "ui.extensions.review" if !c.external => {
+                self.review_extension(strarg(&c.params, "id"), c.reply);
+                return;
+            }
+            "ui.extensions.profile" if !c.external => {
+                self.extension_command(
+                    "chrome.developerPrivate.getProfileConfiguration()",
+                    c.reply,
+                );
+                return;
+            }
+            "ui.extensions.finish" if !c.external => {
+                self.finish_extension(&c.params, c.reply);
+                return;
+            }
             "ui.extensions.list" if !c.external => {
                 self.list_extensions(c.reply);
                 return;
@@ -1538,7 +1585,13 @@ const SNAPSHOT: &str = r#"(()=>{const revision=Date.now().toString(36);const nod
 const ACTION: &str = r#"(action,ref,value,revision)=>{const s=window.__gcSnapshot;if(!s||s.revision!==revision)throw Error('页面引用已过期，请重新读取 snapshot');const e=s.nodes[ref];if(!e||!e.isConnected)throw Error('元素已变化，请重新读取 snapshot');if(action==='click'){e.click()}else if(action==='type'){if(e.type==='file')throw Error('使用原生文件选择器');e.focus();const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;if(!setter)throw Error('元素不能输入');setter.call(e,String(value??''));e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}else if(action==='select'){e.value=String(value);e.dispatchEvent(new Event('change',{bubbles:true}))}else if(action==='scroll'){e.scrollIntoView({block:'center'})}else if(action==='focus'){e.focus()}else throw Error('不支持的动作');return {ok:true,url:location.href}}"#;
 
 wrap_app! {pub struct BrowserApp;impl App{fn on_before_command_line_processing(&self,process_type:Option<&CefString>,command_line:Option<&mut CommandLine>){if process_type.is_none_or(|p|p.to_string().is_empty()){if let Some(command_line)=command_line{command_line.append_switch(Some(&CefString::from("enable-print-preview")));let mut language=String::new();with_engine(|e|language=e.prefs.language.clone());if !language.is_empty()&&command_line.has_switch(Some(&CefString::from("lang")))==0{command_line.append_switch_with_value(Some(&CefString::from("lang")),Some(&CefString::from(language.as_str())));}}}}fn browser_process_handler(&self)->Option<BrowserProcessHandler>{Some(ProcessHandler::new())}}}
-wrap_browser_process_handler! {struct ProcessHandler;impl BrowserProcessHandler{fn on_context_initialized(&self){
+wrap_browser_process_handler! {struct ProcessHandler;impl BrowserProcessHandler{
+ // Extensions can create Chrome windows without going through open_chrome_window.
+ // Without a client CEF will wait for those windows even after Gesus has quit.
+ fn default_client(&self) -> Option<Client> {
+    Some(native_tools::NativeClient::new())
+ }
+ fn on_context_initialized(&self){
  let mut private=false;
  with_engine(|e| private=e.bridge.private);
  if private {
@@ -1620,6 +1673,18 @@ wrap_request_context_handler! {
         fn on_request_context_initialized(&self, context: Option<&mut RequestContext>) {
             with_engine(|e| {
                 e.ui_context = context.as_deref().cloned();
+                // Chrome's partial download bubble anchors to its hidden toolbar.
+                // Both web downloads and shell exports use the Gesus toolbar instead.
+                for ctx in e.web_context().iter().chain(e.ui_context.iter()) {
+                    let key = CefString::from("download_bubble.partial_view_enabled");
+                    if let Some(mut value) = value_create() {
+                        value.set_bool(0);
+                        let mut error = CefString::from("");
+                        if ctx.set_preference(Some(&key), Some(&mut value), Some(&mut error)) == 0 {
+                            eprintln!("Failed to disable Chromium download bubble: {error}");
+                        }
+                    }
+                }
                 e.apply_web_appearance();
                 if e.campus_enabled() {
                     e.restore_campus_cookies();
@@ -1915,6 +1980,7 @@ wrap_browser_view_delegate! {
                         Err(_) => return,
                     };
                     e.tab_order.push(id);
+                    let download_opener = source_id.and_then(|source| e.download_opener(source));
                     e.tabs.insert(
                         id,
                         Tab {
@@ -1934,6 +2000,7 @@ wrap_browser_view_delegate! {
                             favicon: String::new(),
                             local_zoom: 0.0,
                             trail: tab_history::History::default(),
+                            download_opener,
                         },
                     );
                     e.active = id;
@@ -1953,7 +2020,7 @@ wrap_client! {
             Some(native_tools::NativeLife::new())
         }
         fn dialog_handler(&self) -> Option<DialogHandler> {
-            Some(native_tools::TestFileDialog::new())
+            Some(native_tools::FileDialogs::new())
         }
     }
 }
@@ -1971,7 +2038,7 @@ wrap_client! {
             Some(navigation::Navigation::new())
         }
         fn dialog_handler(&self) -> Option<DialogHandler> {
-            Some(native_tools::TestFileDialog::new())
+            Some(native_tools::FileDialogs::new())
         }
         fn focus_handler(&self) -> Option<FocusHandler> {
             Some(ui::Focus::new())
@@ -2065,6 +2132,9 @@ wrap_display_handler! {
             tab_event(browser, |t, p, private| {
                 t.web_committed();
                 t.url = address;
+                if t.download_opener.is_some() && !navigation::download_landing(&t.url) {
+                    t.download_opener = None;
+                }
                 t.revision += 1;
                 if !private && login.is_none() && gesus_core::allowed_url(&t.url) {
                     p.history.insert(
@@ -2151,7 +2221,7 @@ wrap_load_handler! {
                 if let Some(host) = e
                     .popup
                     .as_ref()
-                    .filter(|p| p.kind != "address" && e.can_focus())
+                    .filter(|p| !p.passive() && e.can_focus())
                     .and_then(|p| p.view.browser())
                     .filter(|b| Some(b.identifier()) == id)
                     .and_then(|b| b.host())
@@ -2187,7 +2257,17 @@ wrap_load_handler! {
 }
 
 impl Engine {
-    fn download_id(&mut self, browser: Option<&mut Browser>, id: u32) -> String {
+    fn download_opener(&self, source: i32) -> Option<(u32, Instant)> {
+        self.tabs
+            .values()
+            .find(|t| {
+                t.window_id == self.current_window
+                    && t.browser().is_some_and(|b| b.identifier() == source)
+            })
+            .map(|t| (t.id, Instant::now()))
+    }
+
+    fn download_id(&mut self, browser: Option<&Browser>, id: u32) -> String {
         // CEF download IDs are unique only within a request context.
         let shell = browser
             .and_then(|b| b.host())
@@ -2206,12 +2286,25 @@ impl Engine {
         item: &DownloadItem,
         callback: Option<&mut DownloadItemCallback>,
     ) {
-        let id = self.download_id(browser, item.id());
+        let source = browser.as_ref().map(|b| b.identifier());
+        let id = self.download_id(browser.as_deref(), item.id());
         let in_progress = item.is_in_progress() != 0;
         let complete = item.is_complete() != 0;
         let path = CefString::from(&item.full_path()).to_string();
         let suggested = CefString::from(&item.suggested_file_name()).to_string();
         let previous = self.downloads.iter_mut().find(|d| d["id"] == id);
+        let finished = complete && previous.as_ref().is_none_or(|d| d["complete"] != true);
+        let changed = previous.as_ref().is_none_or(|d| {
+            d["in_progress"] != in_progress
+                || d["complete"] != complete
+                || d["paused"] != (item.is_paused() != 0)
+                || d["canceled"] != (item.is_canceled() != 0)
+                || d["interrupted"] != (item.is_interrupted() != 0)
+        });
+        // Wait for a real destination, including after a Save As dialog.
+        let started = !path.is_empty()
+            && (in_progress || complete)
+            && previous.as_ref().is_none_or(|d| d["path"] == "");
         // CEF can clear both filenames on cancellation.
         let name = std::path::Path::new(&path)
             .file_name()
@@ -2237,7 +2330,7 @@ impl Engine {
         }
         if in_progress {
             if let Some(callback) = callback {
-                self.download_callbacks.insert(id, callback.clone());
+                self.download_callbacks.insert(id.clone(), callback.clone());
             }
         } else {
             self.download_callbacks.remove(&id);
@@ -2255,6 +2348,86 @@ impl Engine {
         if !in_progress || self.download_saved_at.elapsed() > Duration::from_secs(2) {
             self.save_downloads();
         }
+        if changed || started {
+            let notice = if finished && self.prefs.show_download_notice && !self.bridge.private {
+                self.download_tabs
+                    .get(&id)
+                    .map(|tab| tab.window_id)
+                    .or_else(|| source.and_then(|browser| self.browser_window(browser)))
+                    .map(|owner| (owner, id.as_str()))
+            } else {
+                None
+            };
+            self.notify_downloads(notice);
+        }
+        if started || (!in_progress && self.download_tabs.contains_key(&id)) {
+            let mut task = UpdateDownloadTab::new(source, id);
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+    }
+
+    fn update_download_tab(&mut self, source: Option<i32>, key: &str) {
+        let previous = self.current_window;
+        if let Some(tab) = self.download_tabs.remove(key) {
+            if self.select_window(tab.window_id) {
+                self.release_tab(tab);
+                self.select_window(previous);
+            }
+            return;
+        }
+        let Some(tab) = self.tabs.values().find(|t| {
+            t.download_opener.is_some()
+                && t.browser().is_some_and(|b| Some(b.identifier()) == source)
+        }) else {
+            return;
+        };
+        let Some((opener, opened)) = tab.download_opener else {
+            return;
+        };
+        let (id, owner) = (tab.id, tab.window_id);
+        if tab.pinned
+            || tab.can_step(false)
+            || tab.can_step(true)
+            || opened.elapsed() > Duration::from_secs(15)
+            || self.pending_closes.contains_key(&owner)
+            || self.closing_windows.contains(&owner)
+            || self.tabs.get(&opener).is_none_or(|t| t.window_id != owner)
+            || !self.select_window(owner)
+        {
+            return;
+        }
+        if self.tab_order.contains(&opener) && self.tab_order.contains(&id) {
+            if self.active == id {
+                self.active = opener;
+            }
+            self.tab_order.retain(|&other| other != id);
+            // Destroying CEF's originating BrowserView would stop progress and
+            // completion callbacks, even though the file keeps downloading.
+            self.visibility();
+            let tab = self.tabs.remove(&id).unwrap();
+            if self
+                .downloads
+                .iter()
+                .any(|d| d["id"] == key && d["in_progress"] == true)
+            {
+                self.download_tabs.insert(key.to_owned(), tab);
+            } else {
+                self.release_tab(tab);
+            }
+            self.persist();
+            self.notify_downloads(None);
+        }
+        self.select_window(previous);
+    }
+}
+
+// Change native views only after CEF returns from the download callback.
+wrap_task! {
+    struct UpdateDownloadTab { source: Option<i32>, key: String }
+    impl Task {
+        fn execute(&self) {
+            with_engine(|e| e.update_download_tab(self.source, &self.key));
+        }
     }
 }
 
@@ -2268,7 +2441,7 @@ wrap_download_handler! {
             let mut ask = true;
             with_engine(|e| {
                 let explicit = navigation::consume_save(browser.as_deref(), item);
-                let id = e.download_id(browser, item.id());
+                let id = e.download_id(browser.as_deref(), item.id());
                 let suggested = name.map(|n| n.to_string()).unwrap_or_else(|| "download".into());
                 let directory = &e.prefs.download_directory;
                 ask = explicit || e.prefs.ask_download_location || std::fs::create_dir_all(directory).is_err();
@@ -2276,6 +2449,7 @@ wrap_download_handler! {
                 let target = ui::download_path(directory, &suggested, &reserved);
                 path = target.to_string_lossy().into_owned();
                 e.download_paths.insert(id, target);
+                e.update_download(browser, item, None);
             });
             callback.cont(Some(&CefString::from(path.as_str())), i32::from(ask));
             1
@@ -2357,6 +2531,8 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             next_call: 1,
             downloads: ui::load_downloads(&bridge.profile),
             download_callbacks: BTreeMap::new(),
+            crx_reviews: crx::Reviews::default(),
+            download_tabs: BTreeMap::new(),
             download_session: uuid::Uuid::new_v4().to_string(),
             download_paths: BTreeMap::new(),
             download_saved_at: Instant::now(),

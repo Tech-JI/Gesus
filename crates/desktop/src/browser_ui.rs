@@ -49,6 +49,7 @@ pub(super) struct Popup {
     pub view: BrowserView,
     pub overlay: ContentLayer,
     pub kind: String,
+    notice_id: Option<String>,
     pub created: Instant,
 }
 
@@ -163,6 +164,10 @@ fn popup_bounds(params: &Json, bounds: &Rect, menu: Option<Rect>, edge: gesus_co
 }
 
 impl Popup {
+    pub(super) fn passive(&self) -> bool {
+        self.kind == "address" || self.notice_id.is_some()
+    }
+
     pub(super) fn dismiss(self) {
         let browser = self.view.browser();
         if self.overlay.is_valid() != 0 {
@@ -219,6 +224,7 @@ impl Engine {
             "find",
             "tabs",
             "downloads",
+            "download-notice",
             "extensions",
             "addons",
         ]
@@ -226,6 +232,21 @@ impl Engine {
         {
             return Err("未知面板".into());
         }
+        let notice_id = (kind == "download-notice").then(|| strarg(params, "download_id"));
+        if let Some(id) = notice_id {
+            // A background completion must not replace a menu, prompt or address list.
+            if self.overlay
+                || self.popup.as_ref().is_some_and(|p| p.notice_id.is_none())
+                || !self.prefs.show_download_notice
+                || !self
+                    .downloads
+                    .iter()
+                    .any(|d| d["id"] == id && d["complete"] == true)
+            {
+                return Ok(());
+            }
+        }
+        let passive = address_list || notice_id.is_some();
         let bounds = self
             .shell
             .as_ref()
@@ -252,12 +273,16 @@ impl Engine {
             }
         }
         self.close_popup();
-        let address = format!(
-            "{}?window={}&surface={kind}&tab={}",
-            self.bridge.shell_url,
-            self.current_window,
-            params["tab_id"].as_u64().unwrap_or(self.active as u64)
-        );
+        let mut address = reqwest::Url::parse(&self.bridge.shell_url).map_err(|e| e.to_string())?;
+        let tab = params["tab_id"].as_u64().unwrap_or(self.active as u64);
+        address
+            .query_pairs_mut()
+            .append_pair("window", &self.current_window.to_string())
+            .append_pair("surface", kind)
+            .append_pair("tab", &tab.to_string());
+        if let Some(id) = notice_id {
+            address.query_pairs_mut().append_pair("download_id", id);
+        }
         let mut client = BrowserClient::new();
         let mut delegate = ContentDelegate::new();
         let view = browser_view_create(
@@ -271,19 +296,19 @@ impl Engine {
         .ok_or("无法打开面板")?;
         #[cfg(target_os = "macos")]
         let overlay = {
-            if address_list {
+            if passive {
                 view.set_focusable(0);
             }
             self.attach_content(&view)?
         };
         #[cfg(not(target_os = "macos"))]
-        let overlay = if address_list {
-            // Mouse input goes to the list, while the shell retains IME and key events.
+        let overlay = if passive {
+            // Accept clicks without taking keyboard or IME focus.
             self.window
                 .as_ref()
                 .ok_or("窗口尚未初始化")?
                 .add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 0)
-                .ok_or("无法打开地址建议")?
+                .ok_or("无法打开面板")?
         } else {
             self.attach_content(&view)?
         };
@@ -293,6 +318,7 @@ impl Engine {
             view,
             overlay,
             kind: kind.into(),
+            notice_id: notice_id.map(str::to_owned),
             created: Instant::now(),
         });
         Ok(())
@@ -450,10 +476,10 @@ impl Engine {
             }
             "ui.popup.close" if !c.external => {
                 if c.params["kind"].is_null()
-                    || self
-                        .popup
-                        .as_ref()
-                        .is_some_and(|p| p.kind == c.params["kind"])
+                    || self.popup.as_ref().is_some_and(|p| {
+                        p.kind == c.params["kind"]
+                            && p.notice_id.as_deref() == c.params["download_id"].as_str()
+                    })
                 {
                     self.close_popup();
                 }
@@ -606,9 +632,15 @@ impl Engine {
         true
     }
 }
+// cef-rs iterates only mutable list handles. A const copy appears empty,
+// making a real selection indistinguishable from pressing Cancel.
+pub(super) fn selected_path(paths: Option<&mut CefStringList>) -> Option<String> {
+    paths.and_then(|list| CefStringList::from(<*mut _>::from(list)).into_iter().next())
+}
+
 wrap_run_file_dialog_callback! {struct DirectoryPicker{reply:Reply}impl RunFileDialogCallback{
  fn on_file_dialog_dismissed(&self,paths:Option<&mut CefStringList>){
-  let selected=paths.and_then(|list|CefStringList::from(<*const _>::from(&*list)).into_iter().next());
+  let selected=selected_path(paths);
   if let Some(path)=selected {with_engine(|e|{e.prefs.download_directory=path.clone();e.persist();});let _=self.reply.send(json!({"ok":true,"path":path}));}
   else{let _=self.reply.send(json!({"canceled":true}));}
  }

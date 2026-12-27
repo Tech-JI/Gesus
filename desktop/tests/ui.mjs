@@ -1,5 +1,6 @@
 import { appearanceUI } from "./appearance-ui.mjs";
 import { readerUI } from "./reader-ui.mjs";
+import { downloadsUI } from "./downloads-ui.mjs";
 import { layoutUI } from "./layout-ui.mjs";
 import { addonsUI } from "./addons-ui.mjs";
 import { canvasSiteUI } from "./canvas-site-ui.mjs";
@@ -603,6 +604,7 @@ try {
     await canvasSiteUI(browser, dir);
     await readerUI(browser, dir);
     await appearanceUI(browser, url, dir);
+    await downloadsUI(browser, url, dir);
     await layoutUI(browser, url);
   }
 } finally {

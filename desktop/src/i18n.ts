@@ -82,6 +82,8 @@ const en: Record<string, string> = {
   "Chrome 扩展": "Chrome extensions",
   打开扩展管理: "Manage extensions",
   管理内置扩展: "Manage built-ins",
+  "从本地加载 CRX…": "Load local CRX…",
+  加载扩展: "Load extension",
   "管理 Chrome 扩展": "Manage Chrome extensions",
   在扩展兼容窗口打开: "Open in extension-compatible window",
   在扩展兼容窗口打开当前网页:
@@ -306,6 +308,7 @@ const en: Record<string, string> = {
   下载前询问每个文件的保存位置:
     "Ask where to save each file before downloading",
   打开下载文件夹: "Open downloads folder",
+  下载完成后显示提示: "Show a notification when a download finishes",
   没有下载记录: "Your downloaded files appear here",
   搜索下载内容: "Search downloads",
   正在下载: "Downloading",
@@ -314,6 +317,7 @@ const en: Record<string, string> = {
   已暂停: "Paused",
   已取消: "Canceled",
   下载中断: "Interrupted",
+  下载完成: "Downloaded",
   暂停: "Pause",
   继续: "Resume",
   打开文件: "Open file",

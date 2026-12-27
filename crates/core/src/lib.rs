@@ -201,6 +201,7 @@ pub struct Preferences {
     pub show_bookmarks_bar: bool,
     pub download_directory: String,
     pub ask_download_location: bool,
+    pub show_download_notice: bool,
     pub bookmark_folders: Vec<String>,
     pub widgets: Vec<Widget>,
     #[serde(default)]
@@ -338,6 +339,7 @@ impl Default for Preferences {
             show_bookmarks_bar: false,
             download_directory: String::new(),
             ask_download_location: false,
+            show_download_notice: true,
             bookmark_folders: vec![],
             widgets: [
                 ("links", 3),

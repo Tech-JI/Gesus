@@ -30,6 +30,9 @@ cookie = "0.18.4"
 regex = "1"
 scraper = { version="0.24", default-features=false }
 tempfile = "3.27"
+base64 = "0.22"
+crx3 = "2.0.1"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 arboard = "3.6.1"
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader"] }

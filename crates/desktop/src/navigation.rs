@@ -13,6 +13,21 @@ pub(super) use context_menu::{consume_save, finish_hit, save_as, PageMenu};
 #[cfg(all(target_os = "macos", debug_assertions))]
 pub(super) use context_menu::{test_menu, TEST_LINK_ITEM};
 
+// A direct attachment never commits a page. Bing search links may first
+// commit a small HTML redirector, which otherwise stays open after the save.
+pub(super) fn download_landing(address: &str) -> bool {
+    matches!(address, "" | "about:blank")
+        || reqwest::Url::parse(address).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.port().is_none()
+                && matches!(
+                    url.host_str(),
+                    Some("bing.com" | "www.bing.com" | "cn.bing.com")
+                )
+                && url.path().trim_end_matches('/') == "/ck/a"
+        })
+}
+
 fn route_link(
     browser: Option<&mut Browser>,
     url: &str,
@@ -32,7 +47,13 @@ fn route_link(
             .or(Some(e.focused_window))
     });
     if let Some(owner) = owner {
-        let mut task = OpenLink::new(owner, url.to_owned(), new_window, background);
+        let mut task = OpenLink::new(
+            owner,
+            browser.identifier(),
+            url.to_owned(),
+            new_window,
+            background,
+        );
         post_task(ThreadId::UI, Some(&mut task));
         true
     } else {
@@ -43,6 +64,7 @@ fn route_link(
 wrap_task! {
     struct OpenLink {
         window: u32,
+        source: i32,
         url: String,
         new_window: bool,
         background: bool,
@@ -54,7 +76,10 @@ wrap_task! {
                     return;
                 }
                 if !self.new_window {
-                    let _ = e.open_tab(&self.url, self.background);
+                    let opener = e.download_opener(self.source);
+                    if let Ok(id) = e.open_tab(&self.url, self.background) {
+                        e.tabs.get_mut(&id).unwrap().download_opener = opener;
+                    }
                 } else if e.bridge.private {
                     if let Err(err) = crate::privacy::launch(&e.prefs, Some(&self.url)) {
                         eprintln!("Cannot open private window: {err}");
@@ -166,5 +191,32 @@ pub(super) fn chrome_popup(
         ) as i32
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_landing;
+
+    #[test]
+    fn only_blank_tabs_and_known_search_redirects_are_download_landings() {
+        for url in [
+            "",
+            "about:blank",
+            "https://www.bing.com/ck/a?!&&p=1",
+            "https://cn.bing.com/ck/a/?target=download",
+        ] {
+            assert!(download_landing(url), "{url}");
+        }
+        for url in [
+            "https://www.bing.com/search?q=file",
+            "https://www.bing.com/ck/another",
+            "https://www.bing.com.example.org/ck/a",
+            "http://www.bing.com/ck/a",
+            "https://www.bing.com:8000/ck/a",
+            "https://example.org/download",
+        ] {
+            assert!(!download_landing(url), "{url}");
+        }
     }
 }

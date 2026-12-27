@@ -45,6 +45,7 @@ export interface Preferences {
   show_bookmarks_bar: boolean;
   download_directory: string;
   ask_download_location: boolean;
+  show_download_notice: boolean;
   bookmark_folders: string[];
   widgets: Widget[];
   dashboard_version: number;

@@ -181,6 +181,7 @@ export function defaults(): Preferences {
     show_bookmarks_bar: false,
     download_directory: "",
     ask_download_location: false,
+    show_download_notice: true,
     bookmark_folders: [],
     widgets: [
       "links",

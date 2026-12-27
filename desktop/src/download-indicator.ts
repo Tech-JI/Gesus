@@ -1,70 +1,124 @@
+import { icon } from "./icons";
 import { t } from "./i18n";
 import type { BrowserState } from "./types";
+
+type Files = BrowserState["downloads"];
+type File = Files[number];
+
+export function transferPercent(received: number, total: number) {
+  if (!(total > 0)) return null;
+  return Math.max(0, Math.min(100, Math.floor((100 * received) / total)));
+}
+
+export function transferStatus(d: File) {
+  if (d.complete) return t("下载完成");
+  if (d.canceled) return t("已取消");
+  if (d.interrupted) return t("下载中断");
+  return t(d.paused ? "已暂停" : "正在下载");
+}
 
 export function downloadIndicator(button: HTMLElement) {
   button.insertAdjacentHTML(
     "beforeend",
-    `<svg class="download-ring" aria-hidden="true" viewBox="0 0 32 32">
-      <circle cx="16" cy="16" r="14"/>
-      <path class="download-paused" d="M13 10v12m6-12v12" stroke-width="2.6"/>
-      <circle cx="16" cy="16" r="14" pathLength="100" transform="rotate(-90 16 16)"/>
-    </svg>`,
+    `<span class="download-meter" aria-hidden="true">
+      <svg class="download-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="12" cy="12" r="9" opacity=".18"/>
+        <path d="M12 3a9 9 0 0 1 9 9"/>
+      </svg>
+      <strong></strong><i></i>
+      <span class="download-paused">${icon("pause")}</span>
+      <span class="download-done">${icon("check")}</span>
+      <span class="download-error">${icon("info")}</span>
+    </span>`,
   );
-  const arc = button.querySelector<SVGCircleElement>(
-    ".download-ring circle:last-child",
-  )!;
-  const arrow = button.querySelector<SVGElement>(".ui-icon")!;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let previous: BrowserState["downloads"] | undefined;
-  let lastLabel = "";
-  return (files: BrowserState["downloads"]) => {
-    const latest = files.at(-1);
-    if (
-      latest &&
-      previous &&
-      previous.at(-1)?.id !== latest.id &&
-      !latest.canceled &&
-      !latest.interrupted &&
-      !previous.some((f) => f.id === latest.id) &&
-      !reduced.matches
-    ) {
-      arrow.animate(
-        [
-          { transform: "translateY(-3px)", opacity: 0.4 },
-          { transform: "translateY(2px)", offset: 0.6 },
-          { transform: "translateY(0)" },
-        ],
-        { duration: 360, easing: "ease-out" },
-      );
-    }
-    previous = files;
+  const meter = button.querySelector<HTMLElement>(".download-meter")!;
+  const value = meter.querySelector("strong")!;
+  const live = document.createElement("span");
+  live.className = "download-announcement";
+  live.setAttribute("role", "status");
+  button.after(live);
+  let previous: Files | undefined;
+  let notice: File | undefined;
+  let timer = 0;
+
+  function paint(files: Files) {
     const active = files.filter((f) => f.in_progress);
-    const paused = active.every((f) => f.paused);
-    const known = active.every((f) => Number(f.total) > 0);
-    const sum = (key: "received" | "total") =>
-      active.reduce((n, file) => n + (Number(file[key]) || 0), 0);
-    const percent =
-      active.length && known
-        ? Math.min(100, Math.floor((100 * sum("received")) / sum("total")))
-        : null;
-    const label = active.length
-      ? [
-          t("下载"),
-          t(paused ? "已暂停" : "正在下载") + " × " + active.length,
-          percent === null ? "" : percent + "%",
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : t("下载");
-    if (lastLabel === label) return;
-    lastLabel = label;
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    if (!active.length) {
-      delete button.dataset.transfer;
+    const count = active.length;
+    const current =
+      active.findLast((f) => !f.paused) ?? active.at(-1) ?? notice;
+    if (!current) {
+      if (button.dataset.transfer) {
+        delete button.dataset.transfer;
+        live.textContent = value.textContent = "";
+      }
+      if (button.title !== t("下载")) {
+        button.title = t("下载");
+        button.setAttribute("aria-label", button.title);
+      }
       return;
     }
-    button.dataset.transfer = paused ? "paused" : known ? "active" : "pending";
-    arc.setAttribute("stroke-dasharray", String(percent ?? 25) + " 100");
+    const sum = (key: "received" | "total") =>
+      active.reduce((n, file) => n + Math.max(0, file[key]), 0);
+    const percent = count
+      ? active.every((f) => f.total > 0)
+        ? transferPercent(sum("received"), sum("total"))
+        : null
+      : current.complete
+        ? 100
+        : null;
+    const mode = !count
+      ? current.complete
+        ? "complete"
+        : current.interrupted
+          ? "error"
+          : "canceled"
+      : current.paused
+        ? "paused"
+        : percent === null
+          ? "pending"
+          : "active";
+    const title = transferStatus(current) + (count > 1 ? " × " + count : "");
+    const progress = percent === null ? "" : percent + "%";
+    const displayName =
+      count > 1 ? active.map((f) => f.name).join(", ") : current.name;
+    const label = [title, progress, displayName].filter(Boolean).join(" · ");
+    if (button.title === label && button.dataset.transfer === mode) return;
+    button.dataset.transfer = mode;
+    button.title = label;
+    button.setAttribute("aria-label", t("下载") + " · " + label);
+    value.textContent = progress;
+    meter.style.setProperty("--fraction", String((percent ?? 0) / 100));
+  }
+
+  return (files: Files) => {
+    // A small attachment may already be complete on the first refresh. Never
+    // replay saved history or treat removal of a more recent row as a download.
+    if (previous && files !== previous) {
+      const before = new Map(previous.map((d) => [d.id, d]));
+      const changed = files.filter((d) => {
+        const old = before.get(d.id);
+        return (
+          !old || old.in_progress !== d.in_progress || old.paused !== d.paused
+        );
+      });
+      const last = changed.at(-1);
+      if (last) {
+        live.textContent = transferStatus(last) + " · " + last.name;
+        clearTimeout(timer);
+        notice = last.in_progress ? undefined : last;
+        if (notice) {
+          timer = window.setTimeout(
+            () => {
+              notice = undefined;
+              paint(previous!);
+            },
+            last.canceled ? 2000 : 5500,
+          );
+        }
+      }
+      if (notice && !files.some((d) => d.id === notice!.id)) notice = undefined;
+    }
+    previous = files;
+    paint(files);
   };
 }

@@ -2,6 +2,15 @@ use super::*;
 
 impl Engine {
     pub(super) fn list_extensions(&mut self, reply: Reply) {
+        let expression = r#"new Promise(resolve => chrome.developerPrivate.getExtensionsInfo(
+            {includeDisabled: false, includeTerminated: false},
+            items => resolve(items.filter(x => x.state === 'ENABLED' && x.type === 'EXTENSION')
+                .map(({id, name}) => ({id, name})))
+        ))"#;
+        self.extension_command(expression, reply);
+    }
+
+    pub(super) fn extension_command(&mut self, expression: &str, reply: Reply) {
         let host = self
             .extensions_view
             .as_ref()
@@ -21,11 +30,6 @@ impl Engine {
             let _ = reply.send(json!({"error":"扩展列表暂时不可用"}));
             return;
         };
-        let expression = r#"new Promise(resolve => chrome.developerPrivate.getExtensionsInfo(
-            {includeDisabled: false, includeTerminated: false},
-            items => resolve(items.filter(x => x.state === 'ENABLED' && x.type === 'EXTENSION')
-                .map(({id, name}) => ({id, name})))
-        ))"#;
         self.send_cdp(
             &host,
             "Runtime.evaluate",
@@ -103,16 +107,24 @@ impl Engine {
         Ok(())
     }
 }
-wrap_client! {struct NativeClient;impl Client{
+wrap_client! {pub(super) struct NativeClient;impl Client{
  fn request_handler(&self)->Option<RequestHandler>{Some(navigation::Navigation::new())}
  fn life_span_handler(&self)->Option<LifeSpanHandler>{Some(NativeLife::new())}
  fn load_handler(&self)->Option<LoadHandler>{Some(NativeLoading::new())}
- fn dialog_handler(&self)->Option<DialogHandler>{Some(TestFileDialog::new())}
+ fn dialog_handler(&self)->Option<DialogHandler>{Some(FileDialogs::new())}
 }}
-// Tests replace only the OS chooser. Extension loading and print rendering still
-// run through the real Chromium implementations; production uses its normal UI.
-wrap_dialog_handler! {pub(super) struct TestFileDialog;impl DialogHandler{
- fn on_file_dialog(&self,_browser:Option<&mut Browser>,mode:FileDialogMode,_title:Option<&CefString>,_default_path:Option<&CefString>,_filters:Option<&mut CefStringList>,_extensions:Option<&mut CefStringList>,_descriptions:Option<&mut CefStringList>,callback:Option<&mut FileDialogCallback>)->i32{
+// For an approved local CRX, pass the reviewed directory to Load unpacked.
+// Other requests keep the system chooser except in isolated debug tests.
+wrap_dialog_handler! {pub(super) struct FileDialogs;impl DialogHandler{
+ fn on_file_dialog(&self,browser:Option<&mut Browser>,mode:FileDialogMode,_title:Option<&CefString>,_default_path:Option<&CefString>,_filters:Option<&mut CefStringList>,_extensions:Option<&mut CefStringList>,_descriptions:Option<&mut CefStringList>,callback:Option<&mut FileDialogCallback>)->i32{
+  if let (Some(browser), Some(callback)) = (browser, callback.as_ref()) {
+    if let Some(dir) = crx::selected_folder(browser, mode) {
+      let mut paths = CefStringList::new();
+      paths.append(&dir.to_string_lossy());
+      callback.cont(Some(&mut paths));
+      return 1;
+    }
+  }
   if !cfg!(debug_assertions)||!std::env::var_os("GESUS_PROFILE").or_else(||std::env::var_os("GC_BROWSER_PROFILE")).is_some_and(|p|std::path::Path::new(&p).starts_with(std::env::temp_dir())){return 0}
   let variable=if mode==FileDialogMode::OPEN_FOLDER||mode==FileDialogMode::OPEN {"GC_EXTENSION_TEST_DIRECTORY"}else if mode==FileDialogMode::SAVE{"GC_PRINT_TEST_PATH"}else{return 0};
   if let (Some(path),Some(callback))=(std::env::var_os(variable),callback){let target=std::path::Path::new(&path);if !target.starts_with(std::env::temp_dir())||(mode==FileDialogMode::SAVE&&target.exists()){return 0;}let mut paths=CefStringList::new();paths.append(&path.to_string_lossy());callback.cont(Some(&mut paths));return 1;}0

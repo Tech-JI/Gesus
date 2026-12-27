@@ -8,11 +8,12 @@ import { api, closeTargets } from "./native";
 import { startAddressSurface } from "./address";
 import { icon, escapeHTML as esc } from "./icons";
 import { t, setLanguage, accountStatus, shortcutLabel } from "./i18n";
-import { downloadRows, syncDownloads } from "./browser-pages";
+import { downloadNotice, downloadRows, syncDownloads } from "./browser-pages";
 import type { BrowserState } from "./types";
-export const surfaceKind =
-  new URLSearchParams(location.search).get("surface") || "";
-const targetID = Number(new URLSearchParams(location.search).get("tab"));
+const query = new URLSearchParams(location.search);
+export const surfaceKind = query.get("surface") || "";
+const targetID = Number(query.get("tab"));
+const downloadID = query.get("download_id");
 const item = (
   ico: string,
   label: string,
@@ -185,6 +186,7 @@ function showExtensions(app: HTMLElement) {
     <section class="menu-group extension-actions">
       ${item("settings", "管理内置扩展", "addons")}
       ${state.native ? item("extensions", "管理 Chrome 扩展", "extensions") : ""}
+      ${state.native ? item("download", "从本地加载 CRX…", "import-crx") : ""}
       ${state.native && web ? item("external", "在扩展兼容窗口打开", "compatible") : ""}
     </section>`;
   if (state.native) void loadChromeExtensions(app);
@@ -223,6 +225,18 @@ function render() {
   setLanguage(state.prefs.language);
   document.documentElement.toggleAttribute("data-private", !!state.private);
   followTheme(state.prefs, state.private);
+  if (surfaceKind === "download-notice") {
+    app.innerHTML = downloadNotice(state, downloadID || "");
+    if (!app.childElementCount) return void close();
+    const dismiss = () => window.setTimeout(() => void close(), 5000);
+    let timer = dismiss();
+    app.addEventListener("pointerenter", () => clearTimeout(timer));
+    app.addEventListener("pointerleave", () => {
+      clearTimeout(timer);
+      timer = dismiss();
+    });
+    return;
+  }
   if (surfaceKind === "addons") {
     mountMedia(app, state, target());
     return;
@@ -281,7 +295,10 @@ async function close() {
   }
   if (surfaceKind === "find")
     await api("browser.find", { stop: true, tab_id: target().id });
-  void api("ui.popup.close").catch(() => {});
+  void api("ui.popup.close", {
+    kind: surfaceKind,
+    download_id: downloadID,
+  }).catch(() => {});
 }
 async function open(kind: string) {
   if (!surfaceKind) {
@@ -435,11 +452,19 @@ function bindActions(root: HTMLElement) {
         await close();
         return;
       }
+      if (
+        b.dataset.download === "import-crx" ||
+        b.dataset.cmd === "import-crx"
+      ) {
+        await api("ui.extensions.import", { id: b.dataset.id });
+        return;
+      }
       if (b.dataset.download) {
         await api("browser.downloads", {
           action: b.dataset.download,
           id: b.dataset.id,
         });
+        if (surfaceKind === "download-notice") return void close();
         const next = await api("state");
         syncDownloads(state, next);
         state = next;

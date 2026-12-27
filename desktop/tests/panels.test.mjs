@@ -21,6 +21,7 @@ test("panels stay on screen, clear their anchor and use integer CEF coordinates"
       "tabs",
       "tab",
       "downloads",
+      "download-notice",
       "account",
       "bookmark",
       "find",

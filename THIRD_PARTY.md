@@ -18,8 +18,10 @@ The task panel, browser menus and local session architecture draw on design refe
 - [Dark Reader 4.9.135](https://github.com/darkreader/darkreader) · Copyright (c) 2026 Dark Reader Ltd. All rights reserved. Gesus builds a reduced version of the dynamic theme API for web pages. See `desktop/tools/build-reader.mjs`.
 - [QR Code Generator for JavaScript 2.0.4](https://github.com/kazuhikoarase/qrcode-generator) · Copyright (c) 2009 Kazuhiko Arase. The word 'QR Code' is a registered trademark of DENSO WAVE INCORPORATED.
 - [arboard 3.7.0](https://github.com/1Password/arboard) · Copyright (c) 2022 The Arboard contributors.
+- [crx3 2.0.1](https://github.com/imputnet/omaha) · Copyright (c) 2026 imput.
+- [zip 9.10.1](https://github.com/zip-rs/zip2) · Copyright (c) 2014 Mathijs van de Nes.
 
-The following MIT license applies to these three components.
+The following MIT license applies to these five components.
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy

@@ -18,6 +18,16 @@ Gesus uses CEF 158. This table describes the application controls and integratio
 
 The puzzle menu lists enabled [built-ins](built-ins.md) and Chrome extensions. It opens extension details and provides separate management links. Private windows disable both types.
 
+## Local Chrome extensions
+
+Choose **Extensions → Load local CRX…** or **Load extension** on a completed CRX download. Review the extension ID, site access and permissions before confirming. Gesus checks the CRX3 signature, stores an unpacked copy in the Gesus profile and asks Chromium to load it in Developer mode. Only approve files from sources you trust. A valid signature does not establish trust in the publisher. Local extensions are not updated automatically. Supported packages use Manifest V3 and are limited to 64 MB compressed and 256 MB unpacked.
+
+Use **Open extension details** to manage site access and, for userscript managers, **Allow User Scripts**. Loading an existing ID leaves the installed extension in place. Private windows do not support extension import.
+
+## Downloads
+
+The toolbar button shows a spinner for unknown file sizes, a percentage for known sizes and a check mark when the last download finishes. Open its panel for filenames, transfer speeds, estimated time remaining and controls. A newly opened blank attachment tab or Bing redirect tab returns to its source once a save destination is set. A normal page stays open.
+
 ## Address bar and context menus
 
 A matching domain fills the address bar with the remaining characters selected. Continue typing to replace the selection, press Backspace to remove it or choose the separate search row. A button next to an open page switches to the existing tab. Shift+Delete removes a selected history suggestion. Composition with an input method keeps its own selection.
@@ -66,6 +76,6 @@ With focus on a tab, use the arrow keys along the strip, Home or End to select a
 
 ## Limits
 
-Complete password and passkey management, tab groups, full site permission controls, Google profile sync, one-click Web Store installation, CRX import and resuming interrupted transfers across restarts remain out of scope for this build. Session restore combines up to 50 web tabs into one window and keeps their pin and mute settings. Internal pages and window geometry are excluded.
+Complete password and passkey management, tab groups, full site permission controls, Google profile sync, one-click Web Store installation and resuming interrupted transfers across restarts remain out of scope for this build. Session restore combines up to 50 web tabs into one window and keeps their pin and mute settings. Internal pages and window geometry are excluded.
 
 Native regression tests cover CEF views, tab transfers, session handling, downloads and extensions. The macOS debug suite uses background windows and app-local events. Foreground focus and campus sign-in require manual verification on the affected site.

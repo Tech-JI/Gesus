@@ -1,5 +1,6 @@
 import { syncReader, installReader } from "./web-reader";
 import sizes from "./dock-sizes.json";
+import { bindExtensionImport } from "./extension-import";
 import { downloadIndicator } from "./download-indicator";
 import { panelSize, positionPanel } from "./popup-layout";
 import { updateTabs, bindTabStrip } from "./tab-strip";
@@ -900,7 +901,12 @@ function timeText() {
     String(focusSeconds % 60).padStart(2, "0")
   );
 }
-async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
+async function openPopup(
+  kind: string,
+  anchor?: HTMLElement,
+  tab_id?: number,
+  download_id?: string,
+) {
   if (
     ["tab", "tabs", "downloads", "extensions"].includes(kind) ||
     (kind === "menu" && state.native && route !== "web")
@@ -932,7 +938,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     showMainMenu({ ...state, prefs }, x, y, width, height);
     return;
   }
-  await flush();
+  if (!download_id) await flush();
   if (state.native) {
     await api("ui.popup.open", {
       kind,
@@ -941,6 +947,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
       x,
       y,
       ...(tab_id ? { tab_id } : {}),
+      ...(download_id ? { download_id } : {}),
     });
     return;
   }
@@ -950,6 +957,8 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
   frame.title = t("浏览器菜单");
   frame.src =
     location.pathname + "?surface=" + kind + "&tab=" + (tab_id || state.active);
+  if (download_id)
+    frame.src += "&download_id=" + encodeURIComponent(download_id);
   Object.assign(frame.style, {
     position: "fixed",
     left: x + "px",
@@ -1086,6 +1095,7 @@ async function start() {
     );
 }
 function bind() {
+  if (state.native && !state.private) bindExtensionImport(showDialog);
   installReader(
     () => prefs,
     () => {
@@ -1164,6 +1174,25 @@ function bind() {
     }
   });
   window.addEventListener("gesus:tab-transfer", () => void refresh());
+  window.addEventListener("gesus:downloads-changed", async (event) => {
+    const id = (event as CustomEvent<string | null>).detail;
+    await refresh();
+    if (
+      !id ||
+      !prefs.show_download_notice ||
+      state.private ||
+      state.fullscreen ||
+      route === "downloads" ||
+      isPointerTabDrag() ||
+      document.querySelector(
+        "dialog[open], #browser-menu:popover-open, #preview-popup",
+      )
+    )
+      return;
+    const button = $('[data-action="downloads-popup"]');
+    if (button?.offsetWidth)
+      await openPopup("download-notice", button, undefined, id);
+  });
   window.addEventListener("gesus:flush-close", async (event) => {
     const request = (event as CustomEvent<string>).detail;
     await flush();
@@ -1355,6 +1384,10 @@ function bind() {
       });
       await refresh();
       render();
+      return;
+    }
+    if (b.dataset.download === "import-crx") {
+      await api("ui.extensions.import", { id: b.dataset.id });
       return;
     }
     if (b.dataset.download) {
