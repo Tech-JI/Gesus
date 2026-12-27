@@ -224,6 +224,7 @@ impl Engine {
     fn preferences_changed(&mut self, previous: &Preferences) {
         if previous.media_tools != self.prefs.media_tools
             || previous.canvas_plus != self.prefs.canvas_plus
+            || previous.booking_plus != self.prefs.booking_plus
             || previous.canvas_dashboard != self.prefs.canvas_dashboard
             || previous.canvas_grades != self.prefs.canvas_grades
             || previous.quick_login != self.prefs.quick_login

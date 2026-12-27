@@ -1,0 +1,75 @@
+#booking-options fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+#booking-options h2 {
+  margin-top: 22px;
+}
+#booking-options small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin-top: 4px;
+}
+#booking-options fieldset:disabled {
+  opacity: 0.55;
+}
+#booking-preview {
+  background: var(--card);
+  border-radius: var(--radius);
+  border: 1px solid var(--edge);
+  padding: 16px;
+  font-size: 13px;
+}
+#booking-preview :is(b, .bp-axis, .bp-row) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+#booking-preview b span {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+}
+#booking-preview svg {
+  color: var(--accent);
+  width: 15px;
+}
+.bp-axis {
+  padding-left: 22%;
+  justify-content: space-around;
+  font-size: 11px;
+  color: var(--muted);
+  margin: 20px 0 8px;
+}
+.bp-axis i {
+  display: none;
+}
+.bp-row {
+  height: 48px;
+  border-top: 1px solid var(--edge);
+  position: relative;
+}
+.bp-row div {
+  position: absolute;
+  inset: 0 0 0 22%;
+  background: linear-gradient(90deg, var(--edge) 1px, transparent 1px) 0 0/20%
+    100%;
+}
+.bp-row i {
+  position: absolute;
+  inset-block: 20%;
+  border-radius: 5px;
+  background: var(--edge);
+}
+.bp-row:has(svg) i {
+  background: var(--accent);
+}
+@media (max-width: 500px) {
+  #booking-options .extension-actions {
+    flex-wrap: wrap;
+  }
+}

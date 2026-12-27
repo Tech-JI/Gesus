@@ -38,6 +38,9 @@ export function addonSettings(p: Preferences) {
     <div class="browser-setting addon addon-detail">
     <button data-settings-open="canvas"><span class="addon-icon">${icon("courses")}</span><span><b>Canvas Plus</b><small>${tr("课程总览、待办、等级线与外观", "Dashboard, tasks, grading scale and appearance")}</small></span>${icon("chevron")}</button>
     <input aria-label="Canvas Plus" type="checkbox" role="switch" data-pref="canvas_plus" ${p.canvas_plus ? "checked" : ""}></div>
+    <div class="browser-setting addon addon-detail">
+    <button data-settings-open="booking"><span class="addon-icon">${icon("calendar")}</span><span><b>Booking Plus</b><small>${tr("学院会议室、实验室与常用参会人", "GC meeting rooms, labs and frequent participants")}</small></span>${icon("chevron")}</button>
+    <input aria-label="Booking Plus" type="checkbox" role="switch" data-pref="booking_plus" ${p.booking_plus ? "checked" : ""}></div>
     <h2>${tr("网页媒体", "Web media")}</h2>
     ${toggle("media_tools", tr("媒体工具", "Media tools"), tr("点击工具栏拼图，查看音视频、调节倍速、下载或定时抽帧。", "Use the puzzle icon for playback speed, downloads and frame exports."), "media")}
     <h2>jAccount</h2>
@@ -89,6 +92,14 @@ export function extensionList(p: Preferences, url: string) {
       "Canvas Plus",
       tr("总览、待办、等级线与外观", "Courses, tasks, grades & style"),
       "canvas-plus",
+    );
+  if (p.booking_plus)
+    row(
+      "booking_plus",
+      "calendar",
+      "Booking Plus",
+      tr("会议室与实验室预约", "Book rooms and labs"),
+      "booking-plus",
     );
   if (!web && p.media_tools)
     row(

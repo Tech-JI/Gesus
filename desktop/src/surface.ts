@@ -519,6 +519,7 @@ function bindActions(root: HTMLElement) {
       if (
         cmd === "addons" ||
         cmd === "canvas-plus" ||
+        cmd === "booking-plus" ||
         cmd === "reader-settings"
       ) {
         const course = currentCourse(tab.url);
@@ -527,7 +528,9 @@ function bindActions(root: HTMLElement) {
             ? "gc://settings/appearance/reader"
             : cmd === "addons"
               ? "gc://settings/addons"
-              : "gc://settings/canvas" + (course ? "/" + course : "");
+              : cmd === "booking-plus"
+                ? "gc://settings/booking"
+                : "gc://settings/canvas" + (course ? "/" + course : "");
         const existing = state.tabs.find((row) => row.url === url);
         if (existing)
           await api("browser.tabs", {

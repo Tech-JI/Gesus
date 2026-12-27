@@ -67,6 +67,8 @@ import "./campus.css";
 import "./controls.css";
 import "./appearance.css";
 import "./canvas-plus.css";
+import "./booking-plus.css";
+import { syncBooking } from "./booking-plus";
 import { installCanvas, syncCanvas } from "./canvas-plus";
 import { appearance, applyPhoto, applyTheme } from "./theme";
 import {
@@ -203,6 +205,7 @@ function theme() {
     );
     syncAppearance(prefs, state.photo_id);
     syncCanvas(prefs);
+    syncBooking(prefs);
     syncReader(prefs.web_reader);
   }
   const slider = document.querySelector<HTMLInputElement>("#font-size");
@@ -2046,18 +2049,26 @@ function bind() {
       save();
       await flush();
     }
+    if (el.id === "booking-duration") {
+      prefs.booking_duration = Number(el.value);
+      syncBooking(prefs);
+      save();
+      await flush();
+    }
     if (el.dataset.pref) {
       (prefs as unknown as Record<string, unknown>)[el.dataset.pref] = (
         el as HTMLInputElement
       ).checked;
       save();
       if (el.dataset.pref.startsWith("canvas_")) theme();
+      if (el.dataset.pref.startsWith("booking_")) syncBooking(prefs);
       if (el.dataset.pref === "quick_login")
         ($("#login-sites") as HTMLFieldSetElement).disabled =
           !prefs.quick_login;
       if (
         settingsSection === "addons" ||
         settingsSection === "canvas" ||
+        settingsSection === "booking" ||
         ["canvas_theme", "search_suggestions"].includes(el.dataset.pref)
       )
         await flush();

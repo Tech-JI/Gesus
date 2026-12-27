@@ -1,8 +1,8 @@
 # Built-in extensions
 
-Click the puzzle icon in a regular window to see enabled tools. Choose **Canvas Plus** to customize Canvas, or **Media tools** on a page with a player. Select a Chrome extension to view its details.
+Click the puzzle icon in a regular window to see enabled tools. Choose **Canvas Plus** to customize Canvas, **Booking Plus** to find a room or lab, or **Media tools** on a page with a player. Select a Chrome extension to view its details.
 
-- **Manage built-ins** opens **Settings → Built-in extensions** (`gc://settings/addons`). Canvas Plus and media tools are enabled by default. Quick sign-in is off.
+- **Manage built-ins** opens **Settings → Built-in extensions** (`gc://settings/addons`). Canvas Plus, Booking Plus and media tools are enabled by default. Quick sign-in is off.
 - **Manage Chrome extensions** opens the Chromium extension manager.
 
 ## Canvas Plus
@@ -13,6 +13,16 @@ Open **Canvas Plus** from the puzzle menu or select its name under **Manage buil
 - **Dashboard** requires sign-in and [campus services](campus.md#sign-in). Pin courses, choose a cover style and show or hide course search, grades and upcoming work. With search enabled, use ⌘K on macOS or Ctrl+K on other platforms. **Hide grades** also hides recent feedback. **Original Canvas** restores the site’s dashboard.
 - **Planner** collects the week’s work across courses. On course Home, Assignments, Quizzes and Grades, expand **Course tasks** to see that course’s work. The planner stays off individual assignment and quiz pages. Choose a progress ring, bar or text, group by day, and start the week on Monday, Sunday or today. Dates use Shanghai time. The filters show open or completed work. **Add task** makes a local reminder, optionally tied to a course. Editing or completing a reminder leaves Canvas submissions unchanged. Pins, reminders and dashboard visibility are stored per Canvas user in this browser. Clearing Canvas site data removes them.
 - **Grading scale and estimates** appears only when Canvas displays a grade for the course total and supplies matching cutoffs. A percentage alone leaves the panel hidden, even if Canvas supplies a default scale. Expand the panel to select a cutoff or enter a percentage. **Use page total** resumes following Canvas’s displayed grade, including when the percentage is rounded. Disable this feature separately under **Grades page**.
+
+## Booking Plus
+
+Choose **Booking Plus** in the puzzle menu or open `gc://settings/booking` in a regular window. The [GC meeting rooms](https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks) and [GC lab schedule](https://labbooking.gc.sjtu.edu.cn/v6/booking/lab) have separate switches. Choose a default duration, show only free resources, or put favourites first.
+
+- **Find a time** by clicking or dragging on the schedule. Adjust either end in 15-minute steps. Choose another row to compare the same interval, or move to the next gap after a conflict. Filter rooms by capacity and equipment. Expand a lab to choose an individual station.
+- **Frequent participants** opens the college’s own list. Select people, confirm them in the picker and check the count on the form. **Continue** opens the original booking form directly. The subject carries over only when the site shows the expected resource, date and times and the field is empty.
+- **Original site** restores the full menu, calendar, resource details and management tools. Use it for selections outside the displayed range. Booking Plus keeps the original fields, editor, eligibility checks and approval process. Review the college’s latest availability and submit the form yourself.
+
+The view uses the schedule loaded on the page. If the calendar layout cannot be verified, the original site remains available. Favourites are stored in the current site’s local storage and may be shared by accounts using that browser profile. Booking Plus does not store a list of people or persist form drafts.
 
 ## Dark web pages
 

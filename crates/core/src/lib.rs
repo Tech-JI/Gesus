@@ -212,6 +212,12 @@ pub struct Preferences {
     pub campus_consent: Option<bool>,
     pub canvas_auto_sync: bool,
     pub canvas_plus: bool,
+    pub booking_plus: bool,
+    pub booking_rooms: bool,
+    pub booking_labs: bool,
+    pub booking_only_free: bool,
+    pub booking_stars_first: bool,
+    pub booking_duration: u16,
     pub canvas_design: CanvasDesign,
     pub canvas_dashboard: bool,
     pub canvas_grades: bool,
@@ -373,6 +379,12 @@ impl Default for Preferences {
             campus_consent: None,
             canvas_auto_sync: true,
             canvas_plus: true,
+            booking_plus: true,
+            booking_rooms: true,
+            booking_labs: true,
+            booking_only_free: false,
+            booking_stars_first: false,
+            booking_duration: 60,
             canvas_design: CanvasDesign::default(),
             canvas_dashboard: true,
             canvas_grades: true,
@@ -443,6 +455,9 @@ impl Preferences {
         }
         self.web_reader.validate();
         self.canvas_design.validate();
+        if !matches!(self.booking_duration, 30 | 60 | 90 | 120 | 150 | 180) {
+            self.booking_duration = 60;
+        }
         if self.canvas_photo.len() > 36 {
             self.canvas_photo.clear();
         }

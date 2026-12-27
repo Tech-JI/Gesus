@@ -54,7 +54,7 @@ function reader(settings, palette, createEngine) {
   }
   function apply() {
     if (signal.aborted || !document.body || !document.head || !root) return;
-    if (!active()) {
+    if (root.hasAttribute("data-gesus-booking") || !active()) {
       reset();
       return;
     }
@@ -136,6 +136,7 @@ function reader(settings, palette, createEngine) {
     observer.observe(document.body, config);
     apply();
   }
+  window.addEventListener("gesus:booking-theme", apply, { signal });
   window[key] = {
     update(next) {
       if (next.skipDark && !settings.skipDark) reset();

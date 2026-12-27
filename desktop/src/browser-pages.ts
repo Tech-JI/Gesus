@@ -1,4 +1,5 @@
 import { readerSettings } from "./web-reader";
+import { bookingPlus, bookingPreview } from "./booking-plus";
 import { canvasPlus, canvasPreview } from "./canvas-plus";
 import { addonSettings, tr } from "./addons";
 import { themeEditor, toolbarSettings } from "./appearance";
@@ -90,6 +91,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     content = `<h2>${t("隐私与安全")}</h2>${s.native ? row("校园服务", `<button class="outlined" data-action="campus-privacy">${t(p.campus_consent ? "已启用 · 管理授权" : "未启用 · 查看授权")}</button>`) : ""}<p>${t("校园会话保存在这台设备。")}</p><div class="browser-setting"><span>${t("浏览历史")}</span><button class="outlined" data-action="confirm-clear-history">${t("清除历史记录")}</button></div><p class="micro">${t("只移除本机浏览记录，保留网站登录和下载文件。")}</p><p class="micro">${locale() === "en-US" ? "Normal web pages use Chromium’s sandbox and origin protections. GC session collection is limited to SJTU domains." : "普通网页沿用 Chromium 沙箱与同源隔离，GC 会话收集仅限交大域名。"}</p>`;
   else if (section === "gc")
     content = `<h2>${t("首页组件")}</h2><p>${locale() === "en-US" ? "Choose widgets, adjust their size and drag them into place on your home page." : "在首页选择组件、调整宽度和拖动排列。"}</p><div class="settings-actions"><button class="tonal" data-action="customize-home">${t("自定义首页")}</button><button class="outlined" data-action="library">${t("打开组件库")}</button><button class="outlined" data-action="presets">${t("布局预设")}</button><button class="outlined" data-action="export">${t("导出布局")}</button><label class="outlined filebutton">${t("导入布局")}<input type="file" id="import-layout" accept="application/json,.json" hidden></label></div>${toggle("自动同步 Canvas", "canvas_auto_sync", p.canvas_auto_sync)}`;
+  else if (section === "booking") content = bookingPlus();
   else if (section === "canvas")
     content = canvasPlus(
       p,
@@ -102,13 +104,18 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     content = `<h2>${t("高级设置")}</h2><p class="micro">${t("供需要自动化和调试的用户使用。")}</p><div class="browser-setting"><span>${t("Agent 与 MCP 接口")}</span><button class="outlined" data-open="gc://automation">${t("设置")}</button></div><p class="micro">${t("默认关闭。启用后，外部工具可调用浏览器页面操作。")}</p><button class="textbutton" data-action="devtools">${t("开发者工具")}${icon("external")}</button>`;
   else
     content = `<div class="about-brand"><img src="./gesus.svg" width="54" height="54" alt=""><div><h2>Gesus</h2><small>Powered by TechJI</small></div></div><p>${s.version === "0.0.0-dev" ? (locale() === "en-US" ? "Development build" : "开发构建") : esc(s.version)} · Chromium / CEF 158</p><div class="browser-setting"><span>${t("发布仓库")}</span><button class="textbutton" data-open="https://github.com/${esc(p.release_repository)}">${esc(p.release_repository)} ↗</button></div>${toggle("自动检查新版本", "auto_update_check", p.auto_update_check)}<button class="outlined" data-action="update">${t("检查更新")}</button><div id="update-result" role="status"></div>`;
-  const parent = section === "canvas" ? "addons" : section;
-  const heading =
+  const addon =
     section === "canvas"
-      ? `<button class="settings-back" data-settings-open="addons" aria-label="${t("内置扩展")}">${icon("back")}</button>Canvas Plus`
-      : t(sections.find((x) => x[0] === section)?.[2] || "设置");
+      ? "Canvas Plus"
+      : section === "booking"
+        ? "Booking Plus"
+        : "";
+  const parent = addon ? "addons" : section;
+  const heading = addon
+    ? `<button class="settings-back" data-settings-open="addons" aria-label="${t("内置扩展")}">${icon("back")}</button>${addon}`
+    : t(sections.find((x) => x[0] === section)?.[2] || "设置");
   const compact = `<label class="settings-compact">${icon("settings")}${t("设置")}<select id="settings-section">${sections.map(([id, , label]) => `<option value="${id}" ${id === parent ? "selected" : ""}>${t(label)}</option>`).join("")}</select></label>`;
-  return `<div class="browser-settings ${["canvas", "appearance"].includes(section) ? "has-editor" : ""}">${compact}<aside class="settings-nav"><h1>${icon("settings")}${t("设置")}</h1>${sections.map(([id, ico, label]) => `<button data-settings-section="${id}" aria-current="${parent === id ? "page" : "false"}" class="${parent === id ? "active" : ""}">${icon(ico)}${t(label)}</button>`).join("")}</aside><section class="settings-detail"><h1>${heading}</h1><div class="settings-card">${content}</div></section>${section === "appearance" ? themeEditor() : section === "canvas" ? canvasPreview() : ""}</div>`;
+  return `<div class="browser-settings ${["canvas", "booking", "appearance"].includes(section) ? "has-editor" : ""}">${compact}<aside class="settings-nav"><h1>${icon("settings")}${t("设置")}</h1>${sections.map(([id, ico, label]) => `<button data-settings-section="${id}" aria-current="${parent === id ? "page" : "false"}" class="${parent === id ? "active" : ""}">${icon(ico)}${t(label)}</button>`).join("")}</aside><section class="settings-detail"><h1>${heading}</h1><div class="settings-card">${content}</div></section>${section === "appearance" ? themeEditor() : section === "canvas" ? canvasPreview() : section === "booking" ? bookingPreview() : ""}</div>`;
 }
 type Download = BrowserState["downloads"][number];
 

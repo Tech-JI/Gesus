@@ -208,6 +208,7 @@ try {
   assert.equal(await shell.locator("#addons-button").isVisible(), false);
   assert.equal(state.prefs.media_tools, false);
   assert.equal(state.prefs.canvas_plus, false);
+  assert.equal(state.prefs.booking_plus, false);
   assert.equal(state.prefs.web_reader.mode, "off");
   assert.equal(state.prefs.search_suggestions, false);
   assert.equal((await api("ui.suggest", { query: "test" })).status, 403);

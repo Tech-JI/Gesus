@@ -1,3 +1,4 @@
+import { bookingNative } from "./booking-native.mjs";
 import { chromium } from "playwright-core";
 import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn, execFileSync } from "node:child_process";
@@ -473,6 +474,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await page.locator("#btnJISSO").innerText(),
     "Login with Jaccount",
   );
+  await bookingNative(page, api);
   assert.deepEqual(errors, []);
   await api("window.close");
   await wait(() => proc.exitCode !== null, "exit");

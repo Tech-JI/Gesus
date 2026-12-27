@@ -45,9 +45,12 @@ export function panelSize(kind: string, state: BrowserState): Size {
       };
     case "extensions": {
       const p = state.prefs;
-      const enabled = [p.canvas_plus, p.media_tools, p.quick_login].filter(
-        Boolean,
-      ).length;
+      const enabled = [
+        p.canvas_plus,
+        p.booking_plus,
+        p.media_tools,
+        p.quick_login,
+      ].filter(Boolean).length;
       const web = state.tabs.some(
         (t) => t.id === state.active && /^https?:/.test(t.url),
       );

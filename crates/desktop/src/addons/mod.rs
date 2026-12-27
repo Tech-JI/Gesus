@@ -59,6 +59,48 @@ fn canvas(frame: &Frame, engine: &Engine) {
     );
 }
 
+// Both sites navigate between the timetable and the native form without
+// replacing the document. Route checks also run on each client-side navigation.
+fn booking_enabled(url: &Url, p: &Preferences) -> Option<bool> {
+    login_site(url)?;
+    let enabled = match url.host_str()? {
+        "booking.gc.sjtu.edu.cn" => p.booking_rooms,
+        "labbooking.gc.sjtu.edu.cn" => p.booking_labs,
+        _ => return None,
+    };
+    Some(p.booking_plus && enabled)
+}
+
+fn booking(frame: &Frame, url: &Url, p: &Preferences, previous: Option<&Preferences>) {
+    match booking_enabled(url, p) {
+        None => return,
+        Some(false) => {
+            if previous.is_some_and(|old| booking_enabled(url, old) == Some(true)) {
+                run(frame, "window[Symbol.for('gesus.booking')]?.stop?.()");
+            }
+            return;
+        }
+        Some(true) => {}
+    }
+    let options = json!({
+        "en":p.language=="en-US","accent":p.accent_color,
+        "theme":p.theme, "style":p.appearance_style,
+        "background":if p.background=="photo" {"plain"} else {&p.background},
+        "minutes":p.booking_duration, "free":p.booking_only_free, "stars":p.booking_stars_first
+    });
+    run(
+        frame,
+        &format!(
+            "({})({options},{},{},{},{})",
+            include_str!("booking.js"),
+            include_str!("booking-page.js"),
+            crate::appearance::palette(),
+            json!(include_str!("booking.css")),
+            json!(include_str!("booking-site.css"))
+        ),
+    );
+}
+
 pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
     if frame.is_main() == 0 {
         return;
@@ -83,6 +125,7 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
         if p.media_tools {
             run(frame, include_str!("detect.js"));
         }
+        booking(frame, &url, p, None);
         reader::apply(frame, &url, p, None);
         let Some(site) = login_site(&url) else { return };
         if p.quick_login && p.quick_login_sites.iter().any(|s| s == site) {
@@ -147,9 +190,20 @@ impl Engine {
         {
             self.refresh_canvas_addons();
         }
+        let refresh_booking = p.booking_plus != previous.booking_plus
+            || p.booking_rooms != previous.booking_rooms
+            || p.booking_labs != previous.booking_labs
+            || p.booking_duration != previous.booking_duration
+            || p.booking_only_free != previous.booking_only_free
+            || p.booking_stars_first != previous.booking_stars_first
+            || p.theme != previous.theme
+            || p.language != previous.language
+            || p.accent_color != previous.accent_color
+            || p.appearance_style != previous.appearance_style
+            || p.background != previous.background;
         let stop_login = previous.quick_login
             && (!p.quick_login || previous.quick_login_sites != p.quick_login_sites);
-        if !stop_login && p.media_tools == previous.media_tools {
+        if !refresh_booking && !stop_login && p.media_tools == previous.media_tools {
             return;
         }
         for frame in self
@@ -164,6 +218,9 @@ impl Engine {
             };
             if !matches!(url.scheme(), "http" | "https") {
                 continue;
+            }
+            if refresh_booking {
+                booking(&frame, &url, p, Some(previous));
             }
             if stop_login && login_site(&url).is_some() {
                 run(
@@ -235,6 +292,26 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn booking_is_limited_to_two_secure_origins_with_independent_switches() {
+        let mut p = Preferences::default();
+        let room = Url::parse("https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks").unwrap();
+        let lab = Url::parse("https://labbooking.gc.sjtu.edu.cn/v6/booking/lab").unwrap();
+        assert_eq!(booking_enabled(&room, &p), Some(true));
+        p.booking_rooms = false;
+        assert_eq!(booking_enabled(&room, &p), Some(false));
+        assert_eq!(booking_enabled(&lab, &p), Some(true));
+        p.booking_plus = false;
+        assert_eq!(booking_enabled(&lab, &p), Some(false));
+        for url in [
+            "http://booking.gc.sjtu.edu.cn/",
+            "https://booking.gc.sjtu.edu.cn.test/",
+            "https://labbooking.gc.sjtu.edu.cn:8443/",
+            "https://jaccount.sjtu.edu.cn/",
+        ] {
+            assert_eq!(booking_enabled(&Url::parse(url).unwrap(), &p), None);
+        }
+    }
     #[test]
     fn only_secure_campus_origins_can_select_a_provider() {
         for address in [

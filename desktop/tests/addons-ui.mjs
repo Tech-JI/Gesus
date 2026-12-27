@@ -20,7 +20,7 @@ export async function addonsUI(browser, url, dir) {
   const panel = page.frameLocator("#preview-popup");
   await page.locator("#addons-button").click();
   await panel.locator('[data-addon="canvas_plus"]').waitFor();
-  assert.equal(await panel.locator("[data-addon]").count(), 2);
+  assert.equal(await panel.locator("[data-addon]").count(), 3);
   assert.equal(await panel.locator('[data-cmd="media"]').count(), 0);
   assert.equal(await page.locator("#login-sites").count(), 0);
   await page
@@ -60,6 +60,29 @@ export async function addonsUI(browser, url, dir) {
   await plusSettings.locator('[data-pref="canvas_grades"]').check();
   await page.locator("[data-reset-canvas]").click();
   await page.locator(".cp-cover b").first().waitFor();
+  await page.locator(".settings-back").click();
+  await page.locator("#addons-button").click();
+  await panel.locator('[data-addon="booking_plus"]').click();
+  const booking = page.locator("#booking-options");
+  const labs = booking.locator('[data-pref="booking_labs"]');
+  const enabled = booking.locator('[data-pref="booking_plus"]');
+  const duration = booking.locator("#booking-duration");
+  await booking.waitFor();
+  await page.locator("#booking-preview .bp-row").first().waitFor();
+  await shot("booking-plus");
+  await labs.uncheck();
+  await duration.selectOption("90");
+  await enabled.uncheck();
+  assert(await duration.isDisabled());
+  assert.equal(await page.locator("#booking-preview .bp-row").count(), 0);
+  await enabled.check();
+  await page.locator(".settings-back").click();
+  await page.locator('[data-settings-open="booking"]').click();
+  await booking.waitFor();
+  assert.equal(await duration.inputValue(), "90");
+  assert(!(await labs.isChecked()));
+  await labs.check();
+  await duration.selectOption("60");
   await page.locator(".settings-back").click();
   const login = page.locator('[data-pref="quick_login"]'),
     latex = page.locator('[data-login-site="latex"]');
@@ -106,7 +129,7 @@ export async function addonsUI(browser, url, dir) {
           ];
         }),
       );
-    assert.equal(values.length, 9);
+    assert.equal(values.length, 10);
     for (const [w, h, dy, role] of values) {
       assert.deepEqual([w, h], role === "switch" ? [36, 20] : [18, 18]);
       assert(dy < 1, `off-center by ${dy}${role}`);

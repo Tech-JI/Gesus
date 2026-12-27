@@ -55,6 +55,12 @@ export interface Preferences {
   campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
   canvas_plus: boolean;
+  booking_plus: boolean;
+  booking_rooms: boolean;
+  booking_labs: boolean;
+  booking_only_free: boolean;
+  booking_stars_first: boolean;
+  booking_duration: number;
   canvas_design: {
     accent: "browser" | "sage" | "apricot" | "iris";
     cover: "course" | "pattern" | "compact";
