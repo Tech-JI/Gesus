@@ -411,7 +411,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   await page.route("https://*.sjtu.edu.cn/**", (route) =>
     route.fulfill({
       contentType: "text/html;charset=utf-8",
-      body: `<script>window.ENV={grading_scheme:[["A+",.8906],["A",.838],["B",0]]}</script><main id="content"><button type="button" id="btnJISSO" onclick="this.textContent='selected'">Login with Jaccount</button></main>`,
+      body: `<script>window.ENV={grading_scheme:[["A+",.8906],["A",.838],["B",0]]}</script><main id="content"><span id="final_letter_grade_text">A</span><button type="button" id="btnJISSO" onclick="this.textContent='selected'">Login with Jaccount</button></main>`,
     }),
   );
   await page.goto("https://bpm.gc.sjtu.edu.cn/account/signin?returnurl=/jibpm");
@@ -421,6 +421,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     { timeout: 5000 },
   );
   await page.goto("https://oc.sjtu.edu.cn/courses/42/grades");
+  await page.locator("#gesus-grades summary").click({ timeout: 5000 });
   await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
   assert((await page.locator(".bands").innerText()).includes("89.06%"));
   await api("preferences.patch", { theme: "dark" });
@@ -447,6 +448,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
       ["B", 0],
     ];
   });
+  await page.locator("#gesus-grades summary").click({ timeout: 5000 });
   await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
   assert.match(await page.locator(".bands").innerText(), /90%/);
   await api("preferences.patch", { canvas_grades: false });
@@ -459,7 +461,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     "dark",
   );
   await api("preferences.patch", { canvas_grades: true, theme: "light" });
-  await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
+  await page.locator("#gesus-grades summary").waitFor({ timeout: 5000 });
   assert.equal(await page.locator("#gesus-grades").count(), 1);
   assert.equal(
     await page.locator("#btnJISSO").innerText(),

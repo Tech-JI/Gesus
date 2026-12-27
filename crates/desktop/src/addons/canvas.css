@@ -45,6 +45,7 @@ select {
 }
 button,
 a,
+summary,
 label:has([type="checkbox"]) {
   cursor: pointer;
 }
@@ -124,9 +125,7 @@ small {
   color: var(--muted);
 }
 header,
-.scale-head,
 .week,
-.missing,
 .try,
 .summary,
 .task,
@@ -135,42 +134,87 @@ header,
   align-items: center;
   gap: 8px;
 }
-.scale,
-.missing,
+details,
 .board {
   border: 1px solid var(--line);
   border-radius: var(--gesus-radius, 16px);
+}
+.board {
   padding: var(--gesus-spacing, 18px);
 }
-.scale-head,
+summary {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  min-height: 40px;
+  gap: 8px;
+  font-weight: 620;
+  font-size: 14px;
+  border-radius: calc(var(--gesus-radius, 16px) - 1px);
+}
+details[open] summary {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+summary:is(:hover, :focus-visible) {
+  background: var(--mist);
+}
+summary svg,
+.published {
+  color: var(--blue);
+}
+summary svg:last-child {
+  width: 16px;
+}
+details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.published,
+.count {
+  margin-left: auto;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.upcoming,
+.count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.upcoming {
+  margin-inline: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+details[open] .upcoming,
+.upcoming:empty {
+  display: none;
+}
+.scale-body,
+.course-plan aside {
+  border-top: 1px solid var(--line);
+  padding: 10px 12px;
+}
 .week {
   justify-content: space-between;
 }
-.scale-head button,
-.missing button,
 .try button,
 .original,
 .add {
   color: var(--blue);
 }
-.missing {
-  font-size: 13px;
-  color: var(--muted);
-  padding: 10px 14px;
-  flex-wrap: wrap;
-}
 .bands {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(80px, 100%), 1fr));
-  gap: 6px;
-  margin: 16px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
 }
 .bands button {
-  flex-direction: column;
-  gap: 1px;
+  flex: 1 1 95px;
   background: var(--wash);
-  min-height: 60px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -179,7 +223,7 @@ header,
   font-size: 12px;
 }
 .bands button b {
-  font-size: 16px;
+  font-size: 14px;
 }
 .bands button:hover,
 .bands button[aria-pressed="true"] {
@@ -471,36 +515,80 @@ nav a {
 :host([data-placement="inline"]) .canvas {
   background: transparent;
 }
-:host([data-placement="right"]),
-:host([data-placement="course"]) {
+:host([data-placement="right"]) {
   margin-bottom: 20px;
 }
-:host(:is([data-placement="right"], [data-placement="course"])) aside {
+:host([data-placement="right"]) .canvas > aside {
   border: 1px solid var(--line);
   border-radius: var(--gesus-radius);
   padding: 12px;
 }
-:host([data-placement="course"]) aside {
-  padding: 14px 16px;
+:host([data-course]),
+:host(#gesus-grades) {
+  margin-bottom: 12px;
+}
+.course-plan .refresh {
+  margin-right: auto;
+}
+.course-plan .summary {
+  gap: 8px;
+  margin: 6px 0 10px;
+  font-size: 13px;
+}
+.course-plan .summary.empty-week :is(.ring, small) {
+  display: none;
+}
+.course-plan .summary[data-progress="ring"] .ring {
+  width: 46px;
+  font-size: 11px;
+}
+.course-plan .tasks {
+  max-height: min(220px, 36vh);
+}
+.course-plan .add {
+  margin-top: 6px;
+}
+@container (width<440px) {
+  summary {
+    font-size: 13px;
+    padding: 0 9px;
+    gap: 5px;
+  }
+  .upcoming {
+    display: none;
+  }
 }
 @container (width>=560px) {
-  :host([data-placement="course"]) aside {
+  .course-plan aside:has(.tasks:not([hidden])) {
     display: grid;
-    grid-template-columns: minmax(200px, 246px) minmax(0, 1fr);
-    gap: 4px 22px;
+    grid-template-columns: minmax(200px, 238px) minmax(0, 1fr);
+    column-gap: 18px;
     align-items: start;
+    & > * {
+      grid-column: 1;
+    }
+    & .filters {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    & .tasks {
+      grid-column: 2;
+      grid-row: 2 / span 6;
+    }
   }
-  aside > * {
-    grid-column: 1;
-  }
-  aside .filters {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  aside .tasks {
-    grid-column: 2;
-    grid-row: 2 / span 6;
-    max-height: 220px;
+  .course-plan aside:has(.tasks[hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 6px 16px;
+    flex-wrap: wrap;
+    & .add {
+      width: auto;
+      margin: 0 0 0 auto;
+    }
+    & form {
+      order: 1;
+      width: 100%;
+    }
   }
 }
 .filters {
@@ -700,8 +788,7 @@ form button {
   }
 }
 @container (width<490px) {
-  .board,
-  .scale {
+  .board {
     padding: 12px;
   }
   header {
@@ -720,8 +807,11 @@ form button {
   .grid {
     grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   }
-  .bands {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media print {
+  :host([data-course]),
+  :host(#gesus-grades) {
+    display: none !important;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

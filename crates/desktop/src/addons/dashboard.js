@@ -152,8 +152,8 @@ function courseDashboard({
     ? say("本课待办", "Course tasks")
     : say("全部待办", "All tasks");
   const canChoose = !courseId;
-  plan.el.innerHTML = `<aside aria-label="${scopeLabel}">
-    <div class="week"><h3>${scopeLabel}</h3>${courseId ? button("refresh", say("刷新", "Refresh"), 'class="refresh"') : ""}
+  const planner = `<aside aria-label="${scopeLabel}">
+    <div class="week">${courseId ? button("refresh", say("刷新", "Refresh"), 'class="refresh"') : `<h3>${scopeLabel}</h3>`}
     ${button("left", say("上周", "Previous week"), 'class="prev"')}<button class="today">${say("本周", "Today")}</button>${button("right", say("下周", "Next week"), 'class="next"')}</div>
     ${courseId ? '<div class="notice" role="status"></div>' : ""}
     <div class="summary" aria-live="polite"></div>
@@ -165,6 +165,10 @@ function courseDashboard({
     <div class="storage" role="status"></div>
     <button class="add" aria-expanded="false">${icon("plus")}${say("添加待办", "Add task")}</button>
     <div class="feedback"></div></aside>`;
+  plan.host.toggleAttribute("data-course", !!courseId);
+  plan.el.innerHTML = courseId
+    ? `<details class="course-plan"><summary>${icon("tasks")}${scopeLabel}<span class="upcoming"></span><span class="count"></span>${icon("down")}</summary>${planner}</details>`
+    : planner;
   const nativeFeedback =
     "#right-side :is(#recent_feedback,.recent_feedback,.recent_feedback_list,.recent-feedback,#recent_feedback_list,[data-testid=recent-feedback])";
   const privacySheet = new CSSStyleSheet();
@@ -373,6 +377,28 @@ function courseDashboard({
     ].sort((a, b) => Number(a.done) - Number(b.done) || a.when - b.when);
     if (design.group_dates) plan.sort((a, b) => a.when - b.when);
     const done = plan.filter((t) => t.done).length;
+    if (courseId) {
+      const next = plan.find((t) => !t.done);
+      $(".upcoming").textContent =
+        next && !pending ? `${fmt(next.when)} · ${next.title}` : "";
+      const count = pending
+        ? say("读取中…", "Loading…")
+        : failed
+          ? say("仅本机", "Local only")
+          : next
+            ? say(
+                `${week === firstDay ? "本周 " : ""}${plan.length - done} 项`,
+                `${plan.length - done} open`,
+              )
+            : done
+              ? say("全部完成", "All done")
+              : say(week === firstDay ? "本周暂无" : "暂无", "No tasks");
+      $(".count").textContent =
+        week === firstDay ? count : fmt(week) + " · " + count;
+      $(".filters").hidden = !plan.length;
+      $(".tasks").hidden = !plan.length;
+      $(".summary").classList.toggle("empty-week", !plan.length);
+    }
     const progress = plan.length ? Math.round((done * 100) / plan.length) : 0;
     $(".summary").dataset.progress = design.progress;
     $(".summary").innerHTML =

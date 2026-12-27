@@ -44,7 +44,7 @@ export function canvasPlus(p: Preferences, url: string) {
     ])}
     ${toggle("card_tasks", tr("卡片下方显示待交作业", "Upcoming work on cards"))}
     <h2>${tr("待办计划", "Planner")}</h2>
-    ${toggle("course_plan", tr("课程页显示本课待办", "Course tasks on course pages"))}
+    ${toggle("course_plan", tr("显示本课待办", "Show course tasks"), tr("仅在课程首页、作业、测验和成绩页显示，点击展开。", "Expand the task list on Home, Assignments, Quizzes and Grades."))}
     ${select("progress", tr("完成进度", "Progress"), [
       ["ring", "圆环", "Ring"],
       ["bar", "进度条", "Bar"],
@@ -58,7 +58,7 @@ export function canvasPlus(p: Preferences, url: string) {
     ${toggle("group_dates", tr("按日期分组", "Group by date"))}
     </fieldset>
     <h2>${tr("成绩页", "Grades page")}</h2>
-    ${toggle("canvas_grades", tr("等级线与成绩试算", "Grading scale and estimates"), tr("课程公布有效等级线后自动显示。未公布时不占位置，不推测分界线。", "Appears only when a course publishes valid cutoffs. Grades are never inferred from a default scale."))}
+    ${toggle("canvas_grades", tr("等级线与成绩试算", "Grading scale and estimates"), tr("仅在 Canvas 显示总评等级并提供对应等级线时可用。只有百分数时不推算等级。", "Available when Canvas shows a course grade and its matching scale. A percentage alone never determines a grade."))}
     </fieldset>
   </div>`;
 }
@@ -95,7 +95,7 @@ function preview(p: Preferences) {
     <div class="cp-task">${icon("check")}<s>${tr("课堂笔记", "Lecture notes")}</s></div>`
         : ""
     }
-    ${p.canvas_grades ? `<div class="cp-grade">${icon("grade")} ${tr("等级线公布后显示", "Scale when published")}</div>` : ""}`;
+    ${p.canvas_grades ? `<div class="cp-grade">${icon("grade")} ${tr("总评等级公布后显示等级线", "Scale after grade publication")}</div>` : ""}`;
 }
 
 export function syncCanvas(p: Preferences) {

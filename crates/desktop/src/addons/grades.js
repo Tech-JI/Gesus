@@ -1,13 +1,32 @@
 function gradeScale({ attach, say, icon, esc, signal }) {
   const pct = (n) => Number(n.toFixed(10)) + "%";
-  const title = say("课程等级线", "Course grading scale");
+  const title = say("课程等级线与试算", "Grading scale and estimates");
+  const totals =
+    "#grades_summary .final_grade .grade, .student_assignment.final_grade .grade, #final_grade .grade, .final_grade .percent, #student-grades-right-content .grade, [data-testid='final-grade']";
+  const visible = (el) =>
+    !el.closest('[hidden], [aria-hidden="true"], .screenreader-only') &&
+    el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  // Canvas can send a complete default grading_scheme on percentage-only
+  // pages. Only the displayed course total can confirm a published grade.
+  function publishedGrade() {
+    const letter = Array.from(
+      document.querySelectorAll(
+        "#final_letter_grade_text, .final_grade .letter_grade, #final_grade .letter_grade, [data-testid='final-letter-grade']",
+      ),
+    ).find(visible);
+    if (letter) return letter.innerText.trim();
+    for (const cell of document.querySelectorAll(totals)) {
+      if (!visible(cell)) continue;
+      const match = cell.innerText.match(/[%％]\s*[(（]([^()（）]+)[)）]\s*$/);
+      if (match) return match[1].trim();
+    }
+    return "";
+  }
   let current,
-    observer,
     previous = "";
   const cleanup = () => {
-    observer?.disconnect();
     current?.remove();
-    current = observer = undefined;
+    current = undefined;
   };
   function read() {
     if (signal.aborted) return;
@@ -19,10 +38,20 @@ function gradeScale({ attach, say, icon, esc, signal }) {
       env?.course_id ??
       /^course_(\d+)$/.exec(env?.context_asset_string)?.[1];
     const source =
-      provided != null && String(provided) !== course
-        ? null
+      env && "course_active_grading_scheme" in env
+        ? env.course_active_grading_scheme
         : env?.grading_scheme;
-    const scheme = source?.grading_scheme ?? source;
+    const published =
+      (provided == null || String(provided) === course) &&
+      !env?.hide_final_grades &&
+      !env?.exclude_total &&
+      !env?.restrict_quantitative_data &&
+      env?.grading_standard_enabled !== false &&
+      !source?.points_based &&
+      source &&
+      publishedGrade();
+    const scheme =
+      published && (source.grading_scheme ?? source.data ?? source);
     const levels =
       Array.isArray(scheme) && scheme.length <= 128
         ? scheme.map((row) => {
@@ -45,17 +74,19 @@ function gradeScale({ attach, say, icon, esc, signal }) {
           })
         : [];
     const valid =
-      levels.length &&
+      levels.length >= 2 &&
       levels.every(Boolean) &&
+      levels.some((r) => r.label === published) &&
       new Set(levels.map((r) => r.min)).size === levels.length;
     if (valid) levels.sort((a, b) => b.min - a.min);
     const next = valid ? JSON.stringify(levels) : "";
     if (previous === next && (!current || current.el.isConnected)) {
       // The grades table can be replaced independently of the scale.
-      current?.refresh();
+      current?.refresh(published);
       return;
     }
     const draft = current?.manual?.() ?? null;
+    const open = current?.el.querySelector("details").open;
     previous = next;
     cleanup();
     if (!valid) return;
@@ -69,21 +100,32 @@ function gradeScale({ attach, say, icon, esc, signal }) {
     const copy = say("复制等级线", "Copy scale");
     const interval = (i) =>
       `${pct(levels[i].min)} ${i ? `– < ${pct(levels[i - 1].min)}` : say("及以上", "or higher")}`;
-    el.innerHTML = `<section class="scale">
-      <div class="scale-head"><h2>${icon("grade")}${title}</h2><button class="copy">${icon("copy")}<span>${copy}</span></button></div>
+    el.innerHTML = `<details class="scale"${open ? " open" : ""}>
+      <summary>${icon("grade")}${title}<b class="published"></b>${icon("down")}</summary>
+      <div class="scale-body">
       <div class="bands">${levels.map((r, i) => `<button title="${esc(interval(i))}" data-band="${i}"><b>${esc(r.label)}</b><span>≥ ${pct(r.min)}</span></button>`).join("")}</div>
       <div class="try"><label><span>${heading}</span><span class="amount"><input type="number" inputmode="decimal" min="0" step="any" placeholder="0–100" aria-label="${heading}">%</span></label><output aria-live="polite"></output>
-      <button class="current">${say("读取页面总评", "Use page total")}</button></div></section>`;
+      <button class="current">${say("读取页面总评", "Use page total")}</button><button class="copy" aria-label="${copy}" title="${copy}">${icon("copy")}<span>${copy}</span></button></div></div></details>`;
     const input = el.querySelector("input");
     const output = el.querySelector("output");
     const buttons = [...el.querySelectorAll("[data-band]")];
+    let pageGrade;
     function calculate() {
       const v = input.valueAsNumber;
-      const index =
+      const estimated =
         Number.isFinite(v) && v >= 0 ? levels.findIndex((l) => v >= l.min) : -1;
+      // Rounding and instructor overrides can put a displayed total outside
+      // its band. Only a manual estimate should replace the displayed grade.
+      const index = manual
+        ? estimated
+        : levels.findIndex((l) => l.label === pageGrade);
       buttons.forEach((b, i) =>
         b.setAttribute("aria-pressed", String(i === index)),
       );
+      if (index !== estimated) {
+        output.textContent = say("页面等级 ", "Canvas grade ") + pageGrade;
+        return;
+      }
       if (index < 0) {
         output.textContent =
           input.value || input.validity.badInput
@@ -111,16 +153,18 @@ function gradeScale({ attach, say, icon, esc, signal }) {
           calculate();
         }),
     );
-    function pageScore(force = false) {
+    function pageScore(grade, force = false) {
+      const changed = pageGrade !== grade;
+      pageGrade = grade;
+      if (changed) el.querySelector(".published").textContent = grade;
       if (manual && !force) return;
-      for (const cell of document.querySelectorAll(
-        "#grades_summary .final_grade .grade, .student_assignment.final_grade .grade, #final_grade .grade, .final_grade .percent, #student-grades-right-content .grade, [data-testid='final-grade']",
-      )) {
-        const match = cell.textContent.match(/(-?\d+(?:[.,]\d+)?)\s*[%％]/);
+      for (const cell of document.querySelectorAll(totals)) {
+        if (!visible(cell)) continue;
+        const match = cell.innerText.match(/(-?\d+(?:[.,]\d+)?)\s*[%％]/);
         if (match) {
           manual = false;
           const value = match[1].replace(",", ".");
-          if (!force && input.value === value) return;
+          if (!force && !changed && input.value === value) return;
           input.value = value;
           calculate();
           return;
@@ -131,34 +175,20 @@ function gradeScale({ attach, say, icon, esc, signal }) {
           "未找到百分制总评，可手动输入。",
           "No percentage found. Enter a score manually.",
         );
-      else if (input.value || !output.textContent) {
+      else if (changed || input.value || !output.textContent) {
         input.value = "";
         calculate();
       }
     }
-    current.refresh = () => pageScore();
-    el.querySelector(".current").onclick = () => pageScore(true);
+    current.refresh = pageScore;
+    el.querySelector(".current").onclick = () => pageScore(pageGrade, true);
     current.manual = () => (manual ? input.value : null);
     if (draft !== null) {
       manual = true;
       input.value = draft;
       calculate();
-    } else pageScore();
-    // Canvas updates the total asynchronously after What-If edits.
-    observer = new MutationObserver(() => pageScore());
-    const summary = document.querySelector(
-      "#grades_summary, #grade-summary-content",
-    );
-    const sidebar = document.querySelector("#student-grades-right-content");
-    const targets = [summary, sidebar].filter(Boolean);
-    if (!targets.length)
-      targets.push(document.querySelector("#content,main") || document.body);
-    for (const target of targets)
-      observer.observe(target, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-      });
+    }
+    pageScore(published);
     const copyButton = el.querySelector(".copy");
     copyButton.onclick = async () => {
       const label = copyButton.querySelector("span");
@@ -172,6 +202,21 @@ function gradeScale({ attach, say, icon, esc, signal }) {
       }
       setTimeout(() => (label.textContent = copy), 1800);
     };
+  }
+  // Observe Canvas's total even before a scale exists, and after What-If
+  // replaces the grades table. Changes inside our shadow root stay private.
+  const observer = new MutationObserver(read);
+  for (const node of new Set([
+    document.querySelector("#content,main") || document.body,
+    document.querySelector("#right-side, #student-grades-right-content"),
+  ])) {
+    if (node)
+      observer.observe(node, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+        attributeFilter: ["class", "hidden", "aria-hidden", "style"],
+      });
   }
   read();
   // ENV can be populated or replaced without any DOM mutation. Only watch a
@@ -187,6 +232,7 @@ function gradeScale({ attach, say, icon, esc, signal }) {
     "abort",
     () => {
       clearInterval(timer);
+      observer.disconnect();
       cleanup();
     },
     { once: true },

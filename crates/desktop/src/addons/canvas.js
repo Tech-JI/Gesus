@@ -21,6 +21,33 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
     const { signal } = controller;
     const media = matchMedia("(prefers-color-scheme: dark)");
     const sheet = new CSSStyleSheet();
+    // Some course tools render their tables in a separate Canvas document.
+    // Only share palette values, never the user's background or the planner.
+    const toolFrames =
+      "#content iframe:is(.tool_launch, #tool_content):not(.user_content *)";
+    const toolSheets = new WeakMap();
+    let toolCss;
+    function paintTool(frame) {
+      const doc = frame.contentDocument;
+      if (!doc || doc.location.origin !== location.origin) return;
+      let style = toolSheets.get(doc);
+      if (signal.aborted) {
+        if (style) {
+          doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(
+            (s) => s !== style,
+          );
+          delete doc.documentElement.dataset.gesusCanvasTool;
+        }
+        return;
+      }
+      if (!style) {
+        style = new doc.defaultView.CSSStyleSheet();
+        toolSheets.set(doc, style);
+        doc.adoptedStyleSheets.push(style);
+      }
+      doc.documentElement.dataset.gesusCanvasTool = "";
+      style.replaceSync(toolCss);
+    }
     const paint = () => {
       const dark =
         options.theme === "dark" ||
@@ -47,9 +74,22 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
         --gesus-cover-mix:${dark ? 44 : 84}%;
         --gesus-spacing:${options.style === "compact" ? 12 : 18}px;
       } ${options.site ? siteCss : ""} }`);
+      if (options.site) {
+        toolCss = `@media screen { :root[data-gesus-canvas-tool] { ${props} } ${siteCss} }`;
+        document.querySelectorAll(toolFrames).forEach(paintTool);
+      }
     };
     document.adoptedStyleSheets.push(sheet);
     paint();
+    if (options.site)
+      document.addEventListener(
+        "load",
+        ({ target }) => {
+          if (target instanceof HTMLIFrameElement && target.matches(toolFrames))
+            paintTool(target);
+        },
+        { capture: true, signal },
+      );
     if (!document.documentElement)
       document.addEventListener("DOMContentLoaded", paint, {
         once: true,
@@ -65,6 +105,8 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
         );
         if (document.documentElement)
           delete document.documentElement.dataset.gesusCanvas;
+        if (options.site)
+          document.querySelectorAll(toolFrames).forEach(paintTool);
       },
       { once: true },
     );
@@ -168,13 +210,10 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
     const courseId =
       options.dashboard &&
       design.course_plan &&
-      route.match(/^\/courses\/(\d+)(?:\/|$)/)?.[1];
-    const course =
-      courseId &&
-      !/\/(?:edit|new|take|submissions|external_tools|speed_grader|quizzes\/\d+)(?:\/|$)/.test(
-        route,
-      );
-    if (!home && !grades && !course) return;
+      route.match(
+        /^\/courses\/(\d+)(?:\/(?:home|assignments|quizzes|grades(?:\/\d+)?))?\/?$/,
+      )?.[1];
+    if (!home && !grades && !courseId) return;
     active = new AbortController();
     const life = active.signal;
     const common = { say, icon, esc, signal: life, en: options.en };
@@ -211,7 +250,9 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
             const node = findTarget();
             if (!node) return null;
             const scale = make("grades", life);
-            insert(scale.host, node);
+            const heading = node.querySelector("#print-grades-container");
+            if (heading) heading.after(scale.host);
+            else insert(scale.host, node);
             return {
               el: scale.el,
               remove() {
@@ -222,7 +263,7 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
           },
         });
       }
-      if (!(home || course) || !window.ENV?.current_user_id) return;
+      if (!(home || courseId) || !window.ENV?.current_user_id) return;
       const board = home ? make("dashboard", life) : null;
       if (board) insert(board.host);
       const plan = make("plan", life);

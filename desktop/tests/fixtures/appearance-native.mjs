@@ -15,7 +15,7 @@ export async function appearanceNative({
   const fixture = (route) =>
     route.fulfill({
       contentType: "text/html;charset=utf-8",
-      body: '<!doctype html><html><head><title>Theme sample</title><script>window.ENV={grading_scheme:[["A",0.85],["B",0]]};</script></head><body style="background:white"><main id="content">Reading</main></body></html>',
+      body: '<!doctype html><html><head><title>Theme sample</title><script>window.ENV={grading_scheme:[["A",0.85],["B",0]]};</script></head><body style="background:white"><main id="content">Reading <span id="final_letter_grade_text">A</span></main></body></html>',
     });
   await context.route("https://oc.sjtu.edu.cn/**", fixture);
   const { tab_id } = await api("browser.tabs", {
@@ -28,6 +28,7 @@ export async function appearanceNative({
     "theme sample page",
   );
   const grade = page.locator("#gesus-grades input");
+  await page.locator("#gesus-grades summary").click({ timeout: 5000 });
   await grade.fill("84.25", { timeout: 5000 });
   const { window_id } = await api("window.new", { window_id: 1 });
   const other = await waitForShell(browser, {

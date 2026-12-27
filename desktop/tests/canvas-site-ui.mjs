@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Use a routed, offline origin so that even the cookie jar belongs only to
 // this test. The sidebar + explicit native white backgrounds reproduce the
@@ -93,6 +94,17 @@ export async function canvasSiteUI(browser, dir) {
     assert.equal(url.origin, origin);
     assert.equal(route.request().method(), "GET");
     const path = url.pathname;
+    if (path === "/tools/interaction")
+      return route.fulfill({
+        contentType: "text/html;charset=utf-8",
+        body: '<div class="el-table" style="background:white"><div class="el-table__empty-block">暂无数据</div></div>',
+      });
+    if (path === "/brand/mark.png")
+      return route.fulfill({
+        path: fileURLToPath(
+          new URL("./fixtures/sjtu-canvas-mark.png", import.meta.url),
+        ),
+      });
     if (path.startsWith("/api/")) {
       requests.push(url);
       if (path.endsWith("items") && failed)
@@ -112,7 +124,9 @@ export async function canvasSiteUI(browser, dir) {
     <style>
       *{box-sizing:border-box} body{background:white;font:15px/1.5 system-ui;margin:0;color:#263644}#application{background:#fff;min-height:100vh;padding-left:74px}
       #wrapper,#content,#right-side,#breadcrumbs{background-color:#fff;color:#111}a{color:#0085ef;text-decoration:none}
-      .ic-app-header{background:#374758;width:74px;position:fixed;inset:0 auto 0 0;color:white;display:flex;flex-direction:column;gap:16px;text-align:center;padding-top:20px}
+      :root{--ic-brand-header-image:url("/brand/mark.png")}
+      .ic-app-header{background:#374758;width:74px;position:fixed;inset:0 auto 0 0;color:white;display:flex;flex-direction:column;gap:16px;text-align:center}
+      .ic-app-header__logomark{height:75px;background:var(--ic-brand-header-image) center/contain no-repeat}
       .ic-app-header a{display:block;color:white;padding:12px 0;font-size:13px}#header .ic-app-header__menu-list-item--active a{background:white;color:#247}
       #main{display:flex;gap:30px;padding:26px} #content{min-width:0;flex:1}#breadcrumbs{font-size:18px;margin:0 26px;padding:18px 0;border-bottom:1px solid #ccd}
       #right-side-wrapper{width:256px}#left-side{width:156px}#section-tabs a{display:block;padding:8px 10px}#section-tabs .active{border-left:3px solid}
@@ -123,7 +137,7 @@ export async function canvasSiteUI(browser, dir) {
     </style>
     <script>window.ENV={current_user_id:17};if (!localStorage.getItem("gesus:dashboard:17")) localStorage.setItem("gesus:dashboard:17",JSON.stringify({notes:[{day:"2026-12-24",title:"Legacy",url:"https://not-a-course.invalid/"}]}));</script>
     <div id="application">
-    <header id="header" class="ic-app-header"><b>交大</b>${["账户", "控制面板", "课程", "小组", "日历", "收件箱", "历史", "帮助"].map((item, i) => `<div class="ic-app-header__menu-list-item ${i === (course ? 2 : 1) ? "ic-app-header__menu-list-item--active" : ""}"><a class="ic-app-header__menu-list-link" href="/">${item}</a></div>`).join("")}</header>
+    <header id="header" class="ic-app-header"><div class="ic-app-header__logomark-container"><a href="/" class="ic-app-header__logomark" aria-label="上海交通大学"></a></div>${["账户", "控制面板", "课程", "小组", "日历", "收件箱", "历史", "帮助"].map((item, i) => `<div class="ic-app-header__menu-list-item ${i === (course ? 2 : 1) ? "ic-app-header__menu-list-item--active" : ""}"><a class="ic-app-header__menu-list-link" href="/">${item}</a></div>`).join("")}</header>
     <div id="wrapper">${course ? '<div id="breadcrumbs"><a href="/courses/1">MATH2030J</a>  /  Discrete Mathematics</div>' : ""}
     <div id="main">${course ? '<div id="left-side"><nav id="section-tabs"><a class="active" href="/courses/1">Home</a><a href="/courses/1/assignments">Assignments</a><a href="/courses/1/grades">Grades</a><a href="/courses/1/files">Files</a></nav></div>' : ""}
     <main id="content">${
@@ -146,6 +160,12 @@ export async function canvasSiteUI(browser, dir) {
     page.setDefaultTimeout(4000);
     await page.clock.install({ time: new Date("2026-12-23T08:00:00Z") });
     await page.goto(origin + path);
+    if (path.startsWith("/courses/")) {
+      const plan = page.locator("#right-side #gesus-plan");
+      assert((await plan.boundingBox()).height <= 46);
+      assert(!(await plan.locator(".tasks").isVisible()));
+      await plan.locator("summary").click();
+    }
     await page.locator("#right-side #gesus-plan .task").first().waitFor();
     return page;
   };
@@ -164,6 +184,11 @@ export async function canvasSiteUI(browser, dir) {
   };
   try {
     const main = await create("/");
+    const logo = main.locator(".ic-app-header__logomark");
+    const logoImage = () =>
+      logo.evaluate((e) => getComputedStyle(e).backgroundImage);
+    assert.match(await logoImage(), /brand\/mark\.png/);
+    assert.equal(await logo.innerText(), "");
     await main.locator(".grid article").first().waitFor();
     assert.equal((await tasks(main)).length, 5);
     assert.equal(await main.locator(".tasks a[href*='invalid']").count(), 0);
@@ -195,6 +220,7 @@ export async function canvasSiteUI(browser, dir) {
         ).colorScheme === "light",
     );
     await main.screenshot({ path: join(dir, "canvas-site-light.png") });
+    assert.match(await logoImage(), /brand\/mark\.png/);
     await main.emulateMedia({ colorScheme: "dark" });
     await main.waitForFunction(
       () =>
@@ -244,6 +270,7 @@ export async function canvasSiteUI(browser, dir) {
     await paint(one, { design: { course_plan: false } });
     assert.equal(await one.locator("#gesus-plan").count(), 0);
     await paint(one, {});
+    await one.locator("#gesus-plan summary").click();
     await one.locator("#gesus-plan .task").first().waitFor();
     assert(
       requests.some(
@@ -312,13 +339,36 @@ export async function canvasSiteUI(browser, dir) {
     await one.setViewportSize({ width: 720, height: 900 });
     await one.locator("#content #gesus-plan").waitFor();
     assert.equal(await one.locator("#gesus-plan").count(), 1);
-    await one.evaluate(() => history.pushState({}, "", "/courses/2/modules"));
+    const move = (path) =>
+      one.evaluate(
+        (path) => history.pushState({}, "", "/courses/2/" + path),
+        path,
+      );
+    const plan = one.locator("#gesus-plan");
+    await move("quizzes/");
+    await plan.locator("summary").click();
     await one.locator(".task").filter({ hasText: "Quiz 5" }).waitFor();
     assert.deepEqual(await tasks(one), ["Quiz 5"]);
-    await one.evaluate(() =>
-      history.pushState({}, "", "/courses/2/quizzes/7/take"),
-    );
-    await one.locator("#gesus-plan").waitFor({ state: "detached" });
+    await move("modules");
+    await plan.waitFor({ state: "detached" });
+    const before = requests.length;
+    for (const path of [
+      "announcements",
+      "users",
+      "files",
+      "discussion_topics",
+      "assignments/syllabus",
+      "assignments/4",
+      "quizzes/7",
+      "quizzes/7/take",
+      "external_tools/1",
+      "interaction",
+    ]) {
+      await move(path);
+      assert.equal(await plan.count(), 0, path);
+    }
+    assert.equal(requests.length, before, "unrelated pages never fetch a plan");
+    await courseLayouts(one, dir, paint, bg);
     await paint(main, { site: false });
     assert.equal(await bg(main, "#right-side"), "rgb(255, 255, 255)");
     await paint(main, { site: false, grades: false, dashboard: false });
@@ -328,4 +378,233 @@ export async function canvasSiteUI(browser, dir) {
   } finally {
     await ctx.close();
   }
+}
+
+// Reproduce percentage-only grades with Canvas's default scheme still present,
+// and tables with explicit native colours outside the standard ic-Table class.
+async function courseLayouts(page, dir, paint, bg) {
+  const plan = page.locator("#gesus-plan");
+  const scale = page.locator("#gesus-grades");
+  const shot = (name) => page.screenshot({ path: join(dir, name + ".png") });
+  const width = async (width) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      `overflow at ${width}px`,
+    );
+  };
+  await paint(page, { theme: "light" });
+  await width(1300);
+  await page.addStyleTag({
+    content: `
+    #grade-summary-content table {min-width: 560px}
+    #print-grades-container, #GradeSummarySelectMenuGroup > div {display:flex; align-items:end; justify-content:space-between}
+    #GradeSummarySelectMenuGroup > div {justify-content:start; margin-bottom:40px}
+    #GradeSummarySelectMenuGroup select {display:block; padding:7px 14px; font:inherit; border:1px solid gray; width:220px}
+    .summary, .summary td, .summary th, .el-table, .el-table th, .el-table td, .el-table__empty-block {background:white;color:#909399}
+    .el-table, .el-table td, .el-table th { border:1px solid #ddd }
+    .el-table table {width:100%;border-collapse:collapse}
+    .el-table__empty-block {padding:16px; text-align:center}
+    .ig-header,.ig-row {padding:12px;border:1px solid #ccc}
+  `,
+  });
+  await page.evaluate(() => {
+    document.querySelector("#section-tabs .active").classList.remove("active");
+    document
+      .querySelector("#section-tabs")
+      .insertAdjacentHTML(
+        "beforeend",
+        '<a href="/courses/2/interaction" class="active">Interaction</a>',
+      );
+    document.querySelector("#breadcrumbs").append(" / 答题互动");
+    document.querySelector("#content").innerHTML = `
+      <div class="el-table el-table--border"><div class="el-table__header-wrapper">
+      <table><thead><tr><th>序号</th><th>题目</th><th>类型</th><th>创建时间</th></tr></thead></table></div>
+      <div class="el-table__body-wrapper"><div class="el-table__empty-block"><span class="el-table__empty-text">暂无数据</span></div></div></div>`;
+    document.querySelector("#right-side-wrapper").hidden = true;
+  });
+  await paint(page, { theme: "dark" });
+  for (const sel of [".el-table", ".el-table th", ".el-table__empty-block"])
+    assert.notEqual(await bg(page, sel), "rgb(255, 255, 255)", sel);
+  await shot("canvas-interaction-dark");
+  await page.locator("#content").evaluate((content) => {
+    const frame = document.createElement("iframe");
+    frame.className = "tool_launch";
+    frame.src = "/tools/interaction";
+    content.append(frame);
+  });
+  const tool = page.frameLocator(".tool_launch");
+  await tool.locator("html[data-gesus-canvas-tool]").waitFor();
+  assert.notEqual(await bg(tool, ".el-table"), "rgb(255, 255, 255)");
+  assert.equal(
+    await tool.locator("[data-gesus-canvas], #gesus-plan").count(),
+    0,
+  );
+  await paint(page, { site: false });
+  assert.equal(await bg(tool, ".el-table"), "rgb(255, 255, 255)");
+  await paint(page, { theme: "dark" });
+  await page.evaluate(() => {
+    history.pushState({}, "", "/courses/3/assignments");
+    document.querySelector("#section-tabs .active").classList.remove("active");
+    document
+      .querySelector("#section-tabs a[href$='/assignments']")
+      .classList.add("active");
+    document.querySelector("#breadcrumbs").lastChild.textContent =
+      " / Assignments";
+    document.querySelector("#content").innerHTML = `
+      <div class="header-bar"><input placeholder="Search for Assignment"></div>
+      <section class="item-group-container"><h2 class="ig-header">Undated Assignments</h2>
+      <div class="ig-row"><a href="#">Final</a></div><div class="ig-row"><a href="#">Mid</a></div></section>`;
+  });
+  await plan.locator("summary").filter({ hasText: "暂无" }).waitFor();
+  assert((await plan.boundingBox()).height <= 46);
+  await shot("canvas-assignments-empty");
+  await plan.locator("summary").press("Enter");
+  for (const sel of [".ring", ".filters", ".tasks"])
+    assert(!(await plan.locator(sel).isVisible()));
+  await plan.locator(".add").click();
+  await plan.locator("[name=title]").fill("Review");
+  await width(390);
+  await plan.locator("form button").click();
+  await plan.locator(".task").waitFor();
+  await plan.locator("summary").click();
+  await width(1300);
+  await paint(page, { en: true });
+  await plan.locator("summary").filter({ hasText: "1 open" }).waitFor();
+  assert((await plan.boundingBox()).height <= 46);
+  await width(390);
+  await plan.locator("summary").click();
+  await plan.locator(".task").waitFor();
+  assert(
+    await plan.locator("aside").evaluate((e) => e.scrollWidth <= e.clientWidth),
+  );
+  await width(1300);
+  await paint(page, { theme: "light" });
+  await page.evaluate(() => {
+    window.ENV.grading_scheme = [
+      ["A", 0.94],
+      ["A-", 0.9],
+      ["B+", 0.87],
+      ["B", 0.84],
+      ["B-", 0.8],
+      ["C+", 0.77],
+      ["C", 0.74],
+      ["C-", 0.7],
+      ["D+", 0.67],
+      ["D", 0.64],
+      ["D-", 0.61],
+      ["F", 0],
+    ];
+    history.pushState({}, "", "/courses/4/grades/17");
+    document.querySelector("#section-tabs .active").classList.remove("active");
+    document
+      .querySelector("#section-tabs a[href$='/grades']")
+      .classList.add("active");
+    document.querySelector("#breadcrumbs").lastChild.textContent = " / Grades";
+    document.querySelector("#right-side-wrapper").hidden = false;
+    document.querySelector("#right-side").innerHTML = `
+      <div id="student-grades-right-content"><div class="student_assignment final_grade">Total: <span class="grade">52.4%</span></div>
+      <button class="Button btn" id="show_all_details_button">Show All Details</button>
+      <div id="assignments-not-weighted"><h2>Assignments are weighted by group:</h2>
+      <table class="summary"><thead><tr><th>Group</th><th>Weight</th></tr></thead>
+      <tbody>${[
+        ["Final", 50],
+        ["Mid", 40],
+        ["作业", 0],
+        ["Quiz", 10],
+        ["Bonus", 1],
+        ["Total", 101],
+      ]
+        .map(([group, n]) => `<tr><th>${group}</th><td>${n}%</td></tr>`)
+        .join("")}</tbody></table>
+      <div id="only_consider_graded_assignments_wrapper"><input type="checkbox" checked> Calculate based only on graded assignments</div></div></div>`;
+    document.querySelector("#content").innerHTML = `
+      <div id="grade-summary-content">
+      <div id="print-grades-container" style="margin-bottom:2.25rem"><h1>Grades for Student</h1><button class="btn">Print Grades</button></div>
+      <div id="GradeSummarySelectMenuGroup"><div><label>Course<select><option>Discrete Mathematics</option></select></label>
+      <label>Arrange By<select><option>Due Date</option></select></label><button class="btn" type="submit">Apply</button></div></div>
+      <div id="assignments"><table id="grades_summary" class="ic-Table">
+      <thead><tr><th>Name</th><th>Due</th><th>Status</th><th>Score</th><th>Out of</th></tr></thead>
+      <tbody>${[
+        "Assignment 1",
+        "Assignment 2",
+        "Quiz 1",
+        "Assignment 3",
+        "Quiz 2",
+        "Assignment 4",
+      ]
+        .map(
+          (name, i) =>
+            `<tr class="student_assignment"><th scope="row" class="title"><a href="#">${name}</a></th><td>Oct ${3 + i * 4} by 11:59pm</td><td></td><td class="assignment_score"><span class="grade">${name.startsWith("Quiz") ? 10 : 100}</span></td><td>${name.startsWith("Quiz") ? 10 : 100}</td></tr>`,
+        )
+        .join("")}
+      <tr class="final_grade"><th>Total</th><td colspan="2"></td><td class="grade">52.4%</td><td></td></tr></tbody></table></div></div>`;
+  });
+  await page.locator("#right-side #gesus-plan summary").waitFor();
+  await page.clock.fastForward(1800);
+  assert.equal(await scale.count(), 0);
+  assert.equal(
+    await page.locator(".final_grade .grade").first().innerText(),
+    "52.4%",
+  );
+  await shot("canvas-grades-percent");
+  await paint(page, { theme: "dark" });
+  for (const sel of [
+    ".summary th",
+    ".summary td",
+    "#grades_summary th",
+    "#student-grades-right-content",
+  ])
+    assert.notEqual(await bg(page, sel), "rgb(255, 255, 255)", sel);
+  await page
+    .locator("#student-grades-right-content .final_grade")
+    .evaluate((e) =>
+      e.insertAdjacentHTML(
+        "beforeend",
+        ' (<span id="final_letter_grade_text" class="letter_grade">–</span>)',
+      ),
+    );
+  await page.clock.fastForward(1800);
+  assert.equal(await scale.count(), 0);
+  await page.evaluate(() => {
+    window.ENV.course_active_grading_scheme = {
+      data: [
+        { name: "Pass", value: 0.5 },
+        { name: "Fail", value: 0 },
+      ],
+    };
+    document.querySelector("#final_letter_grade_text").textContent = "Pass";
+  });
+  await scale.locator("summary").waitFor();
+  assert((await scale.boundingBox()).height <= 46);
+  await scale.locator("summary").click();
+  assert.equal(await scale.locator(".bands button").count(), 2);
+  await shot("canvas-grades-published-dark");
+  await page
+    .locator("#final_letter_grade_text")
+    .evaluate((e) => (e.hidden = true));
+  await scale.waitFor({ state: "detached" });
+  await page.evaluate(() => {
+    window.ENV.hide_final_grades = true;
+    document.querySelector("#final_letter_grade_text").hidden = false;
+  });
+  await page.clock.fastForward(1800);
+  assert.equal(await scale.count(), 0);
+  for (const size of [1024, 720, 390]) await width(size);
+  assert(
+    await page
+      .locator("#grades_summary .assignment_score")
+      .first()
+      .evaluate(
+        (e) =>
+          e.getBoundingClientRect().right <=
+          document.querySelector("#assignments").getBoundingClientRect().right,
+      ),
+  );
+  await shot("canvas-grades-narrow");
+  await paint(page, { site: false });
+  assert.equal(await bg(page, ".summary td"), "rgb(255, 255, 255)");
 }

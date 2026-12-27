@@ -314,23 +314,32 @@ export async function addonsUI(browser, url, dir) {
       contentType: "text/html;charset=utf-8",
       body: `<!doctype html><style>body{margin:28px;background:#f6f8fc} main{max-width:1200px;margin:auto}#grades_summary{font:16px system-ui} @media(prefers-color-scheme:dark){body{background:#161b22;color:white}}</style>
       <script>window.ENV={current_user_id:17,grading_scheme:${JSON.stringify(scheme)}};</script>
-      <main id="content">${pathname === "/" ? '<div id="dashboard">Original</div>' : '<div id="grades_summary"><div class="final_grade">总评 <span class="grade">88.40%</span></div></div>'}</main>`,
+      <main id="content">${pathname === "/" ? '<div id="dashboard">Original</div>' : '<div id="grades_summary"><div class="final_grade">总评 <span class="grade">88.40%</span> <span id="final_letter_grade_text" class="letter_grade">A</span></div></div>'}</main>`,
     });
   });
   const gradesPage = "https://oc.sjtu.edu.cn/courses/15/grades";
   await school.goto(gradesPage);
   assert.equal(await school.locator(".bands button").count(), 9);
+  const expand = () => school.locator("#gesus-grades summary").click();
+  assert(!(await school.locator(".bands").isVisible()));
+  await expand();
   const output = school.locator(".try output");
   assert.match(await output.innerText(), /^A .*0\.66/);
   await school.screenshot({ path: join(dir, "grades.png") });
-  await school
-    .locator(".final_grade .grade")
-    .evaluate((el) => (el.textContent = "89.06%"));
+  const total = (score, grade) =>
+    school.evaluate(
+      ([score, grade]) => {
+        document.querySelector(".final_grade .grade").textContent = score;
+        document.querySelector(".letter_grade").textContent = grade;
+      },
+      [score, grade],
+    );
+  await total("89.06%", "A");
+  assert.match(await output.innerText(), /页面等级 A$/);
+  await total("89.06%", "A+");
   assert.equal(await output.locator("b").innerText(), "A+");
   await school.locator(".try input").fill("82");
-  await school
-    .locator(".final_grade .grade")
-    .evaluate((el) => (el.textContent = "65%"));
+  await total("65%", "B");
   assert.equal(await output.locator("b").innerText(), "A-");
   await school.locator(".try .current").click();
   assert.equal(await output.locator("b").innerText(), "B");
@@ -350,8 +359,8 @@ export async function addonsUI(browser, url, dir) {
   await scaleHost.waitFor({ state: "detached", timeout: 3500 });
   await school.evaluate(() => {
     delete window.ENV.grading_scheme;
-    document.querySelector(".final_grade .grade").textContent = "88.40%";
   });
+  await total("88.40%", "A");
   await school.clock.fastForward(1800);
   assert.equal(await scaleHost.count(), 0);
   await school.screenshot({ path: join(dir, "grades-unpublished.png") });
@@ -360,6 +369,7 @@ export async function addonsUI(browser, url, dir) {
     scheme,
   );
   await school.clock.fastForward(1800);
+  await expand();
   await school.locator(".bands button").first().waitFor({ timeout: 3000 });
   assert.equal(await scaleHost.count(), 1);
   assert.match(await output.innerText(), /^A .*0\.66/);
@@ -417,15 +427,16 @@ export async function addonsUI(browser, url, dir) {
   await school.evaluate(() => {
     document.body.insertAdjacentHTML(
       "beforeend",
-      '<main id="content"><div id="grades_summary"><div class="final_grade"><span class="grade">79%</span></div></div></main>',
+      '<main id="content"><div id="grades_summary"><div class="final_grade"><span class="grade">79%</span><span class="letter_grade">Pass</span></div></div></main>',
     );
   });
   await school.clock.fastForward(1800);
   await scaleHost.waitFor({ timeout: 2500 });
+  await expand();
   assert.equal(await output.locator("b").innerText(), "Pass");
   await school.evaluate(() => {
     document.querySelector("#grades_summary").outerHTML =
-      '<div id="grades_summary"><div class="final_grade"><span class="grade">50%</span></div></div>';
+      '<div id="grades_summary"><div class="final_grade"><span class="grade">50%</span><span class="letter_grade">Fail</span></div></div>';
   });
   await school.clock.fastForward(1800);
   assert.equal(await output.locator("b").innerText(), "Fail");
