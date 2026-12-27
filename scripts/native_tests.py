@@ -18,6 +18,7 @@ SCREENS = {
     "canvas-native": "1600x2200",
     "native": "1600x1000",
     "private": "1600x1000",
+    "addons-native": "1600x1200",
 }
 
 
@@ -50,6 +51,10 @@ def run(test: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=1, choices=range(1, len(SCREENS) + 1))
+    parser.add_argument(
+        "--addons", action="store_true", help="Include media and booking tests (requires FFmpeg)"
+    )
     args = parser.parse_args()
+    suites = [name for name in SCREENS if args.addons or name != "addons-native"]
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        list(pool.map(run, SCREENS))
+        list(pool.map(run, suites))

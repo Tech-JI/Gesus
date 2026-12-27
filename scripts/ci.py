@@ -14,53 +14,81 @@ from pathlib import Path
 
 from versioning import ROOT, ReleaseVersion, github_output
 
+CHECKS = ("frontend", "ui", "native", "addons", "scripts", "docs")
+
 
 def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
-    result = dict.fromkeys(("frontend", "native", "scripts", "docs"), force)
+    """Select jobs and their expensive optional steps from the complete diff."""
+    selected: set[str] = set()
     for name in paths:
-        if name.startswith((".github/", ".cargo/")) or name in {
+        if name.startswith((".github/workflows/", ".github/actions/", ".cargo/")) or name in {
             "rust-toolchain.toml",
             ".node-version",
             ".gitattributes",
             ".editorconfig",
         }:
-            return dict.fromkeys(result, True)
-        if name.startswith("desktop/"):
-            result["frontend"] = result["native"] = True
+            force = True
+            break
+        if name.startswith(("docs/", ".github/")) or name.endswith(".md") or name == "LICENSE":
+            selected.add("docs")
+        elif name.startswith("desktop/tests/"):
+            selected.add("frontend")  # Formatting and Node tests require no browser.
+            if name.endswith(("-ui.mjs", "/ui.mjs")):
+                selected.add("ui")
+            elif not name.endswith(".test.mjs"):
+                selected.add("native")
+                if "/fixtures/" in name:
+                    selected.add("ui")
+        elif name.startswith("desktop/"):
+            selected.update(("ui", "native"))
         elif name.startswith("crates/") or name in {"Cargo.toml", "Cargo.lock"}:
-            result["native"] = True
+            selected.add("native")
+            # Playwright and Node also exercise page scripts embedded by Rust.
+            if name.endswith((".js", ".css")):
+                selected.add("ui")
         elif name.startswith("scripts/") or name in {"pyproject.toml", "requirements-dev.txt"}:
-            result["scripts"] = True
-            # Packaging changes must pass the real bundler/native smoke too.
-            result["native"] = True
-        elif name.endswith((".md", ".txt")) or name.startswith("docs/"):
-            result["docs"] = True
+            selected.add("scripts")
+            if name in {"scripts/native_tests.py", "scripts/prepare_cef.py", "scripts/run.py"}:
+                selected.add("native")
         else:
-            return dict.fromkeys(result, True)
-    return result
+            force = True
+            break
+
+        if name.startswith(
+            ("crates/desktop/src/addons/", "desktop/src/booking", "desktop/src/media")
+        ) or name in {
+            "desktop/src/addons.ts",
+            "desktop/tools/build-media.mjs",
+            "desktop/package-lock.json",
+            "desktop/tests/addons-native.mjs",
+            "desktop/tests/booking-native.mjs",
+            "desktop/tests/media-native.mjs",
+            "scripts/native_tests.py",
+            "scripts/prepare_cef.py",
+        }:
+            selected.add("addons")
+    if "addons" in selected:
+        selected.add("native")
+    if "ui" in selected:
+        selected.add("frontend")
+    return {name: force or name in selected for name in CHECKS}
 
 
 def changed_paths() -> list[str]:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     if "pull_request" in event:
         base = event["pull_request"]["base"]["sha"]
-        revision = base + "...HEAD"
+        revisions = [base + "...HEAD"]
     else:
         base = event.get("before", "")
         if not base or set(base) == {"0"}:
-            return [".github/"]
-        revision = base
-    return (
-        subprocess.check_output(
-            ["git", "diff", "--name-only", "-z", revision, "HEAD"]
-            if "..." not in revision
-            else ["git", "diff", "--name-only", "-z", revision],
-            cwd=ROOT,
-        )
-        .decode()
-        .strip("\0")
-        .split("\0")
+            return [".github/workflows/"]
+        revisions = [base, "HEAD"]
+    # Include both sides of moves so a renamed source still selects its old suite.
+    changed = subprocess.check_output(
+        ["git", "diff", "--no-renames", "--name-only", "-z", *revisions], cwd=ROOT
     )
+    return changed.decode().split("\0")[:-1]
 
 
 def github_get(route: str) -> dict:

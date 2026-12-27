@@ -1,11 +1,10 @@
 import { icon } from "./icons";
-import { locale } from "./i18n";
+import { tr } from "./i18n";
 import type { Preferences } from "./types";
 
-export const tr = (zh: string, en: string) => (locale() === "en-US" ? en : zh);
 const providers = [
   ["degree", "MyDegree", "MyDegree"],
-  ["bpm", "及时办", "Just in Time"],
+  ["bpm", "及时办与 GC APPs", "Just in Time and GC APPs"],
   ["canvas", "Canvas", "Canvas"],
   ["academics", "交大教务", "SJTU Academics"],
   ["latex", "LaTeX 文档助手", "SJTU LaTeX"],

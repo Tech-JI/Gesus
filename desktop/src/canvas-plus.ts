@@ -1,5 +1,5 @@
+import { tr } from "./i18n";
 import { icon } from "./icons";
-import { tr } from "./addons";
 import { canvasDefaults } from "./model";
 import type { Preferences } from "./types";
 import palette from "./palette.js";

@@ -4,7 +4,17 @@ A desktop browser for students at Shanghai Jiao Tong University's Global College
 
 ![Gesus dashboard with Longbin Hall, campus shortcuts, teaching weeks and local tasks](docs/screenshots/dashboard.png)
 
-[Run from source](#running-from-source) · [Browser features and limitations](docs/BROWSER_COMPATIBILITY.md) · [Campus integrations](docs/campus.md) · [Privacy and automation](#privacy-and-automation) · [Contributing](CONTRIBUTING.md)
+[中文上手指南](docs/getting-started.zh-CN.md) · [Install](#install) · [Run from source](#running-from-source) · [Browser features and limitations](docs/BROWSER_COMPATIBILITY.md) · [Campus integrations](docs/campus.md) · [Privacy and automation](#privacy-and-automation) · [Contributing](CONTRIBUTING.md)
+
+## Install
+
+Choose a build on [GitHub Releases](https://github.com/Tech-JI/Gesus/releases). Features described on the development branch may be newer than the latest beta.
+
+- **Windows** — Use the `windows_amd64_Setup.exe` build for Intel or AMD processors and `windows_arm64_Setup.exe` for Windows on Arm. The unsigned installer adds a Start menu shortcut for the current user. On the last page, clear **Create a desktop shortcut** if you prefer to use only the Start menu.
+- **macOS** — Open the Apple Silicon DMG and drag Gesus to Applications. The app uses an ad hoc signature.
+- **Ubuntu 24.04** — Choose the DEB or tar.gz archive for amd64 or arm64.
+
+You can browse without signing in. To connect the dashboard, review the campus services prompt and use the account button to sign in through SJTU. You can change this later under **Settings → Privacy and security**. Choose English or 简体中文 under **Settings → Languages**.
 
 ## Using the dashboard
 
@@ -24,19 +34,24 @@ Screenshots use sample data. [Second classroom](docs/screenshots/activities.png)
 
 Open **Settings → Appearance** for light, dark or system mode, accent colours, backgrounds and toolbar buttons. [Dark web pages](docs/built-ins.md#dark-web-pages) follows the browser theme by default. The browser menu lets you make exceptions for individual sites.
 
-Click the puzzle icon and choose [**Canvas Plus**](docs/built-ins.md#canvas-plus) for course cards, the weekly planner and grade estimates. The scale appears when the course publishes its cutoffs. [**Booking Plus**](docs/built-ins.md#booking-plus) compares GC meeting rooms and lab workstations, opens the college’s frequent participant picker and locates free SJTU library seats on the original floor plan. Choose [**Manage built-ins**](docs/built-ins.md) to configure Canvas, Booking Plus, jAccount shortcuts and media tools, or **Manage Chrome extensions** for installed extensions. On a web page, choose **Media tools** to change playback speed, download media or export frames as a ZIP.
+Open the puzzle menu in a regular window.
+
+- [Canvas Plus](docs/built-ins.md#canvas-plus) adds course cards, a weekly planner and grade estimates when Canvas publishes a matching scale.
+- [Booking Plus](docs/built-ins.md#booking-plus) compares rooms, lab workstations and library seats. Review and submit reservations on the original site.
+- Use [Media tools](docs/built-ins.md#media-tools) to change playback speed, download media or export frames as a ZIP.
+- **Manage built-ins** includes [quick sign-in](docs/built-ins.md#quick-sign-in). **Manage Chrome extensions** opens the extension manager. To install a trusted local CRX, see [Local Chrome extensions](docs/BROWSER_COMPATIBILITY.md#local-chrome-extensions).
 
 ## Running from source
 
-Use the Rust toolchain in `rust-toolchain.toml`, Node.js from `.node-version`, Python 3.11 or newer and native build tools. The first Rust build downloads a platform-specific CEF SDK. Allow several gigabytes of free space.
+Use the Rust toolchain in `rust-toolchain.toml`, Node.js from `.node-version`, Python 3.11 or newer and native build tools. The launcher downloads and verifies a platform-specific CEF SDK before the first build. Allow several gigabytes of free space.
 
 On Ubuntu 24.04, install the build and test dependencies.
 
 ```sh
-sudo apt-get install build-essential pkg-config libglib2.0-dev libnss3 libatk-bridge2.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libasound2t64 libgtk-3-0t64 dpkg-dev desktop-file-utils xvfb imagemagick poppler-utils
+sudo apt-get install build-essential cmake ninja-build pkg-config libglib2.0-dev libnss3 libatk-bridge2.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libasound2t64 libgtk-3-0t64 dpkg-dev desktop-file-utils xvfb imagemagick poppler-utils
 ```
 
-On macOS, install Xcode Command Line Tools. On Windows, install Visual Studio C++ Build Tools and the Windows SDK.
+On macOS, install Xcode Command Line Tools. On Windows, install Visual Studio C++ Build Tools and the Windows SDK. Make sure CMake and Ninja are on your PATH.
 
 ```sh
 npm ci --prefix desktop
@@ -59,6 +74,6 @@ See [Architecture](docs/architecture.md) for the data boundaries and [Connecting
 
 ## Distribution
 
-See [GitHub Releases](https://github.com/Tech-JI/Gesus/releases) for available builds. The [release workflow](docs/releasing.md) targets Ubuntu x64 and arm64, Windows x64 and arm64, and macOS on Apple Silicon. Updates require a manual download. macOS builds use ad hoc signatures and Windows builds are unsigned.
+Updates require a manual download. See [Releasing Gesus](docs/releasing.md) for platform checks, installer generation and checksums.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)

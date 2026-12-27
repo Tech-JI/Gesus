@@ -1,5 +1,5 @@
+import { tr } from "./i18n";
 import { api } from "./native";
-import { tr } from "./addons";
 import { icon, escapeHTML as esc } from "./icons";
 import type { BrowserState, Tab } from "./types";
 import "./media.css";

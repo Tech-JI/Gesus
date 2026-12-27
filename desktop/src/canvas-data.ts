@@ -358,7 +358,7 @@ function icalDate(time: any, fallbackZone: string): string {
   }
   return new Date(instant).toISOString();
 }
-export function eventOnDay(event: CanvasEvent, day: string) {
+export function eventDays(event: CanvasEvent) {
   const from = event.all_day
     ? event.start.slice(0, 10)
     : shanghaiDay(new Date(event.start));
@@ -368,6 +368,11 @@ export function eventOnDay(event: CanvasEvent, day: string) {
     : shanghaiDay(
         new Date(Math.max(Date.parse(event.start), Date.parse(event.end) - 1)),
       );
+  return { from, last };
+}
+
+export function eventOnDay(event: CanvasEvent, day: string) {
+  const { from, last } = eventDays(event);
   return from <= day && day <= last;
 }
 export function periodRange(day: string, mode: "day" | "week" | "month") {

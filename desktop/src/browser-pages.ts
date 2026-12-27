@@ -2,12 +2,12 @@ import { transferPercent, transferStatus } from "./download-indicator";
 import { readerSettings } from "./web-reader";
 import { bookingPlus, bookingPreview } from "./booking-plus";
 import { canvasPlus, canvasPreview } from "./canvas-plus";
-import { addonSettings, tr } from "./addons";
+import { addonSettings } from "./addons";
 import { themeEditor, toolbarSettings } from "./appearance";
 import { bulkActions } from "./history";
 import type { BrowserState, Preferences, Link } from "./types";
 import { icon, escapeHTML as esc } from "./icons";
-import { t, locale } from "./i18n";
+import { t, locale, tr } from "./i18n";
 export function bytes(value: unknown) {
   const n = Number(value) || 0;
   if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
@@ -47,7 +47,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
   if (section === "appearance")
     content = `<h2>${tr("显示", "Display")}</h2>${row(tr("明暗模式", "Mode"), `<select id="theme"><option value="system" ${p.theme === "system" ? "selected" : ""}>${t("跟随系统")}</option><option value="light" ${p.theme === "light" ? "selected" : ""}>${t("浅色")}</option><option value="dark" ${p.theme === "dark" ? "selected" : ""}>${t("深色")}</option></select>`)}${fontSetting(p.font_size)}${toggle(tr("Canvas Plus 网页配色", "Canvas Plus site colours"), "canvas_theme", p.canvas_theme)}
     ${readerSettings(s.tabs.find((tab) => tab.id === s.active)?.url === "gc://settings/appearance/reader")}<h2>${tr("工具栏与标签页", "Toolbar and tabs")}</h2>
-    ${toggle("显示书签栏", "show_bookmarks_bar", p.show_bookmarks_bar)}${toolbarSettings()}<h2>${t("任务栏安排")}</h2>${(
+    ${toggle("显示书签栏", "show_bookmarks_bar", p.show_bookmarks_bar)}${toolbarSettings()}<h2>${t("浏览器栏位置")}</h2>${(
       ["tabs", "toolbar", "sidebar"] as const
     )
       .map((key, i) =>
@@ -65,7 +65,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
             )
             .join(
               "",
-            )}</select><input aria-label="${t("显示") + t(["标签栏", "工具栏", "侧栏"][i])}" type="checkbox" role="switch" data-visible="${key}" ${p[key].visible ? "checked" : ""}>`,
+            )}</select><input aria-label="${t("显示") + (locale() === "en-US" ? " " : "") + t(["标签栏", "工具栏", "侧栏"][i])}" type="checkbox" role="switch" data-visible="${key}" ${p[key].visible ? "checked" : ""}>`,
         ),
       )
       .join(
@@ -101,7 +101,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     );
   else if (section === "addons") content = addonSettings(p);
   else if (section === "extensions")
-    content = `<button class="textbutton" data-settings-open="addons">${t("内置扩展")}${icon("chevron")}</button><h2>${t("Chrome 扩展")}</h2><p>${t("在扩展管理中打开开发者模式，加载包含 manifest.json 的解压目录。")}</p><button class="filled" data-action="extensions">${t("打开扩展管理")}${icon("external")}</button><p class="micro">${t("扩展使用当前 GC 浏览器的独立配置，不读取或修改系统 Chrome 的账号资料。")}</p><p class="micro">${t("内容脚本等可直接运行；依赖原生工具栏或窗口接口的扩展，请在扩展兼容窗口中使用。")}</p>`;
+    content = `<button class="textbutton" data-settings-open="addons">${t("内置扩展")}${icon("chevron")}</button><h2>${t("Chrome 扩展")}</h2><p>${t("在扩展管理中打开开发者模式，加载包含 manifest.json 的解压目录。")}</p><button class="filled" data-action="extensions">${t("打开扩展管理")}${icon("external")}</button><p class="micro">${t("扩展使用独立的 Gesus 配置，不会读取或修改系统 Chrome 的账号资料。")}</p><p class="micro">${t("内容脚本等可直接运行；依赖原生工具栏或窗口接口的扩展，请在扩展兼容窗口中使用。")}</p>`;
   else if (section === "advanced")
     content = `<h2>${t("高级设置")}</h2><p class="micro">${t("供需要自动化和调试的用户使用。")}</p><div class="browser-setting"><span>${t("Agent 与 MCP 接口")}</span><button class="outlined" data-open="gc://automation">${t("设置")}</button></div><p class="micro">${t("默认关闭。启用后，外部工具可调用浏览器页面操作。")}</p><button class="textbutton" data-action="devtools">${t("开发者工具")}${icon("external")}</button>`;
   else

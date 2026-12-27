@@ -36,7 +36,7 @@ Gesus bundles a reduced [Dark Reader](https://github.com/darkreader/darkreader) 
 
 Enable **Choose jAccount automatically** and select sites. On the next visit, Gesus selects the jAccount link on supported HTTPS sign-in pages. Complete verification and consent on the site. Clicking or typing cancels the pending selection.
 
-MyDegree, Just in Time, Canvas and SJTU Academics are preselected. **Just in Time** covers both `bpm.gc.sjtu.edu.cn` and [GC APPs](https://i.gc.sjtu.edu.cn/login). Enable SJTU LaTeX separately. The first jAccount sign-in to LaTeX may invalidate an existing password.
+MyDegree, Just in Time, Canvas and SJTU Academics are preselected. **Just in Time and GC APPs** covers both `bpm.gc.sjtu.edu.cn` and [GC APPs](https://i.gc.sjtu.edu.cn/login). Enable SJTU LaTeX separately. The first jAccount sign-in to LaTeX may invalidate an existing password.
 
 ## Media tools
 

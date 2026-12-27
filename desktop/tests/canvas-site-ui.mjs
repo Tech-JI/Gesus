@@ -9,11 +9,11 @@ import { fileURLToPath } from "node:url";
 export async function canvasSiteUI(browser, dir) {
   const [init, grades, board, css, site, palette] = await Promise.all(
     [
-      "canvas.js",
-      "grades.js",
-      "dashboard.js",
-      "canvas.css",
-      "site.css",
+      "canvas/canvas.js",
+      "canvas/grades.js",
+      "canvas/dashboard.js",
+      "canvas/canvas.css",
+      "canvas/site.css",
       "../../../../desktop/src/palette.js",
     ].map((file) =>
       readFile(

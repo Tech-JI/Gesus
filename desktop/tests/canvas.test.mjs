@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   normalizeCanvas,
   eventOnDay,
+  eventDays,
   progress,
   periodRange,
   canvasUrl,
@@ -98,4 +99,23 @@ test("embedded timezones and detached recurrence exceptions are applied", () => 
     "2026-12-22T03:00:00.000Z",
   );
   assert.equal(data.events.filter((e) => e.title === "原定讨论").length, 1);
+});
+
+test("Upcoming events and month cells use Shanghai dates including midnight deadlines", () => {
+  const deadline = {
+    start: "2026-12-23T16:00:00Z",
+    end: "2026-12-23T16:00:00Z",
+    all_day: false,
+  };
+  const day = "2026-12-24";
+  assert.deepEqual(eventDays(deadline), { from: day, last: day });
+  assert.equal(eventOnDay(deadline, day), true);
+  assert.equal(
+    eventDays({ ...deadline, start: "2026-12-23T15:45:00Z" }).last,
+    "2026-12-23",
+  );
+  assert.deepEqual(
+    eventDays({ start: day, end: "2026-12-26", all_day: true }),
+    { from: day, last: "2026-12-25" },
+  );
 });

@@ -1,6 +1,5 @@
-import { tr } from "./addons";
 import { icon } from "./icons";
-import { t } from "./i18n";
+import { t, tr } from "./i18n";
 import { defaultAppearance, defaultButtons, toolbarButtons } from "./model";
 import { api } from "./native";
 import palette from "./palette.js";

@@ -1,18 +1,20 @@
 # Architecture
 
-| Location               | Responsibility                                                          |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `crates/core`          | Profile selection, settings, URL validation and version comparison      |
-| `crates/desktop`       | CEF lifecycle, windows, native views, campus adapters and local control |
-| `crates/mcp`           | Optional stdio client bridge to a running instance                      |
-| `desktop/src`          | TypeScript browser shell, dashboard, localization and calendar worker   |
-| `desktop/public/fonts` | Embedded typefaces and licenses                                         |
-| `desktop/tests`        | Unit tests, Playwright checks and local native fixtures                 |
-| `scripts`              | Launch, repository checks, packaging, smoke tests and release tooling   |
+| Location                    | Responsibility                                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `crates/core`               | Profile selection, settings, URL validation and version comparison                                               |
+| `crates/desktop`            | CEF lifecycle, windows, native views, campus adapters and local control                                          |
+| `crates/mcp`                | Optional stdio client bridge to a running instance                                                               |
+| `crates/desktop/src/addons` | Page scripts and styles grouped by `canvas/`, `booking/` and `media/`, plus quick sign-in and the reader adapter |
+| `desktop/tools`             | Build the embedded reader and remuxer, regenerate application icons                                              |
+| `desktop/src`               | TypeScript browser shell, dashboard, localization and calendar worker                                            |
+| `desktop/public/fonts`      | Embedded typefaces and licenses                                                                                  |
+| `desktop/tests`             | Unit tests, Playwright checks and local native fixtures                                                          |
+| `scripts`                   | Launch, repository checks, packaging, smoke tests and release tooling                                            |
 
 ## Build and runtime
 
-Rust launches the bundled CEF runtime, manages native windows and sessions, and implements the campus and MCP adapters. Vite compiles the TypeScript shell into static assets that run inside Chromium. Python coordinates development builds, packaging and regression tests. Installed builds run without Python or Node.js.
+Rust launches the bundled CEF runtime, manages native windows and sessions, and implements the campus and MCP adapters. Vite compiles the TypeScript shell into static assets that run inside Chromium. The `bundle` npm script also produces `gesus-reader.js` and `gesus-remux.js`. The Rust build requires all three outputs. Python coordinates development builds, packaging and regression tests. Installed builds run without Python or Node.js.
 
 ## Windows and navigation
 
@@ -33,6 +35,8 @@ The mixed history in `tab_history.rs` records internal routes and Chromium entry
 Canvas Plus attaches to the main SJTU Canvas document. A removable stylesheet themes the site. Separate shadow roots hold the dashboard, planner and grade scale. Changes to the palette keep the active week, draft and entered estimate intact. The planner reads the site’s same-origin API and stores local reminders by Canvas user. The grade panel observes the page’s published `ENV.grading_scheme` and displayed total.
 
 `desktop/tools/build-reader.mjs` extracts the dynamic theme engine from the pinned Dark Reader package. The build checks the adaptation points and emits a single local script with its license. CEF sends the script to eligible web documents and sends only revised options for subsequent style changes. The engine has no extension messaging, privileged fetch service or separate background process. Settings, private windows, PDFs, jAccount and SJTU Canvas are excluded.
+
+Booking Plus reads the visible room and lab schedule or library map in the original document. Its adapters keep eligibility, participants and submission on the site. Media tools run in the page and use a separate local remuxer when the user selects an output container. Both features are disabled in private windows.
 
 ## Private sessions
 

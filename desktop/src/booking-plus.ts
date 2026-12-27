@@ -1,4 +1,4 @@
-import { tr } from "./addons";
+import { tr } from "./i18n";
 import { icon } from "./icons";
 import type { Preferences } from "./types";
 

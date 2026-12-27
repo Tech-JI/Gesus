@@ -513,6 +513,22 @@ try {
       .getByRole("button", { name: "Book a room", exact: true })
       .isVisible(),
   );
+  await go("calendar");
+  await page.locator('[data-calendar-day="2026-12-16"]').first().click();
+  assert.match(await page.locator(".day-detail").innerText(), /GC fall exams/);
+  const calendar = page.locator(".calendar-page");
+  assert.doesNotMatch(await calendar.innerText(), /[\u4e00-\u9fff]/);
+  assert.deepEqual(
+    await calendar
+      .locator("[aria-label],[title]")
+      .evaluateAll((nodes) =>
+        nodes
+          .flatMap((node) => [node.title, node.getAttribute("aria-label")])
+          .filter((label) => /[\u4e00-\u9fff]/.test(label)),
+      ),
+    [],
+  );
+  await go("home");
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 720, height: 480 });
   const trigger = page.locator('[data-action="menu"]');

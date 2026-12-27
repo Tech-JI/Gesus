@@ -1,7 +1,6 @@
-import { locale, t } from "./i18n";
+import { t, tr } from "./i18n";
 import { api } from "./native";
 import type { Link } from "./types";
-const tr = (zh: string, en: string) => (locale() === "en-US" ? en : zh);
 type Visit = { index: number; url: string; time: number };
 const boxes = () => [
   ...document.querySelectorAll<HTMLInputElement>("[data-visit]"),

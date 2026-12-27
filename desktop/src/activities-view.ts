@@ -5,11 +5,10 @@ import {
   type Interests,
 } from "./activities";
 import { api } from "./native";
-import { locale } from "./i18n";
+import { tr } from "./i18n";
 import { escapeHTML as esc } from "./icons";
 import type { BrowserState, Preferences } from "./types";
 import "./activities.css";
-const tr = (zh: string, en: string) => (locale() === "en-US" ? en : zh);
 type Report = {
   hours: number;
   count: number;

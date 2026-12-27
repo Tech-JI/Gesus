@@ -5,7 +5,10 @@ import { runInNewContext } from "node:vm";
 
 const addon = (name) =>
   readFile(
-    new URL("../../crates/desktop/src/addons/" + name + ".js", import.meta.url),
+    new URL(
+      "../../crates/desktop/src/addons/media/" + name + ".js",
+      import.meta.url,
+    ),
     "utf8",
   );
 const [source, downloadSource, bilibili] = await Promise.all(

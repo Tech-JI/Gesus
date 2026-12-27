@@ -1,5 +1,5 @@
+import { tr } from "./i18n";
 import { api } from "./native";
-import { tr } from "./addons";
 import { escapeHTML as esc, icon } from "./icons";
 
 type Show = (title: string, body: string) => void;

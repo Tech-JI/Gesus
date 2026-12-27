@@ -12,7 +12,18 @@ async function injection(name, globals = {}) {
   return runInNewContext(`(${code})`, globals, { filename: name });
 }
 test("Injected page functions remain valid expressions after formatting", async () => {
-  for (const file of ["canvas", "dashboard", "grades", "reader"]) {
+  for (const file of [
+    "canvas/canvas",
+    "canvas/dashboard",
+    "canvas/grades",
+    "reader",
+    "booking/booking",
+    "booking/page",
+    "booking/library",
+    "media/media",
+    "media/frames",
+    "quick-login",
+  ]) {
     assert.equal(
       typeof (await injection("addons/" + file + ".js")),
       "function",

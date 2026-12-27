@@ -259,12 +259,12 @@ export async function addonsUI(browser, url, dir) {
 
   const [init, grades, board, css, provider, site] = await Promise.all(
     [
-      "canvas.js",
-      "grades.js",
-      "dashboard.js",
-      "canvas.css",
+      "canvas/canvas.js",
+      "canvas/grades.js",
+      "canvas/dashboard.js",
+      "canvas/canvas.css",
       "quick-login.js",
-      "site.css",
+      "canvas/site.css",
     ].map(source),
   );
   const school = await browser.newPage({

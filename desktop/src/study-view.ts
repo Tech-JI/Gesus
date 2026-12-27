@@ -1,5 +1,5 @@
 import { api } from "./native";
-import { locale } from "./i18n";
+import { locale, tr } from "./i18n";
 import { escapeHTML as esc, icon } from "./icons";
 import { addDays, shanghaiDay, termAt } from "./calendar";
 import {
@@ -13,7 +13,6 @@ import {
   type Transcript,
 } from "./study";
 import type { Preferences, BrowserState } from "./types";
-const tr = (zh: string, en: string) => (locale() === "en-US" ? en : zh);
 const unit = () => tr("学分", "credits");
 const days = () =>
   locale() === "en-US"

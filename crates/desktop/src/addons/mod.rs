@@ -49,12 +49,12 @@ fn canvas(frame: &Frame, engine: &Engine) {
         frame,
         &format!(
             "({})({options},{},{},{},{},{})",
-            include_str!("canvas.js"),
-            include_str!("grades.js"),
-            include_str!("dashboard.js"),
-            json!(include_str!("canvas.css")),
+            include_str!("canvas/canvas.js"),
+            include_str!("canvas/grades.js"),
+            include_str!("canvas/dashboard.js"),
+            json!(include_str!("canvas/canvas.css")),
             crate::appearance::palette(),
-            json!(include_str!("site.css"))
+            json!(include_str!("canvas/site.css"))
         ),
     );
 }
@@ -85,19 +85,19 @@ fn booking(frame: &Frame, url: &Url, p: &Preferences, previous: Option<&Preferen
     let library = url.host_str() == Some("libseat.sjtu.edu.cn");
     let (adapter, styles, site_styles) = if library {
         (
-            include_str!("booking-library.js"),
+            include_str!("booking/library.js"),
             concat!(
-                include_str!("booking.css"),
+                include_str!("booking/booking.css"),
                 "\n",
-                include_str!("booking-library.css")
+                include_str!("booking/library.css")
             ),
-            include_str!("booking-library-site.css"),
+            include_str!("booking/library-site.css"),
         )
     } else {
         (
-            include_str!("booking-page.js"),
-            include_str!("booking.css"),
-            include_str!("booking-site.css"),
+            include_str!("booking/page.js"),
+            include_str!("booking/booking.css"),
+            include_str!("booking/site.css"),
         )
     };
     let options = json!({
@@ -110,7 +110,7 @@ fn booking(frame: &Frame, url: &Url, p: &Preferences, previous: Option<&Preferen
         frame,
         &format!(
             "({})({options},{},{},{},{})",
-            include_str!("booking.js"),
+            include_str!("booking/booking.js"),
             adapter,
             crate::appearance::palette(),
             json!(styles),
@@ -141,7 +141,7 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
         }
         let p = &e.prefs;
         if p.media_tools {
-            run(frame, include_str!("detect.js"));
+            run(frame, include_str!("media/detect.js"));
         }
         booking(frame, &url, p, None);
         reader::apply(frame, &url, p, None);
@@ -251,7 +251,7 @@ impl Engine {
                 run(
                     &frame,
                     if p.media_tools {
-                        include_str!("detect.js")
+                        include_str!("media/detect.js")
                     } else {
                         "window.dispatchEvent(new Event('gesus:stop-media'))"
                     },
@@ -289,11 +289,11 @@ impl Engine {
         let expression = if action == "scan" {
             format!(
                 "({})({options}, {}, {}, {}, {})",
-                include_str!("media.js"),
-                include_str!("frames.js"),
-                include_str!("hls.js"),
-                include_str!("download.js"),
-                include_str!("bilibili.js")
+                include_str!("media/media.js"),
+                include_str!("media/frames.js"),
+                include_str!("media/hls.js"),
+                include_str!("media/download.js"),
+                include_str!("media/bilibili.js")
             )
         } else if matches!(action, "save" | "hls")
             && matches!(p["value"]["format"].as_str(), Some("mp4" | "mkv" | "m4a"))

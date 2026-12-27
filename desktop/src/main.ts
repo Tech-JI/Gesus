@@ -474,9 +474,7 @@ function widgetHead(w: Widget) {
   }</div>`;
 }
 function renderWidget(id: string): string {
-  const day = localNow.toLocaleDateString("sv-SE", {
-    timeZone: "Asia/Shanghai",
-  });
+  const day = shanghaiDay(localNow);
   switch (id) {
     case "calendar":
       return teachingWeeks(day);
@@ -505,7 +503,7 @@ function renderWidget(id: string): string {
     case "notes":
       return `<textarea id="notes" aria-label="本机便签" placeholder="想法、备忘、下一件小事…">${esc(prefs.notes)}</textarea>`;
     case "todos":
-      return `<div class="todos">${prefs.todos.map((t) => `<div><label><input type="checkbox" data-todo="${esc(t.id)}" ${t.done ? "checked" : ""}><span class="${t.done ? "done" : ""}">${esc(t.text)}</span></label><button data-edit-todo="${esc(t.id)}" title="编辑">${icon("edit")}</button><button data-delete-todo="${esc(t.id)}" aria-label="删除待办">×</button></div>`).join("")}</div><form id="todo-form"><input id="todo-text" placeholder="添加一件小事…" aria-label="新待办" maxlength="300"><button aria-label="添加待办">＋</button></form>`;
+      return `<div class="todos">${prefs.todos.map((t) => `<div><label><input type="checkbox" data-todo="${esc(t.id)}" ${t.done ? "checked" : ""}><span data-user-content class="${t.done ? "done" : ""}">${esc(t.text)}</span></label><button data-edit-todo="${esc(t.id)}" title="编辑">${icon("edit")}</button><button data-delete-todo="${esc(t.id)}" aria-label="删除待办">×</button></div>`).join("")}</div><form id="todo-form"><input id="todo-text" placeholder="添加一件小事…" aria-label="新待办" maxlength="300"><button aria-label="添加待办">＋</button></form>`;
     case "clock":
       return `<div class="clock" id="clock">${localNow.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</div><p class="micro">${localNow.toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" })}</p>`;
     case "focus":

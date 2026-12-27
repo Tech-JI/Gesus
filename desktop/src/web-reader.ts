@@ -1,5 +1,5 @@
+import { tr } from "./i18n";
 import type { Preferences } from "./types";
-import { tr } from "./addons";
 import { icon, escapeHTML as esc } from "./icons";
 
 type Reader = Preferences["web_reader"];
