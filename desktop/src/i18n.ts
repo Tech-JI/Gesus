@@ -32,6 +32,7 @@ const en: Record<string, string> = {
   二课成绩单: "Activity record",
   "GC 选课": "GC courses",
   体育预约: "Sports",
+  会议室预约: "Book a room",
   食堂拥挤度: "Dining",
   交大云盘: "SJTU Drive",
   校园地图: "Map",

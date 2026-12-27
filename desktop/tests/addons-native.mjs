@@ -460,12 +460,31 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
       body: `<script>window.ENV={grading_scheme:[["A+",.8906],["A",.838],["B",0]]}</script><main id="content"><span id="final_letter_grade_text">A</span><button type="button" id="btnJISSO" onclick="this.textContent='selected'">Login with Jaccount</button></main>`,
     }),
   );
-  await page.goto("https://bpm.gc.sjtu.edu.cn/account/signin?returnurl=/jibpm");
-  await page.waitForFunction(
-    () => document.querySelector("#btnJISSO")?.textContent === "selected",
-    null,
-    { timeout: 5000 },
+  const bpm = "https://bpm.gc.sjtu.edu.cn/account/signin?returnurl=/jibpm";
+  const gcApps = "https://i.gc.sjtu.edu.cn/login";
+  await page.route(gcApps, (route) =>
+    route.fulfill({
+      contentType: "text/html;charset=utf-8",
+      body: `<button type="button" onclick="this.textContent='selected'"><span>Login with jAccount</span></button>`,
+    }),
   );
+  // Test the disabled setting first so the repeat-click cooldown cannot mask it.
+  await api("preferences.patch", { quick_login_sites: ["other"] });
+  for (const url of [bpm, gcApps]) {
+    await page.goto(url);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    assert.match(
+      await page.locator("button").innerText(),
+      /^Login with jAccount$/i,
+    );
+  }
+  await api("preferences.patch", { quick_login_sites: ["bpm"] });
+  for (const url of [bpm, gcApps]) {
+    await page.goto(url);
+    await page
+      .getByRole("button", { name: "selected" })
+      .waitFor({ timeout: 5000 });
+  }
   await page.goto("https://oc.sjtu.edu.cn/courses/42/grades");
   await page.locator("#gesus-grades summary").click({ timeout: 5000 });
   await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });

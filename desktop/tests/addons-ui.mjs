@@ -577,6 +577,37 @@ export async function addonsUI(browser, url, dir) {
     "https://bpm.gc.sjtu.edu.cn/account/signin?returnurl=/jibpm",
     `<form><button>Log In</button></form><button type="button" id="btnJISSO" onclick="this.id='expected'">Login with Jaccount</button>`,
   );
+  const gcApps = "https://i.gc.sjtu.edu.cn";
+  const gcLogin =
+    '<button type="button" id="expected"><span>Login with jAccount</span></button>';
+  await check(
+    "bpm",
+    gcApps + "/login",
+    `<button type="button">Login with jAccount help</button>
+     <button type="button" disabled>Login with jAccount</button>${gcLogin}`,
+  );
+  await check(
+    "bpm",
+    gcApps + "/",
+    `<body><script>setTimeout(() => {
+      history.replaceState(null, "", "/login");
+      document.body.innerHTML = '${gcLogin}';
+    }, 40)</script></body>`,
+  );
+  await check("bpm", gcApps + "/", gcLogin, 0);
+  await check("bpm", gcApps + "/login?error=denied", gcLogin, 0);
+  await check(
+    "bpm",
+    gcApps + "/login",
+    '<button type="button">Login</button>',
+    0,
+  );
+  await check(
+    "other",
+    gcApps + "/login",
+    '<a href="/auth/jaccount">Login with jAccount</a>',
+    0,
+  );
   await check(
     "degree",
     "https://degree.gc.sjtu.edu.cn/",

@@ -337,6 +337,15 @@ try {
     1,
   );
   await page.locator('[data-action="edit-shortcuts"]').click();
+  const gcShortcuts = [
+    ["Gitea", "https://focs.gc.sjtu.edu.cn/git"],
+    ["会议室预约", "https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks"],
+  ];
+  for (const [name] of gcShortcuts) {
+    const option = page.getByRole("checkbox", { name, exact: true });
+    assert(!(await option.isChecked()));
+    await option.check();
+  }
   for (const id of ["pan", "map", "latex", "shuiyuan"]) {
     await page.locator(`[data-shortcut="sjtu-${id}"]`).check();
   }
@@ -346,6 +355,12 @@ try {
   await page
     .locator('.shortcut-row [data-open="https://latex.sjtu.edu.cn/"]')
     .waitFor();
+  for (const [name, url] of gcShortcuts) {
+    assert.equal(
+      await page.locator(`.shortcut-row [data-open="${url}"]`).innerText(),
+      name,
+    );
+  }
   assert.equal(
     await page
       .locator('.shortcut-row [data-open="https://shuiyuan.sjtu.edu.cn/"]')
@@ -492,6 +507,11 @@ try {
   await go("home");
   await page.locator(".hero").waitFor();
   assert((await page.locator(".hero").innerText()).includes("Hello, GCer."));
+  assert(
+    await page
+      .getByRole("button", { name: "Book a room", exact: true })
+      .isVisible(),
+  );
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 720, height: 480 });
   const trigger = page.locator('[data-action="menu"]');

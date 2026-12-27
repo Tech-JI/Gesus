@@ -54,6 +54,18 @@ export const shortcuts = [
     path: "M5 43 23 9h9l19 34H40L27 20 15 43zM20 36l8-4 8 4M21 46h14",
   },
   {
+    id: "gc-gitea",
+    label: "Gitea",
+    url: "https://focs.gc.sjtu.edu.cn/git",
+    path: "M13 10h38l-4 28q-1 8-9 8H26q-8 0-9-8zM13 14H9c-9 0-6 17 7 17M26 22v15M26 31q12 0 12-9M23 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0M35 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
+  },
+  {
+    id: "gc-room-booking",
+    label: "会议室预约",
+    url: "https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks",
+    path: "M5 48h18M10 48V8h28v11M18 29h2M51 37a13 13 0 1 1-26 0 13 13 0 1 1 26 0ZM38 30v7l5 3",
+  },
+  {
     id: "sjtu-pan",
     label: "交大云盘",
     url: "https://pan.sjtu.edu.cn/",

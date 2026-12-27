@@ -12,7 +12,7 @@ fn login_site(url: &Url) -> Option<&'static str> {
     }
     match url.host_str()? {
         "degree.gc.sjtu.edu.cn" => Some("degree"),
-        "bpm.gc.sjtu.edu.cn" => Some("bpm"),
+        "bpm.gc.sjtu.edu.cn" | "i.gc.sjtu.edu.cn" => Some("bpm"),
         "oc.sjtu.edu.cn" => Some("canvas"),
         "i.sjtu.edu.cn" => Some("academics"),
         "latex.sjtu.edu.cn" | "latex-en.sjtu.edu.cn" => Some("latex"),
@@ -336,6 +336,7 @@ mod tests {
         for (host, site) in [
             ("degree.gc", "degree"),
             ("bpm.gc", "bpm"),
+            ("i.gc", "bpm"),
             ("i", "academics"),
             ("latex", "latex"),
             ("latex-en", "latex"),

@@ -8,6 +8,7 @@ function quickLogin(site) {
   )
     return;
   const host = location.hostname;
+  const gcApps = host === "i.gc.sjtu.edu.cn";
   const routes = {
     degree: [
       "degree.gc.sjtu.edu.cn",
@@ -15,11 +16,13 @@ function quickLogin(site) {
       "a[href]",
       /^\/user\/login(?:\/[\w-]+)?\/?$/,
     ],
-    bpm: [
-      "bpm.gc.sjtu.edu.cn",
-      /^\/account\/signin\/?$/i,
-      "button#btnJISSO[type=button]",
-    ],
+    bpm: gcApps
+      ? [host, /^\/login\/?$/, "button[type=button]"]
+      : [
+          "bpm.gc.sjtu.edu.cn",
+          /^\/account\/signin\/?$/i,
+          "button#btnJISSO[type=button]",
+        ],
     latex: [
       host === "latex-en.sjtu.edu.cn" ? host : "latex.sjtu.edu.cn",
       /^\/login\/?$/,
@@ -46,17 +49,21 @@ function quickLogin(site) {
     ],
   };
   const rule = routes[site];
+  const isLogoutOrError = () =>
+    /logout|sign[-_]?out|error|failed|denied/i.test(
+      location.pathname + location.search + location.hash + document.referrer,
+    );
   if (
     !rule ||
     rule[0] !== host ||
-    !rule[1].test(location.pathname) ||
+    // GC APPs can route from / to /login without loading another document.
+    (!rule[1].test(location.pathname) &&
+      !(gcApps && location.pathname === "/")) ||
     (site === "other" &&
       Object.entries(routes).some(
         ([key, row]) => key !== "other" && row[0] === host,
       )) ||
-    /logout|sign[-_]?out|error|failed|denied/i.test(
-      location.pathname + location.search + location.hash + document.referrer,
-    ) ||
+    isLogoutOrError() ||
     performance.getEntriesByType("navigation")[0]?.type === "back_forward"
   )
     return;
@@ -78,7 +85,12 @@ function quickLogin(site) {
   for (const name of ["pagehide", "pointerdown", "keydown", "gesus:stop-login"])
     window.addEventListener(name, stop, { capture: true, signal });
   function check() {
-    if (signal.aborted || !document.body || !rule[1].test(location.pathname))
+    if (
+      signal.aborted ||
+      !document.body ||
+      !rule[1].test(location.pathname) ||
+      isLogoutOrError()
+    )
       return;
     if (
       document.querySelector(
@@ -96,6 +108,8 @@ function quickLogin(site) {
         }) ||
         !entry.getClientRects().length
       )
+        continue;
+      if (gcApps && !/^login\s+with\s+jaccount$/i.test(entry.innerText.trim()))
         continue;
       if (entry instanceof HTMLAnchorElement) {
         if (!URL.canParse(entry.href, location.href)) continue;
@@ -138,8 +152,8 @@ function quickLogin(site) {
     });
     check();
   }
-  // BPM registers the click handler after parsing.
-  if (site === "bpm" && document.readyState !== "complete")
+  // The original BPM site registers the click handler after parsing.
+  if (site === "bpm" && !gcApps && document.readyState !== "complete")
     window.addEventListener("load", () => setTimeout(begin, 0), {
       once: true,
       signal,
