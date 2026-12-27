@@ -134,10 +134,44 @@ export function sizeWidget(w: Partial<Widget> & { id: string }): Widget {
     enabled: w.enabled !== false,
   };
 }
+export const defaultButtons = [
+  "forward",
+  "home",
+  "addons",
+  "downloads",
+  "account",
+];
+export const toolbarButtons = [
+  ...defaultButtons,
+  "history",
+  "bookmarks",
+  "reading",
+];
+export const defaultAppearance = {
+  theme: "system",
+  accent_color: "#275ec5",
+  appearance_style: "classic",
+  background: "plain",
+  canvas_theme: true,
+  canvas_photo: "",
+};
+export const canvasDefaults: Preferences["canvas_design"] = {
+  accent: "browser",
+  cover: "course",
+  grades: "always",
+  search: true,
+  card_tasks: true,
+  course_plan: true,
+  progress: "ring",
+  week_start: "monday",
+  group_dates: false,
+};
 export function defaults(): Preferences {
   return {
     schema: 1,
-    theme: "system",
+    ...defaultAppearance,
+    toolbar_buttons: [...defaultButtons],
+    search_suggestions: false,
     font_size: 16,
     tabs: { edge: "top", visible: true },
     toolbar: { edge: "top", visible: true },
@@ -163,6 +197,16 @@ export function defaults(): Preferences {
     mcp_enabled: false,
     auto_update_check: true,
     canvas_auto_sync: true,
+    web_reader: {
+      mode: "auto",
+      brightness: 100,
+      contrast: 100,
+      sepia: 0,
+      skip_dark: true,
+      sites: {},
+    },
+    canvas_plus: true,
+    canvas_design: { ...canvasDefaults },
     canvas_dashboard: true,
     canvas_grades: true,
     media_tools: true,
@@ -203,7 +247,17 @@ export function reorder(
 export function sanitizeLayout(
   value: unknown,
 ): Pick<Preferences, "theme" | "tabs" | "toolbar" | "sidebar" | "widgets"> &
-  Partial<Pick<Preferences, "quick_links" | "font_size">> {
+  Partial<
+    Pick<
+      Preferences,
+      | "quick_links"
+      | "font_size"
+      | "accent_color"
+      | "appearance_style"
+      | "background"
+      | "toolbar_buttons"
+    >
+  > {
   const d = defaults();
   if (!value || typeof value !== "object") throw Error("布局文件格式不正确");
   const v = value as Record<string, unknown>;
@@ -233,6 +287,27 @@ export function sanitizeLayout(
     };
   }
   return {
+    ...(typeof v.accent_color === "string" &&
+    /^#[a-f0-9]{6}$/i.test(v.accent_color)
+      ? { accent_color: v.accent_color.toLowerCase() }
+      : {}),
+    ...(typeof v.appearance_style === "string" &&
+    ["classic", "soft", "compact"].includes(v.appearance_style)
+      ? { appearance_style: v.appearance_style }
+      : {}),
+    ...(typeof v.background === "string" &&
+    ["plain", "grid", "glow", "waves"].includes(v.background)
+      ? { background: v.background }
+      : {}),
+    ...(Array.isArray(v.toolbar_buttons)
+      ? {
+          toolbar_buttons: [
+            ...new Set(
+              v.toolbar_buttons.filter((id) => toolbarButtons.includes(id)),
+            ),
+          ],
+        }
+      : {}),
     theme: ["light", "dark", "system"].includes(String(v.theme))
       ? String(v.theme)
       : d.theme,

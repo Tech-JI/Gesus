@@ -1,42 +1,111 @@
-function courseDashboard({ el, host, say, icon, esc, signal, en }) {
-  const $ = (s) => el.querySelector(s);
+function courseDashboard({
+  el,
+  host,
+  plan,
+  courseId,
+  design,
+  watch,
+  say,
+  icon,
+  esc,
+  signal,
+  en,
+}) {
+  const $ = (s) => el?.querySelector(s) || plan.el.querySelector(s);
   const user = String(window.ENV.current_user_id);
   const storageKey = "gesus:dashboard:" + user;
-  let local = {};
-  try {
-    local = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
-  } catch {}
-  let pins = Array.isArray(local.pins)
-      ? local.pins.filter((id) => typeof id === "string")
-      : [],
-    notes = Array.isArray(local.notes)
-      ? local.notes
-          .filter(
-            (n) =>
-              typeof n?.title === "string" && /^\d{4}-\d\d-\d\d$/.test(n.day),
-          )
-          .slice(0, 200)
-      : [],
-    hide = !!local.hide,
-    original = !!local.original;
-  const save = () => {
+  const current = () =>
+    !signal.aborted && String(window.ENV?.current_user_id) === user;
+  const usableId = (id) => /^\d+$/.test(String(id));
+  let pins = [],
+    notes = [],
+    hide = false,
+    original = false,
+    temporary = false;
+  // Old dashboard notes had neither a course nor a stable key. They stay
+  // global. Never reuse untrusted URLs or arbitrary fields from site storage.
+  function read() {
+    if (temporary) return;
+    let data;
     try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({ pins, notes, hide, original }),
-      );
+      data = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
     } catch {
-      $(".notice").textContent = say(
-        "站点存储不可用，更改仅在当前页有效。",
-        "Site storage unavailable. Changes only last on this page.",
-      );
+      temporary = true;
+      return;
     }
-  };
+    pins = Array.isArray(data.pins)
+      ? data.pins.filter(usableId).map(String)
+      : [];
+    const keys = new Set();
+    notes = (Array.isArray(data.notes) ? data.notes.slice(0, 200) : []).flatMap(
+      (n, i) => {
+        if (
+          typeof n?.title !== "string" ||
+          !/^\d{4}-\d\d-\d\d$/.test(n.day) ||
+          !Number.isFinite(Date.parse(n.day)) ||
+          (n.courseId && !usableId(n.courseId))
+        )
+          return [];
+        let key =
+          typeof n.key === "string" && /^[\w-]{1,48}$/.test(n.key)
+            ? n.key
+            : "legacy-" + i;
+        while (keys.has(key)) key += "-";
+        keys.add(key);
+        return [
+          {
+            key,
+            title: n.title.slice(0, 100),
+            day: n.day,
+            done: !!n.done,
+            courseId: n.courseId ? String(n.courseId) : null,
+          },
+        ];
+      },
+    );
+    hide = !!data.hide;
+    original = !!data.original;
+  }
+  read();
+  function update(change, after) {
+    // Serialize read-modify-write across tabs. A stale click cannot affect a
+    // different note after another tab has removed or inserted an item.
+    const commit = () => {
+      if (!current()) return;
+      read();
+      if (change() === false) return;
+      if (!temporary) {
+        try {
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({ pins, notes, hide, original }),
+          );
+        } catch {
+          temporary = true;
+        }
+      }
+      if (temporary)
+        $(".storage").textContent = say(
+          "站点存储不可用，更改仅在当前页有效。",
+          "Site storage unavailable. Changes only last on this page.",
+        );
+      after?.();
+    };
+    if (navigator.locks) void navigator.locks.request(storageKey, commit);
+    else commit();
+  }
   const day = 86400000;
   const date = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
   const start = Date.parse(date(Date.now()) + "T00:00:00+08:00");
-  const monday =
-    start - ((new Date(start + 8 * 3600000).getUTCDay() + 6) % 7) * day;
+  const anchor = () =>
+    design.week_start === "rolling"
+      ? start
+      : start -
+        ((new Date(start + 8 * 3600000).getUTCDay() +
+          (design.week_start === "sunday" ? 0 : 6)) %
+          7) *
+          day;
+  let firstDay = anchor();
   const fmt = (ms, time = false) =>
     new Date(ms).toLocaleString(en ? "en-US" : "zh-CN", {
       month: "short",
@@ -44,18 +113,17 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
       timeZone: "Asia/Shanghai",
       ...(time ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
     });
-  let week = monday,
+  let week = firstDay,
     courses = [],
     tasks = [],
     feedback = [],
     pending = false,
-    ready = false,
+    ready = !!courseId,
     failed = false,
     revision = 0,
     request,
     overview;
   const base = (id) => "/courses/" + id;
-  const usableId = (id) => /^\d+$/.test(String(id));
   function link(raw, id) {
     try {
       const url = new URL(raw, location.origin);
@@ -72,18 +140,35 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
   const button = (name, label, attr = "") =>
     `<button type="button" title="${label}" aria-label="${label}" ${attr}>${icon(name)}</button>`;
   const bars = say("课程总览", "Courses");
-  el.innerHTML = `<div class="board">
+  if (el)
+    el.innerHTML = `<div class="board">
     <header><h2>${icon("book")}${bars}</h2>
     <label class="search">${icon("search")}<input type="search" placeholder="${say("查找课程", "Search courses")}" aria-label="${say("查找课程", "Search courses")}"></label>
     <button class="privacy"></button>${button("refresh", say("刷新", "Refresh"), 'class="refresh"')}<button class="original"></button></header>
     <div class="notice" role="status"></div>
-    <div class="layout"><div class="grid"></div>
-    <aside><div class="week"><h3>${say("每周计划", "Weekly plan")}</h3>${button("left", say("上周", "Previous week"), 'class="prev"')}<button class="today">${say("本周", "Today")}</button>${button("right", say("下周", "Next week"), 'class="next"')}</div>
-    <div class="summary"></div><div class="tasks"></div>
-    <form hidden><input name="title" aria-label="${say("待办名称", "Task name")}" maxlength="100" required placeholder="${say("添加本机待办", "New local task")}"><input type="date" name="day" aria-label="${say("日期", "Date")}" required><button type="submit">${say("添加", "Add")}</button><small>${say("只保存在本机 Canvas 站点数据中。", "Stored in local Canvas site data only.")}</small></form>
-    <button class="add">${icon("plus")}${say("添加待办", "Add task")}</button>
-    <div class="feedback"></div></aside></div>
+    <div class="layout"><div class="grid"></div></div>
     </div>`;
+  const scopeLabel = courseId
+    ? say("本课待办", "Course tasks")
+    : say("全部待办", "All tasks");
+  const canChoose = !courseId;
+  plan.el.innerHTML = `<aside aria-label="${scopeLabel}">
+    <div class="week"><h3>${scopeLabel}</h3>${courseId ? button("refresh", say("刷新", "Refresh"), 'class="refresh"') : ""}
+    ${button("left", say("上周", "Previous week"), 'class="prev"')}<button class="today">${say("本周", "Today")}</button>${button("right", say("下周", "Next week"), 'class="next"')}</div>
+    ${courseId ? '<div class="notice" role="status"></div>' : ""}
+    <div class="summary" aria-live="polite"></div>
+    <div class="filters" role="group" aria-label="${say("筛选待办", "Filter tasks")}"></div>
+    <div class="tasks"></div>
+    <form hidden><input name="title" aria-label="${say("待办名称", "Task name")}" maxlength="100" required placeholder="${say("添加本机待办", "New local task")}">
+    ${canChoose ? `<select name="course" aria-label="${say("所属课程", "Course")}"></select>` : ""}
+    <input type="date" min="1900-01-08" max="9999-12-24" name="day" aria-label="${say("日期", "Date")}" required><button type="submit">${say("添加", "Add")}</button><small>${say("只保存在本机 Canvas 站点数据中。", "Stored in local Canvas site data only.")}</small></form>
+    <div class="storage" role="status"></div>
+    <button class="add" aria-expanded="false">${icon("plus")}${say("添加待办", "Add task")}</button>
+    <div class="feedback"></div></aside>`;
+  const nativeFeedback =
+    "#right-side :is(#recent_feedback,.recent_feedback,.recent_feedback_list,.recent-feedback,#recent_feedback_list,[data-testid=recent-feedback])";
+  const privacySheet = new CSSStyleSheet();
+  document.adoptedStyleSheets.push(privacySheet);
   // Canvas owns the original dashboard nodes and their inline styles.
   const regions = new Map();
   function restore() {
@@ -97,12 +182,23 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
       request?.abort();
       overview?.abort();
       restore();
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== privacySheet,
+      );
     },
     { once: true },
   );
   function mode() {
+    if (!el) return;
+    plan.host.hidden = original || !ready;
+    privacySheet.replaceSync(
+      !plan.host.hidden && hide
+        ? nativeFeedback + "{display:none!important}"
+        : "",
+    );
     $(".layout").hidden = original || !ready;
-    $(".search").hidden = $(".privacy").hidden = original || !ready;
+    $(".search").hidden = original || !ready || !design.search;
+    $(".privacy").hidden = original || !ready;
     $(".refresh").hidden = original;
     $(".original").textContent = original
       ? say("打开课程总览", "Show courses")
@@ -161,6 +257,7 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
       sub = t.submissions || {};
     if (
       !row ||
+      (courseId && String(t.course_id ?? row.course_id) !== courseId) ||
       !["assignment", "discussion_topic", "quiz", "planner_note"].includes(
         t.plannable_type,
       )
@@ -170,11 +267,12 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
     if (!(when >= week && when < week + 7 * day)) return [];
     return [
       {
-        title: row.title || row.name || name(t.course_id),
-        id: t.course_id,
+        title: row.title || row.name || name(t.course_id ?? row.course_id),
+        id: t.course_id ?? row.course_id,
         when,
-        url: link(t.html_url, t.course_id),
+        url: link(t.html_url, t.course_id ?? row.course_id),
         done: !!(
+          t.submitted ||
           sub.submitted ||
           sub.graded ||
           sub.excused ||
@@ -184,8 +282,36 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
       },
     ];
   };
+  // Keep Canvas course images on the original, authenticated origin.
+  function image(raw) {
+    if (!raw) return "";
+    try {
+      const url = new URL(raw, location.origin);
+      if (
+        url.origin === location.origin &&
+        !url.username &&
+        !url.password &&
+        /^\/(?:courses\/\d+\/)?files\/\d+(?:\/|$)/.test(url.pathname)
+      )
+        return `<img loading="lazy" decoding="async" alt="" src="${esc(url.href)}">`;
+    } catch {}
+    return "";
+  }
+  el?.addEventListener(
+    "error",
+    (e) => {
+      if (e.target.matches?.(".cover-open img")) e.target.remove();
+    },
+    { capture: true, signal },
+  );
   function cards() {
-    const search = $(".search input").value.trim().toLowerCase();
+    if (!el) return;
+    const search = design.search
+      ? $(".search input").value.trim().toLowerCase()
+      : "";
+    el.dataset.cover = design.cover;
+    el.dataset.grades = design.grades;
+    el.dataset.cardTasks = String(design.card_tasks);
     const filtered = courses.filter((c) =>
       (c.name + " " + c.course_code).toLowerCase().includes(search),
     );
@@ -222,44 +348,65 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
             ["files", "files", say("文件", "Files")],
           ];
           return `<article data-tint="${courses.indexOf(c) % 6}">
-        <div class="cover"><a class="cover-open" href="${url}" aria-label="${title}"></a>
-        ${!hide && result && !c.hide_final_grades ? `<a class="result" href="${url}/grades" title="${say("成绩与等级线", "Grades & scale")}"><b>${esc(result)}</b></a>` : ""}
+        <div class="cover"><a class="cover-open" href="${url}" aria-label="${title}">${design.cover === "course" ? image(c.image_download_url) : ""}</a>
+        ${!hide && design.grades !== "hidden" && result && !c.hide_final_grades ? `<a class="result" href="${url}/grades" title="${say("成绩与等级线", "Grades & scale")}"><b>${esc(result)}</b></a>` : ""}
         ${button("pin", pinned(c) ? say("取消置顶", "Unpin") : say("置顶课程", "Pin course"), `data-pin="${id}" aria-pressed="${pinned(c)}"`)}</div>
         <a class="name" href="${url}"><small>${esc(c.course_code || id)}</small><strong title="${title}">${title}</strong></a>
         <nav aria-label="${title}">${actions.map(([ico, to, label]) => `<a href="${url}/${to}" title="${label}" aria-label="${label}">${icon(ico)}</a>`).join("")}</nav>
-        ${due ? `<a class="due" href="${due.url}" title="${esc(due.title)}"><time>${fmt(due.when)}</time><span>${esc(due.title)}</span></a>` : `<span class="due">${pending ? "…" : failed ? say("计划暂不可用", "Plan unavailable") : week === monday ? say("本周暂无待交作业", "No work due this week") : say("该周暂无待交作业", "No work due that week")}</span>`}
+        ${due ? `<a class="due" href="${due.url}" title="${esc(due.title)}"><time>${fmt(due.when)}</time><span>${esc(due.title)}</span></a>` : `<span class="due">${pending ? "…" : failed ? say("计划暂不可用", "Plan unavailable") : week === firstDay ? say("本周暂无待交作业", "No work due this week") : say("该周暂无待交作业", "No work due that week")}</span>`}
         </article>`;
         })
         .join("") ||
       `<p class="empty">${say("没有匹配的课程", "No courses found")}</p>`;
   }
+  let filter = "all";
   function schedule() {
     const plan = [
       ...tasks,
-      ...notes.flatMap((n, index) => {
+      ...notes.flatMap((n) => {
+        if (courseId && n.courseId !== courseId) return [];
         const when = Date.parse(n.day + "T00:00:00+08:00");
         return when >= week && when < week + 7 * day
-          ? [{ ...n, index, when }]
+          ? [{ ...n, when, id: n.courseId }]
           : [];
       }),
-    ].sort((a, b) => a.when - b.when);
+    ].sort((a, b) => Number(a.done) - Number(b.done) || a.when - b.when);
+    if (design.group_dates) plan.sort((a, b) => a.when - b.when);
     const done = plan.filter((t) => t.done).length;
     const progress = plan.length ? Math.round((done * 100) / plan.length) : 0;
+    $(".summary").dataset.progress = design.progress;
     $(".summary").innerHTML =
       `<div class="ring" style="--value:${progress}%">${plan.length ? progress + "%" : "—"}</div><div><b>${fmt(week)} – ${fmt(week + 6 * day)}</b><small>${pending ? say("读取中…", "Loading…") : failed ? say("仅显示本机任务", "Local tasks only") : say(`已完成 ${done} / ${plan.length}`, `${done} / ${plan.length} completed`)}</small></div>`;
+    $(".filters").innerHTML = [
+      ["all", say("全部", "All"), plan.length],
+      ["open", say("待办", "Open"), plan.length - done],
+      ["done", say("完成", "Done"), done],
+    ]
+      .map(
+        ([key, title, n]) =>
+          `<button type="button" data-filter="${key}" aria-pressed="${filter === key}">${title} ${n}</button>`,
+      )
+      .join("");
+    let lastDate = "";
     $(".tasks").innerHTML =
       plan
+        .filter((t) => filter === "all" || t.done === (filter === "done"))
         .map((t) => {
-          const body = `<span><b>${esc(t.title)}</b><small>${t.url ? esc(name(t.id)) + " · " : ""}${fmt(t.when, !!t.url)}</small></span>`;
-          return `<div class="task ${t.done ? "done" : ""}">${t.url ? `<a href="${t.url}"><i>${t.done ? "✓" : ""}</i>${body}</a>` : `<label><input type="checkbox" data-note="${t.index}" ${t.done ? "checked" : ""}>${body}</label>${button("close", say("删除", "Delete"), `data-delete="${t.index}"`)}`}</div>`;
+          const body = `<span><b>${esc(t.title)}</b><small>${!courseId && t.id ? esc(name(t.id)) + " · " : ""}${fmt(t.when, !!t.url)}</small></span>`;
+          const header =
+            design.group_dates && lastDate !== date(t.when)
+              ? `<h4 class="day-header">${fmt(t.when)}</h4>`
+              : "";
+          lastDate = date(t.when);
+          return `${header}<div class="task ${t.done ? "done" : ""}">${t.url ? `<a href="${t.url}"><i>${t.done ? "✓" : ""}</i>${body}</a>` : `<label><input type="checkbox" data-note="${t.key}" ${t.done ? "checked" : ""}>${body}</label>${button("edit", say("编辑", "Edit"), `data-edit="${t.key}"`)}${button("close", say("删除", "Delete"), `data-delete="${t.key}"`)}`}</div>`;
         })
         .join("") ||
-      `<p class="empty">${pending ? "…" : failed ? say("无法读取计划，请刷新。", "Plan unavailable. Try again.") : say("这周还没有任务", "No tasks this week")}</p>`;
+      `<p class="empty">${pending ? "…" : failed ? say("无法读取计划，请刷新。", "Plan unavailable. Try again.") : plan.length ? say("没有匹配的待办", "No matching tasks") : say("这周还没有任务", "No tasks this week")}</p>`;
     recentFeedback();
   }
   function recentFeedback() {
     $(".feedback").innerHTML =
-      !hide && feedback?.length
+      !hide && feedback?.length && !document.querySelector(nativeFeedback)
         ? `<h3>${say("最近反馈", "Recent feedback")}</h3>` +
           feedback
             .slice(0, 4)
@@ -274,8 +421,6 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
     request?.abort();
     request = new AbortController();
     const stamp = ++revision;
-    const current = () =>
-      !signal.aborted && String(window.ENV?.current_user_id) === user;
     pending = true;
     tasks = [];
     failed = false;
@@ -294,23 +439,24 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
       schedule();
     };
     render();
-    if (full) {
+    if (full && !courseId) {
       overview?.abort();
       overview = new AbortController();
       const { signal: scope } = overview;
+      if (!document.querySelector(nativeFeedback))
+        void list(
+          "/api/v1/users/self/graded_submissions?per_page=20&include[]=assignment",
+          scope,
+          true,
+        )
+          .catch(() => [])
+          .then((rows) => {
+            if (!current() || scope.aborted) return;
+            feedback = rows;
+            recentFeedback();
+          });
       void list(
-        "/api/v1/users/self/graded_submissions?per_page=20&include[]=assignment",
-        scope,
-        true,
-      )
-        .catch(() => [])
-        .then((rows) => {
-          if (!current() || scope.aborted) return;
-          feedback = rows;
-          recentFeedback();
-        });
-      void list(
-        "/api/v1/courses?enrollment_state=active&include[]=total_scores&per_page=100",
+        "/api/v1/courses?enrollment_state=active&include[]=total_scores&include[]=course_image&per_page=100",
         scope,
       )
         .catch(() => null)
@@ -334,7 +480,7 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
         });
     }
     void list(
-      `/api/v1/planner/items?per_page=100&start_date=${date(week)}&end_date=${date(week + 7 * day)}`,
+      `/api/v1/planner/items?per_page=100&start_date=${date(week)}&end_date=${date(week + 7 * day)}${courseId ? "&context_codes[]=course_" + courseId : ""}`,
       request.signal,
     )
       .catch(() => null)
@@ -346,86 +492,229 @@ function courseDashboard({ el, host, say, icon, esc, signal, en }) {
         if (ready) render();
       });
   }
-  $(".original").onclick = () => {
-    original = !original;
-    save();
+  const refresh = () => {
     mode();
-    if (!original && !ready) load(true);
-  };
-  $(".privacy").onclick = () => {
-    hide = !hide;
-    save();
-    mode();
-    cards();
-    schedule();
-  };
-  $(".refresh").onclick = () => load(true);
-  $(".search input").oninput = cards;
-  $(".grid").onclick = (e) => {
-    const id = e.target.closest("[data-pin]")?.dataset.pin;
-    if (id) {
-      pins = pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id];
-      save();
+    if (el && !original && !ready) load(true);
+    else {
       cards();
-      $(`[data-pin="${id}"]`)?.focus({ preventScroll: true });
+      schedule();
     }
   };
+  const form = $("form");
+  if (el) {
+    $(".original").onclick = () =>
+      update(() => {
+        original = !original;
+      }, refresh);
+    $(".privacy").onclick = () =>
+      update(() => {
+        hide = !hide;
+      }, refresh);
+    $(".search input").oninput = cards;
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (
+          !design.search ||
+          !ready ||
+          original ||
+          e.defaultPrevented ||
+          e.isComposing ||
+          !(e.metaKey || e.ctrlKey) ||
+          e.altKey ||
+          e.shiftKey ||
+          e.key.toLowerCase() !== "k" ||
+          e.target.closest?.("textarea,input,select,[contenteditable]")
+        )
+          return;
+        e.preventDefault();
+        $(".search input").focus();
+        $(".search input").select();
+      },
+      { signal },
+    );
+    $(".grid").onclick = (e) => {
+      const id = e.target.closest("[data-pin]")?.dataset.pin;
+      if (id)
+        update(
+          () => {
+            pins = pins.includes(id)
+              ? pins.filter((p) => p !== id)
+              : [...pins, id];
+          },
+          () => {
+            cards();
+            $(`[data-pin="${id}"]`)?.focus({ preventScroll: true });
+          },
+        );
+    };
+  }
+  window.addEventListener(
+    "storage",
+    (event) => {
+      if ((event.key !== storageKey && event.key !== null) || !current())
+        return;
+      read();
+      refresh();
+    },
+    { signal },
+  );
+  $(".refresh").onclick = () => load(true);
   for (const [selector, delta] of [
     [".prev", -1],
     [".today", 0],
     [".next", 1],
   ])
     $(selector).onclick = () => {
-      week = delta ? week + delta * 7 * day : monday;
-      $("form").hidden = true;
+      week = delta ? week + delta * 7 * day : firstDay;
       load(false);
     };
-  $(".add").onclick = () => {
-    const form = $("form");
-    form.hidden = !form.hidden;
-    form.elements.day.value = date(week === monday ? start : week);
-    form.elements.title.focus();
+  $(".filters").onclick = (e) => {
+    const value = e.target.closest("[data-filter]")?.dataset.filter;
+    if (value) {
+      filter = value;
+      schedule();
+      $(`[data-filter="${filter}"]`).focus({ preventScroll: true });
+    }
   };
-  $("form").onsubmit = (e) => {
-    e.preventDefault();
-    const form = e.target,
-      title = form.elements.title.value.trim(),
-      when = form.elements.day.value;
-    if (!title || !when) return;
-    if (notes.length >= 200) {
-      $(".notice").textContent = say(
-        "已达 200 项，请删除旧待办。",
-        "Remove old tasks to add more (200 maximum).",
-      );
+  let editing = null;
+  function editor(open, n) {
+    editing = n?.key ?? null;
+    form.hidden = !open;
+    $(".add").setAttribute("aria-expanded", String(open));
+    $(".add").innerHTML = open
+      ? icon("close") + say("取消", "Cancel")
+      : icon("plus") + say("添加待办", "Add task");
+    if (!open) {
+      form.reset();
       return;
     }
-    notes.push({ title, day: when, done: false });
-    save();
-    form.hidden = true;
-    form.reset();
-    const target = Date.parse(when + "T00:00:00+08:00");
-    if (target < week || target >= week + 7 * day) {
-      week = monday + Math.floor((target - monday) / (7 * day)) * 7 * day;
-      load(false);
-    } else schedule();
+    form.elements.title.value = n?.title ?? "";
+    form.elements.day.value = n?.day || date(week === firstDay ? start : week);
+    if (canChoose) {
+      const choices = new Map(
+        courses.map((c) => [
+          String(c.id),
+          c.course_code || c.name || String(c.id),
+        ]),
+      );
+      if (n?.courseId && !choices.has(n.courseId))
+        choices.set(n.courseId, say("课程 ", "Course ") + n.courseId);
+      form.elements.course.innerHTML =
+        `<option value="">${say("个人待办", "Personal")}</option>` +
+        [...choices]
+          .map(([id, title]) => `<option value="${id}">${esc(title)}</option>`)
+          .join("");
+      form.elements.course.value = n?.courseId || "";
+    }
+    form.querySelector("button").textContent = editing
+      ? say("保存", "Save")
+      : say("添加", "Add");
+    form.elements.title.focus();
+  }
+  $(".add").onclick = () => editor(form.hidden);
+  form.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      editor(false);
+      $(".add").focus();
+    }
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const title = form.elements.title.value.trim(),
+      when = form.elements.day.value,
+      scope = courseId || form.elements.course.value || null;
+    if (!title || !when || (scope && !usableId(scope))) return;
+    const key = editing;
+    update(
+      () => {
+        const item = { title, day: when, courseId: scope };
+        if (key) {
+          const note = notes.find(
+            (n) => n.key === key && (!courseId || n.courseId === courseId),
+          );
+          if (!note) {
+            $(".storage").textContent = say(
+              "待办已在其他标签页删除。",
+              "Task deleted in another tab.",
+            );
+            return false;
+          }
+          Object.assign(note, item);
+        } else {
+          if (notes.length >= 200) {
+            $(".storage").textContent = say(
+              "已达 200 项，请删除旧待办。",
+              "Remove old tasks to add more (200 maximum).",
+            );
+            return false;
+          }
+          notes.push({ ...item, key: crypto.randomUUID(), done: false });
+        }
+        if (!temporary) $(".storage").textContent = "";
+      },
+      () => {
+        editor(false);
+        filter = "all";
+        const target = Date.parse(when + "T00:00:00+08:00");
+        if (target < week || target >= week + 7 * day) {
+          week =
+            firstDay + Math.floor((target - firstDay) / (7 * day)) * 7 * day;
+          load(false);
+        } else schedule();
+      },
+    );
   };
   $(".tasks").onchange = (e) => {
-    const index = e.target.dataset.note;
-    if (index != null) {
-      notes[index].done = e.target.checked;
-      save();
-      schedule();
-      $(`[data-note="${index}"]`)?.focus({ preventScroll: true });
-    }
+    const key = e.target.dataset.note;
+    const done = e.target.checked;
+    if (key)
+      update(
+        () => {
+          const n = notes.find(
+            (n) => n.key === key && (!courseId || n.courseId === courseId),
+          );
+          if (n) n.done = done;
+        },
+        () => {
+          schedule();
+          $(`[data-note="${key}"]`)?.focus({ preventScroll: true });
+        },
+      );
   };
   $(".tasks").onclick = (e) => {
-    const index = e.target.closest("[data-delete]")?.dataset.delete;
-    if (index != null) {
-      notes.splice(+index, 1);
-      save();
+    const action = e.target.closest("button")?.dataset;
+    if (action?.edit)
+      editor(
+        true,
+        notes.find((n) => n.key === action.edit),
+      );
+    if (action?.delete)
+      update(
+        () => {
+          notes = notes.filter(
+            (n) =>
+              n.key !== action.delete || (courseId && n.courseId !== courseId),
+          );
+        },
+        () => {
+          if (editing === action.delete) editor(false);
+          schedule();
+        },
+      );
+  };
+  watch((previous) => {
+    if (!current()) return;
+    if (design.week_start !== previous.week_start) {
+      firstDay = anchor();
+      week = firstDay;
+      if (!original || !el) load(false);
+    } else {
+      mode();
+      cards();
       schedule();
     }
-  };
-  if (original) mode();
+  });
+  if (el && original) mode();
   else load(true);
 }

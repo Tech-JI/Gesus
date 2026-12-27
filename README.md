@@ -22,7 +22,9 @@ Screenshots use sample data. [Second classroom](docs/screenshots/activities.png)
 
 ## Built-in extensions
 
-Click the puzzle icon to see enabled extensions. Choose [**Manage built-ins**](docs/built-ins.md) to configure Canvas, jAccount shortcuts and media tools, or **Manage Chrome extensions** for installed extensions. On a web page, choose **Media tools** to change playback speed, download media or export frames as a ZIP.
+Open **Settings → Appearance** for light, dark or system mode, accent colours, backgrounds and toolbar buttons. [Dark web pages](docs/built-ins.md#dark-web-pages) follows the browser theme by default. The browser menu lets you make exceptions for individual sites.
+
+Click the puzzle icon and choose [**Canvas Plus**](docs/built-ins.md#canvas-plus) for course cards, the weekly planner and grade estimates. The scale appears when the course publishes its cutoffs. Choose [**Manage built-ins**](docs/built-ins.md) to configure Canvas, jAccount shortcuts and media tools, or **Manage Chrome extensions** for installed extensions. On a web page, choose **Media tools** to change playback speed, download media or export frames as a ZIP.
 
 ## Running from source
 

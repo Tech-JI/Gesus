@@ -5,18 +5,26 @@ Gesus uses CEF 158. This table describes the application controls and integratio
 | Area             | Behavior                                                                                                                                                                                                                                                        |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tabs and windows | Create, close, reopen, reorder, detach, merge, duplicate, pin, mute, search and switch tabs. Closing the final tab closes its window.                                                                                                                           |
-| Navigation       | Address or search input with ranked local bookmark and history suggestions. Back, forward, reload, stop, zoom, fullscreen and an optional bookmarks bar.                                                                                                        |
+| Navigation       | Inline domain completion, local history, bookmarks, open tabs and opt-in search suggestions. Back, forward, reload, stop, zoom, fullscreen and an optional bookmarks bar.                                                                                       |
 | Saved pages      | Bookmark editor, folder management, HTML import and export, searchable reading list and history. Removing a folder moves its bookmarks to the bar. History removal leaves downloads and site sessions intact.                                                   |
 | Bookmark import  | Merges unique HTTP(S) URLs, skips credentials and unsupported schemes, and uses a single folder level. Nested folder paths, icons and source timestamps are not preserved.                                                                                      |
 | Downloads        | System or chosen destination, optional prompt, filename collision handling, pause, resume, cancel, open, reveal and persistent records. Removing a record leaves the file on disk.                                                                              |
-| Page tools       | Find in page, print preview, PDF output and developer tools.                                                                                                                                                                                                    |
+| Page tools       | Find, print preview, PDF output, developer tools, local QR codes and contextual page, link and image commands.                                                                                                                                                  |
 | Extensions       | Extension manager in a dedicated tab, developer mode, unpacked MV3 loading and a separate compatibility window for extension actions.                                                                                                                           |
 | Campus           | Official sign-in view, local session reuse, Canvas calendar, assignments, announcements and feedback. The bundled academic calendar covers 2026–27. See [campus integrations](campus.md) for timetables, planning, credit reports, second classroom and dining. |
-| Personalization  | Docking, light and dark themes, Simplified Chinese and English UI, dashboard presets and layout files. Some service messages and original campus content retain their source language.                                                                          |
+| Personalization  | Docking, toolbar buttons, light/dark/system modes, palettes, backgrounds, Chinese and English UI, dashboard presets and layout files. Some service messages and original campus content retain their source language.                                           |
 
 ## Built-in extensions
 
 The puzzle menu lists enabled [built-ins](built-ins.md) and Chrome extensions. It opens extension details and provides separate management links. Private windows disable both types.
+
+## Address bar and context menus
+
+A matching domain fills the address bar with the remaining characters selected. Continue typing to replace the selection, press Backspace to remove it or choose the separate search row. A button next to an open page switches to the existing tab. Shift+Delete removes a selected history suggestion. Composition with an input method keeps its own selection.
+
+**Settings → On startup → Online search suggestions** is off by default. Turning it on sends eligible search terms to your selected provider after a brief pause. Local matches work offline. Private windows disable suggestions.
+
+Right-click an image to open it in a background tab, save it, copy the pixels or copy its address. HTTP(S) images also offer a QR code and, in regular windows, Google Lens. QR generation runs locally. The Lens confirmation displays the full URL, including any query parameters, before sending it to Google. Embedded images and protected media can have fewer actions. Right-click a link to open it in a new tab or window, save the target or copy its address. **Save Page As** downloads the page source, without archiving linked files.
 
 ## Tabs and quitting
 
@@ -38,6 +46,8 @@ Remove a single visit, check multiple rows or select all visible search results.
 
 ## Keyboard reference
 
+On macOS, use ⌘ for common browser and editing commands. Use ⌘[ and ⌘] for navigation, ⌘Y for history, ⇧⌘J for downloads and ⌘, for settings. ⌘H hides the application. Ctrl+Tab and ⇧Ctrl+Tab cycle tabs. The Edit menu and ⌘A, ⌘C, ⌘X, ⌘V, ⌘Z and ⇧⌘Z act on the focused editor. Right-click the address bar to paste and go or search.
+
 With focus on a tab, use the arrow keys along the strip, Home or End to select another tab. Delete closes it. The mouse wheel scrolls overflowing horizontal tab strips.
 
 | Keys                                            | Action                                                     |
@@ -51,6 +61,7 @@ With focus on a tab, use the arrow keys along the strip, Home or End to select a
 | Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1 through Ctrl+9 | Switch tabs                                                |
 | Ctrl+Shift+A, Ctrl+Shift+B                      | Search tabs, toggle bookmarks bar                          |
 | Ctrl+D, Ctrl+H, Ctrl+J                          | Bookmark, history, downloads                               |
+| Ctrl+S, Ctrl+R, Ctrl+Shift+R                    | Save page source, reload, reload without cache             |
 | Ctrl+F, Ctrl+P, F11, F12                        | Find, print, fullscreen, developer tools                   |
 
 ## Limits

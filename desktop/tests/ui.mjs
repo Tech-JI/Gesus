@@ -1,5 +1,8 @@
+import { appearanceUI } from "./appearance-ui.mjs";
+import { readerUI } from "./reader-ui.mjs";
 import { layoutUI } from "./layout-ui.mjs";
 import { addonsUI } from "./addons-ui.mjs";
+import { canvasSiteUI } from "./canvas-site-ui.mjs";
 import { campusUI } from "./campus-ui.mjs";
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
@@ -577,6 +580,9 @@ try {
   await campusUI(browser, url, dir);
   if (process.argv.includes("--extended")) {
     await addonsUI(browser, url, dir);
+    await canvasSiteUI(browser, dir);
+    await readerUI(browser, dir);
+    await appearanceUI(browser, url, dir);
     await layoutUI(browser, url);
   }
 } finally {

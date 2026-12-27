@@ -2,6 +2,11 @@
 // Draw the two visible elevations and roof in painter's order, then cache the ink.
 type Point = [number, number, number];
 type Stroke = { points: Point[]; alpha: number; width: number; tint?: number };
+// The hall is nearly square in plan. The side appears shorter because it
+// recedes from the camera, not because the roof ends halfway back.
+export const depth = 74;
+export const frontage = 80;
+export const elevationScale = 1.12;
 export function longbin() {
   const strokes: Stroke[] = [],
     dust: Point[] = [],
@@ -32,16 +37,16 @@ export function longbin() {
       t,
     );
   for (let i = -100; i <= 100; i += 5) {
-    line([i, -70, 0], [i, 90, 0], 0.15, 0.5);
+    line([i, -70, 0], [i, 120, 0], 0.15, 0.5);
     line([-100, i, 0], [100, i, 0], 0.15, 0.5);
   }
-  for (const z of [-17, -15, 1, 46]) line([-90, z, 0], [90, z, 0], 0.48);
-  for (const x of [-46, 46, 48]) line([x, -29, 0], [x, 74, 0], 0.5);
-  floor(-41, -3, 82, 48, 0, 0.1);
+  for (const z of [-17, -15, 1, depth + 4]) line([-90, z, 0], [90, z, 0], 0.48);
+  for (const x of [-46, 46, 48]) line([x, -29, 0], [x, depth + 32, 0], 0.5);
+  floor(-41, -3, 82, depth + 6, 0, 0.1);
   for (let i = 0; i < 6; i++) floor(-11, -8 + i, 22, 8 - i, i * 0.14);
   for (const x of [-40, 40]) {
-    for (const z of [0, 42]) line([x, z, -5], [x, z, 43], 0.29, 0.55);
-    line([x, -19, 29], [x, 72, 29], 0.38, 0.55);
+    for (const z of [0, depth]) line([x, z, -5], [x, z, 43], 0.29, 0.55);
+    line([x, -19, 29], [x, depth + 24, 29], 0.38, 0.55);
   }
   for (const h of [0, 8, 27, 29]) line([-62, 0, h], [62, 0, h], 0.35, 0.5);
 
@@ -64,17 +69,17 @@ export function longbin() {
       t: number,
       a = 0.76,
     ) => face([p(u, v), p(u + w, v), p(u + w, v + h), p(u, v + h)], t, a);
-    const length = side ? 42 : 80;
+    const length = side ? depth : frontage;
     panel(0, 0, length, 29, side ? 0.19 : 0.034);
     for (let y = 0.7; y < 29; y += 0.54)
       rule(0, y, length, y, side ? 0.43 : 0.19, 0.45);
     for (const y of [8, 14, 23.5, 27]) panel(0, y, length, 0.44, 0, 0.56);
-    const bays = side ? 11 : 13;
+    const bays = side ? 16 : 13;
     const start = side ? 1.1 : 9.8;
-    const gap = side ? 3.64 : 4.68;
+    const gap = side ? (length - 2 * start) / bays : 4.68;
     for (let i = 0; i < bays; i++) {
       const wide = !side && i >= 4 && i < 9;
-      const w = side ? 2.55 : wide ? 3.64 : 2.65;
+      const w = side ? 3.12 : wide ? 3.64 : 2.65;
       const x = start + i * gap + (gap - w) / 2;
       panel(x, 8.5, w, 18.5, side ? 0.65 : 0.48);
       for (let f = 0; f < 4; f++) {
@@ -109,9 +114,10 @@ export function longbin() {
   }
   elevation(true);
   elevation(false);
-  floor(-40, 0, 80, 42, 29);
-  floor(-38, 2, 76, 38, 29, 0.095);
-  for (let x = -36; x < 38; x += 1.5) line([x, 2, 29], [x, 40, 29], 0.34, 0.48);
+  floor(-40, 0, frontage, depth, 29);
+  floor(-38, 2, 76, depth - 4, 29, 0.095);
+  for (let x = -36; x < 38; x += 1.5)
+    line([x, 2, 29], [x, depth - 2, 29], 0.34, 0.48);
   function block(x: number, z: number, w: number, d: number, h: number) {
     face(
       [
@@ -135,18 +141,22 @@ export function longbin() {
     for (let j = 1; j < w; j += 0.72)
       line([x + j, z, 29], [x + j, z, h], 0.56, 0.5);
   }
-  block(-30, 24, 36, 9, 30.5);
-  block(9, 23, 14, 9, 31.8);
-  block(18, 9, 9, 6, 30.8);
+  block(-30, depth - 20, 36, 9, 30.5);
+  block(9, depth - 21, 14, 9, 31.8);
+  // Recessed central roof and rooftop plant.
+  floor(-27, 20, 54, depth - 44, 29, 0.19);
+  floor(-24, 23, 48, depth - 50, 29, 0.08);
+  block(-29, 16, 58, 4, 30.2);
+  block(18, 7, 9, 6, 30.8);
   for (let j = 0; j < 5; j++) block(-23 + j * 6, 10, 4, 5, 30);
-  for (const z of [1, 41]) {
+  for (const z of [1, depth - 1]) {
     line([-39, z, 30.25], [39, z, 30.25]);
     for (let x = -39; x <= 39; x += 2)
       line([x, z, 29], [x, z, 30.25], 0.58, 0.55);
   }
   for (const x of [-39, 39]) {
-    line([x, 1, 30.25], [x, 41, 30.25]);
-    for (let z = 1; z <= 41; z += 2)
+    line([x, 1, 30.25], [x, depth - 1, 30.25]);
+    for (let z = 1; z <= depth - 1; z += 2)
       line([x, z, 29], [x, z, 30.25], 0.58, 0.55);
   }
   function tree(x: number, z: number, h: number) {
@@ -177,9 +187,9 @@ export function longbin() {
     [26, -8, 8],
     [38, -10, 12],
     [46, 3, 7],
-    [48, 17, 10],
-    [49, 30, 7],
-    [48, 40, 11],
+    [48, 23, 10],
+    [49, 44, 7],
+    [48, depth - 6, 11],
   ] as const)
     tree(x, z, h);
   for (let i = 0; i < 4100; i++) {
@@ -187,7 +197,7 @@ export function longbin() {
     const r = random() ** 3;
     dust.push([
       side ? 40 + r * 24 : random() * 80 - 40,
-      side ? random() * 42 : -r * 16,
+      side ? random() * depth : -r * 16,
       random() * 31 + r * 13,
     ]);
   }

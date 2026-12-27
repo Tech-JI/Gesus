@@ -8,7 +8,14 @@ export function panelSize(kind: string, state: BrowserState): Size {
     case "menu":
       return {
         width: 312 + Math.max(0, state.prefs.font_size - 16) * 18,
-        height: state.private ? 348 : 446,
+        height: state.private
+          ? 348
+          : 446 +
+            (state.tabs.some(
+              (t) => t.id === state.active && /^https?:/.test(t.url),
+            )
+              ? 36
+              : 0),
       };
     case "tab": {
       const rows =
@@ -38,12 +45,9 @@ export function panelSize(kind: string, state: BrowserState): Size {
       };
     case "extensions": {
       const p = state.prefs;
-      const enabled = [
-        p.canvas_dashboard,
-        p.canvas_grades,
-        p.media_tools,
-        p.quick_login,
-      ].filter(Boolean).length;
+      const enabled = [p.canvas_plus, p.media_tools, p.quick_login].filter(
+        Boolean,
+      ).length;
       const web = state.tabs.some(
         (t) => t.id === state.active && /^https?:/.test(t.url),
       );

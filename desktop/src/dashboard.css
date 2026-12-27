@@ -908,3 +908,43 @@
     transition-duration: 0.01ms !important;
   }
 }
+#address-results [data-activate],
+#address-results [data-forget] {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--edge);
+  border-radius: var(--action-radius, 10px);
+  font: 500 12px/1.4 system-ui;
+  padding: 4px 10px;
+  background: var(--card);
+  color: var(--accent);
+}
+#address-results [data-forget] {
+  visibility: hidden;
+  padding: 4px;
+  background: transparent;
+  border-color: transparent;
+}
+#address-results [data-forget] svg {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+}
+#address-results
+  [role="option"]:is(:hover, [aria-selected="true"])
+  [data-forget] {
+  visibility: visible;
+}
+#address-results [role="option"] button:hover {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+#address-results [role="option"]:has(button) .suggestion-detail {
+  margin-right: 10px;
+}
+#address-results [role="option"]:has([data-activate]) .suggestion-title {
+  max-width: 46%;
+}

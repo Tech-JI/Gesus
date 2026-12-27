@@ -423,12 +423,42 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   await page.goto("https://oc.sjtu.edu.cn/courses/42/grades");
   await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
   assert((await page.locator(".bands").innerText()).includes("89.06%"));
+  await api("preferences.patch", { theme: "dark" });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.gesusCanvas === "dark",
+  );
+  assert.equal(await page.locator("meta[name=darkreader]").count(), 0);
+  await api("preferences.patch", { canvas_plus: false });
+  await page.waitForFunction(
+    () =>
+      !document.getElementById("gesus-grades") &&
+      !document.documentElement.hasAttribute("data-gesus-canvas"),
+  );
+  assert((await api("state")).prefs.canvas_grades);
+  await page.evaluate(() => delete window.ENV.grading_scheme);
+  await api("preferences.patch", { canvas_plus: true });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.gesusCanvas === "dark",
+  );
+  assert.equal(await page.locator("#gesus-grades").count(), 0);
+  await page.evaluate(() => {
+    window.ENV.grading_scheme = [
+      ["A", 0.9],
+      ["B", 0],
+    ];
+  });
+  await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
+  assert.match(await page.locator(".bands").innerText(), /90%/);
   await api("preferences.patch", { canvas_grades: false });
   await page
     .locator("#gesus-grades")
     .waitFor({ state: "detached", timeout: 5000 });
   await page.waitForFunction(() => !window[Symbol.for("gesus.canvas")]);
-  await api("preferences.patch", { canvas_grades: true });
+  assert.equal(
+    await page.locator("html").getAttribute("data-gesus-canvas"),
+    "dark",
+  );
+  await api("preferences.patch", { canvas_grades: true, theme: "light" });
   await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
   assert.equal(await page.locator("#gesus-grades").count(), 1);
   assert.equal(

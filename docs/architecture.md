@@ -24,6 +24,16 @@ The trusted shell has a persistent CEF request context under `Shell` inside the 
 
 The shell renders internal `gc://` routes. Each tab keeps internal history alongside Chromium's web history. Returning from an internal page can reveal a retained live view. The native shell receives an embedded build through a session-specific loopback URL. Requests to the command endpoint require the session token.
 
+The mixed history in `tab_history.rs` records internal routes and Chromium entry indexes. It retains the live web view while a settings or history page is visible. Address suggestions use a separate non-activating CEF surface over ordinary tabs, with the input and active option kept in the shell. The optional suggestion client sends only a validated query to the selected provider. It does not reuse the browsing cookie jar.
+
+## Appearance and built-ins
+
+`desktop/src/palette.js` computes colours for the shell, its panels, the campus sign-in UI and Canvas. A selected background is resized and encoded as WebP. The profile stores it separately in `background.json`. The settings route grants SJTU Canvas access to one image ID at a time. Replacing the image invalidates that permission. Page scripts receive neither the profile path nor the browser’s other site rules.
+
+Canvas Plus attaches to the main SJTU Canvas document. A removable stylesheet themes the site. Separate shadow roots hold the dashboard, planner and grade scale. Changes to the palette keep the active week, draft and entered estimate intact. The planner reads the site’s same-origin API and stores local reminders by Canvas user. The grade panel observes the page’s published `ENV.grading_scheme` and displayed total.
+
+`desktop/tools/build-reader.mjs` extracts the dynamic theme engine from the pinned Dark Reader package. The build checks the adaptation points and emits a single local script with its license. CEF sends the script to eligible web documents and sends only revised options for subsequent style changes. The engine has no extension messaging, privileged fetch service or separate background process. Settings, private windows, PDFs, jAccount and SJTU Canvas are excluded.
+
 ## Private sessions
 
 Each private window runs in its own `--private` process. A regular parent passes the interface language and search provider, leaving profile paths, startup URLs and debugging flags behind. The process uses fresh preferences and a unique temporary root for Chromium installation files, locks and the trusted shell. Normal shutdown removes the temporary root. A forced termination can leave temporary runtime files behind.

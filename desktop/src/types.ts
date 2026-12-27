@@ -21,6 +21,21 @@ export interface Link {
 export interface Preferences {
   schema: number;
   theme: string;
+  accent_color: string;
+  appearance_style: string;
+  background: string;
+  web_reader: {
+    mode: "auto" | "always" | "off";
+    brightness: number;
+    contrast: number;
+    sepia: number;
+    skip_dark: boolean;
+    sites: Record<string, boolean>;
+  };
+  canvas_theme: boolean;
+  canvas_photo: string;
+  toolbar_buttons: string[];
+  search_suggestions: boolean;
   font_size: number;
   tabs: Dock;
   toolbar: Dock;
@@ -39,6 +54,18 @@ export interface Preferences {
   auto_update_check: boolean;
   campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
+  canvas_plus: boolean;
+  canvas_design: {
+    accent: "browser" | "sage" | "apricot" | "iris";
+    cover: "course" | "pattern" | "compact";
+    grades: "always" | "hover" | "hidden";
+    search: boolean;
+    card_tasks: boolean;
+    course_plan: boolean;
+    progress: "ring" | "bar" | "text";
+    week_start: "monday" | "sunday" | "rolling";
+    group_dates: boolean;
+  };
   canvas_dashboard: boolean;
   canvas_grades: boolean;
   media_tools: boolean;
@@ -72,6 +99,7 @@ export interface Tab {
   zoom?: number;
 }
 export interface BrowserState {
+  photo_id?: string;
   window_id?: number;
   windows?: {
     id: number;

@@ -1,5 +1,6 @@
 use super::*;
 use reqwest::Url;
+mod reader;
 
 fn login_site(url: &Url) -> Option<&'static str> {
     if url.scheme() != "https"
@@ -25,21 +26,35 @@ fn run(frame: &Frame, script: &str) {
     frame.execute_java_script(Some(&CefString::from(script)), None, 0);
 }
 
-fn canvas(frame: &Frame, prefs: &Preferences) {
+fn canvas(frame: &Frame, engine: &Engine) {
+    let prefs = &engine.prefs;
+    let share_photo = prefs.canvas_plus
+        && prefs.canvas_theme
+        && prefs.background == "photo"
+        && !engine.photo.id.is_empty()
+        && prefs.canvas_photo == engine.photo.id;
     let options = json!({
-        "dashboard": prefs.canvas_dashboard && prefs.campus_consent == Some(true),
-        "grades": prefs.canvas_grades,
+        "design": prefs.canvas_design,
+        "dashboard": prefs.canvas_plus && prefs.canvas_dashboard && prefs.campus_consent == Some(true),
+        "grades": prefs.canvas_plus && prefs.canvas_grades,
         "en": prefs.language == "en-US",
         "theme": prefs.theme,
+        "site": prefs.canvas_plus && prefs.canvas_theme,
+        "accent": prefs.accent_color,
+        "style": prefs.appearance_style,
+        "background": prefs.background,
+        "photo": share_photo.then_some(&engine.photo.data),
     });
     run(
         frame,
         &format!(
-            "({})({options},{},{},{})",
+            "({})({options},{},{},{},{},{})",
             include_str!("canvas.js"),
             include_str!("grades.js"),
             include_str!("dashboard.js"),
-            json!(include_str!("canvas.css"))
+            json!(include_str!("canvas.css")),
+            crate::appearance::palette(),
+            json!(include_str!("site.css"))
         ),
     );
 }
@@ -68,6 +83,7 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
         if p.media_tools {
             run(frame, include_str!("detect.js"));
         }
+        reader::apply(frame, &url, p, None);
         let Some(site) = login_site(&url) else { return };
         if p.quick_login && p.quick_login_sites.iter().any(|s| s == site) {
             run(
@@ -75,8 +91,11 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
                 &format!("({})({})", include_str!("quick-login.js"), json!(site)),
             );
         }
-        if site == "canvas" && (p.canvas_grades || (p.canvas_dashboard && e.campus_enabled())) {
-            canvas(frame, p);
+        if site == "canvas"
+            && p.canvas_plus
+            && (p.canvas_theme || p.canvas_grades || (p.canvas_dashboard && e.campus_enabled()))
+        {
+            canvas(frame, e);
         }
     });
 }
@@ -96,7 +115,7 @@ impl Engine {
                 .to_string()
                 .starts_with("https://oc.sjtu.edu.cn/")
             {
-                canvas(&frame, &self.prefs);
+                canvas(&frame, self);
             }
         }
     }
@@ -106,8 +125,23 @@ impl Engine {
             return;
         }
         let p = &self.prefs;
-        if p.canvas_dashboard != previous.canvas_dashboard
+        if p.web_reader != previous.web_reader
+            || p.theme != previous.theme
+            || p.accent_color != previous.accent_color
+            || p.appearance_style != previous.appearance_style
+        {
+            reader::refresh(self, previous);
+        }
+        if p.canvas_plus != previous.canvas_plus
+            || p.canvas_design != previous.canvas_design
+            || p.canvas_dashboard != previous.canvas_dashboard
             || p.canvas_grades != previous.canvas_grades
+            || p.campus_consent != previous.campus_consent
+            || p.canvas_theme != previous.canvas_theme
+            || p.accent_color != previous.accent_color
+            || p.appearance_style != previous.appearance_style
+            || p.background != previous.background
+            || p.canvas_photo != previous.canvas_photo
             || p.theme != previous.theme
             || p.language != previous.language
         {

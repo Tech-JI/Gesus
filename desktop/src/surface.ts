@@ -1,4 +1,6 @@
+import { readerItem, readerHost } from "./web-reader";
 import { panelSize } from "./popup-layout";
+import { followTheme } from "./theme";
 import { tabTitle } from "./tab-strip";
 import { mountMedia } from "./media";
 import { currentCourse, extensionList, tr } from "./addons";
@@ -84,6 +86,7 @@ function menuView() {
     ),
     group(
       zoom,
+      readerItem(state.prefs, tab.url),
       find,
       `<button class="menu-item" data-cmd="more" aria-controls="menu-tools" aria-expanded="false">${icon("extensions")}<span>${t("更多工具")}</span>${icon("chevron")}</button>`,
     ),
@@ -218,14 +221,8 @@ async function loadChromeExtensions(app: HTMLElement) {
 function render() {
   const app = document.querySelector<HTMLElement>("#app")!;
   setLanguage(state.prefs.language);
-  document.documentElement.style.fontSize = state.prefs.font_size + "px";
   document.documentElement.toggleAttribute("data-private", !!state.private);
-  document.documentElement.dataset.theme =
-    state.prefs.theme === "system"
-      ? matchMedia("(prefers-color-scheme:dark)").matches
-        ? "dark"
-        : "light"
-      : state.prefs.theme;
+  followTheme(state.prefs, state.private);
   if (surfaceKind === "addons") {
     mountMedia(app, state, target());
     return;
@@ -496,22 +493,48 @@ function bindActions(root: HTMLElement) {
         await open(cmd === "media" ? "addons" : "extensions");
         return;
       }
-      if (cmd === "addons" || cmd === "canvas" || cmd === "grades") {
+      if (cmd === "reader-site" && !state.private) {
+        state = await api("state");
+        const host = readerHost(target().url);
+        const reader = state.prefs.web_reader;
+        if (!host || host !== b.dataset.site || reader.mode === "off")
+          return void close();
+        if (
+          !Object.hasOwn(reader.sites, host) &&
+          Object.keys(reader.sites).length >= 256
+        ) {
+          showError(
+            tr(
+              "已达 256 条网站例外，请先删除旧规则。",
+              "Remove a site rule before adding another (256 maximum).",
+            ),
+          );
+          return;
+        }
+        const sites = { ...reader.sites, [host]: b.dataset.enable === "true" };
+        await api("preferences.patch", { web_reader: { ...reader, sites } });
+        await close();
+        return;
+      }
+      if (
+        cmd === "addons" ||
+        cmd === "canvas-plus" ||
+        cmd === "reader-settings"
+      ) {
         const course = currentCourse(tab.url);
         const url =
-          cmd === "addons"
-            ? "gc://settings/addons"
-            : cmd === "canvas"
-              ? "https://oc.sjtu.edu.cn/"
-              : "https://oc.sjtu.edu.cn/courses" +
-                (course ? "/" + course + "/grades" : "");
+          cmd === "reader-settings"
+            ? "gc://settings/appearance/reader"
+            : cmd === "addons"
+              ? "gc://settings/addons"
+              : "gc://settings/canvas" + (course ? "/" + course : "");
         const existing = state.tabs.find((row) => row.url === url);
         if (existing)
           await api("browser.tabs", {
             action: "activate",
             tab_id: existing.id,
           });
-        else if (cmd === "addons" && tab.url === "gc://home")
+        else if (tab.url === "gc://home")
           await api("browser.navigate", { url });
         else await api("browser.tabs", { action: "create", url });
         await close();

@@ -189,7 +189,7 @@ try {
   );
   await standardMenu.waitFor({ state: "detached" });
   await intercept(normal.shell, () =>
-    normal.shell.keyboard.press("Control+Shift+n"),
+    normal.shell.keyboard.press("ControlOrMeta+Shift+n"),
   );
   const regular = await normal.visit("/seed");
   await regular.evaluate(() => localStorage.setItem("sample", "regular"));
@@ -207,6 +207,15 @@ try {
   assert.equal(await shell.locator("#bookmark-button").isVisible(), false);
   assert.equal(await shell.locator("#addons-button").isVisible(), false);
   assert.equal(state.prefs.media_tools, false);
+  assert.equal(state.prefs.canvas_plus, false);
+  assert.equal(state.prefs.web_reader.mode, "off");
+  assert.equal(state.prefs.search_suggestions, false);
+  assert.equal((await api("ui.suggest", { query: "test" })).status, 403);
+  assert.equal((await api("appearance.photo")).status, 403);
+  await shell.locator("#address").fill("bin");
+  assert.equal(await shell.locator("#address").inputValue(), "bin");
+  assert(await shell.locator("#address-results").isHidden());
+  await shell.locator("#address").blur();
   assert.equal((await api("ui.popup.open", { kind: "addons" })).status, 403);
   await shell.screenshot({ path: join(shots, "private-window.png") });
   await shell.locator("[data-action=privacy-info]").click();

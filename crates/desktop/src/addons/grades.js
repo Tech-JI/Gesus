@@ -1,41 +1,70 @@
-function gradeScale({ el, say, icon, esc, signal }) {
+function gradeScale({ attach, say, icon, esc, signal }) {
   const pct = (n) => Number(n.toFixed(10)) + "%";
   const title = say("课程等级线", "Course grading scale");
-  const refreshLabel = say("重新读取", "Read again");
+  let current,
+    observer,
+    previous = "";
+  const cleanup = () => {
+    observer?.disconnect();
+    current?.remove();
+    current = observer = undefined;
+  };
   function read() {
     if (signal.aborted) return;
-    const source = window.ENV?.grading_scheme;
+    // During a course change the URL can move ahead of Canvas's page data.
+    const env = window.ENV;
+    const course = location.pathname.split("/")[2];
+    const provided =
+      env?.COURSE_ID ??
+      env?.course_id ??
+      /^course_(\d+)$/.exec(env?.context_asset_string)?.[1];
+    const source =
+      provided != null && String(provided) !== course
+        ? null
+        : env?.grading_scheme;
     const scheme = source?.grading_scheme ?? source;
-    const levels = Array.isArray(scheme)
-      ? scheme.map((row) => {
-          const name = Array.isArray(row) ? row[0] : row?.name;
-          const cutoff = Array.isArray(row) ? row[1] : row?.value;
-          if (
-            typeof name !== "string" ||
-            !name.trim() ||
-            !["number", "string"].includes(typeof cutoff) ||
-            !String(cutoff).trim() ||
-            !Number.isFinite(+cutoff) ||
-            cutoff < 0 ||
-            cutoff > 1
-          )
-            return null;
-          return {
-            label: name.trim(),
-            min: Number((100 * cutoff).toFixed(10)),
-          };
-        })
-      : [];
-    if (
-      !levels.length ||
-      levels.some((r) => !r) ||
-      new Set(levels.map((r) => r.min)).size !== levels.length
-    ) {
-      el.innerHTML = `<div class="missing">${icon("grade")}<span>${say("本页未提供可用的等级线。", "No grading scale is available on this page.")}</span><button>${refreshLabel}</button></div>`;
-      el.querySelector("button").onclick = read;
+    const levels =
+      Array.isArray(scheme) && scheme.length <= 128
+        ? scheme.map((row) => {
+            const name = Array.isArray(row) ? row[0] : row?.name;
+            const cutoff = Array.isArray(row) ? row[1] : row?.value;
+            if (
+              typeof name !== "string" ||
+              !name.trim() ||
+              !["number", "string"].includes(typeof cutoff) ||
+              !String(cutoff).trim() ||
+              !Number.isFinite(+cutoff) ||
+              cutoff < 0 ||
+              cutoff > 1
+            )
+              return null;
+            return {
+              label: name.trim(),
+              min: Number((100 * cutoff).toFixed(10)),
+            };
+          })
+        : [];
+    const valid =
+      levels.length &&
+      levels.every(Boolean) &&
+      new Set(levels.map((r) => r.min)).size === levels.length;
+    if (valid) levels.sort((a, b) => b.min - a.min);
+    const next = valid ? JSON.stringify(levels) : "";
+    if (previous === next && (!current || current.el.isConnected)) {
+      // The grades table can be replaced independently of the scale.
+      current?.refresh();
       return;
     }
-    levels.sort((a, b) => b.min - a.min);
+    const draft = current?.manual?.() ?? null;
+    previous = next;
+    cleanup();
+    if (!valid) return;
+    current = attach();
+    if (!current) {
+      previous = "";
+      return;
+    }
+    const { el } = current;
     const heading = say("试算百分制成绩", "Try a percentage");
     const copy = say("复制等级线", "Copy scale");
     const interval = (i) =>
@@ -102,12 +131,21 @@ function gradeScale({ el, say, icon, esc, signal }) {
           "未找到百分制总评，可手动输入。",
           "No percentage found. Enter a score manually.",
         );
-      else calculate();
+      else if (input.value || !output.textContent) {
+        input.value = "";
+        calculate();
+      }
     }
+    current.refresh = () => pageScore();
     el.querySelector(".current").onclick = () => pageScore(true);
-    pageScore();
+    current.manual = () => (manual ? input.value : null);
+    if (draft !== null) {
+      manual = true;
+      input.value = draft;
+      calculate();
+    } else pageScore();
     // Canvas updates the total asynchronously after What-If edits.
-    const observer = new MutationObserver(() => pageScore());
+    observer = new MutationObserver(() => pageScore());
     const summary = document.querySelector(
       "#grades_summary, #grade-summary-content",
     );
@@ -121,9 +159,6 @@ function gradeScale({ el, say, icon, esc, signal }) {
         characterData: true,
         subtree: true,
       });
-    signal.addEventListener("abort", () => observer.disconnect(), {
-      once: true,
-    });
     const copyButton = el.querySelector(".copy");
     copyButton.onclick = async () => {
       const label = copyButton.querySelector("span");
@@ -139,12 +174,21 @@ function gradeScale({ el, say, icon, esc, signal }) {
     };
   }
   read();
-  if (!window.ENV?.grading_scheme)
-    window.addEventListener(
-      "load",
-      () => {
-        if (el.querySelector(".missing")) read();
-      },
-      { once: true, signal },
-    );
+  // ENV can be populated or replaced without any DOM mutation. Only watch a
+  // visible grades page. Never make requests or guess thresholds from scores.
+  const check = () => {
+    if (!document.hidden) read();
+  };
+  const timer = setInterval(check, 1500);
+  for (const name of ["load", "pageshow", "focus"])
+    window.addEventListener(name, check, { signal });
+  document.addEventListener("visibilitychange", check, { signal });
+  signal.addEventListener(
+    "abort",
+    () => {
+      clearInterval(timer);
+      cleanup();
+    },
+    { once: true },
+  );
 }

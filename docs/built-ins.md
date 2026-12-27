@@ -1,18 +1,24 @@
 # Built-in extensions
 
-Click the puzzle icon in a regular window to see enabled tools. Open a course before choosing **Grading scale & estimates** to go straight to its grades. Choose a Chrome extension to view its details.
+Click the puzzle icon in a regular window to see enabled tools. Choose **Canvas Plus** to customize Canvas, or **Media tools** on a page with a player. Select a Chrome extension to view its details.
 
-- **Manage built-ins** opens **Settings → Built-in extensions** (`gc://settings/addons`). Each tool has its own switch. Canvas and media tools are on by default. Quick sign-in is off.
-- **Manage Chrome extensions** opens the Chromium extension manager. Use it to enable, disable or remove installed extensions.
+- **Manage built-ins** opens **Settings → Built-in extensions** (`gc://settings/addons`). Canvas Plus and media tools are enabled by default. Quick sign-in is off.
+- **Manage Chrome extensions** opens the Chromium extension manager.
 
-## Canvas
+## Canvas Plus
 
-Sign in to [SJTU Canvas](https://oc.sjtu.edu.cn/) and enable campus services for the course dashboard.
+Open **Canvas Plus** from the puzzle menu or select its name under **Manage built-ins**. The settings page (`gc://settings/canvas`) previews the changes with sample courses and applies them to open [SJTU Canvas](https://oc.sjtu.edu.cn/) tabs. Opening the settings from a course also gives you a shortcut to its grades. The main switch turns off all Canvas enhancements and keeps your choices.
 
-- **Courses** — Search or pin a course. Open its grades, announcements, assignments or files.
-- **Week** — Browse deadlines and completed work. Weeks start on Monday in Shanghai time. **Add task** creates a local reminder. Pins, reminders and display settings are stored per Canvas user on this device. Clearing Canvas site data removes them.
-- **Hide grades** hides scores and feedback. **Original Canvas** restores the site dashboard.
-- **Grades** — Select a cutoff or enter a percentage to estimate a grade. **Use page total** follows changes to the displayed total. Estimates use the course's `ENV.grading_scheme` and may reflect rounding. If the scale loads late, select **Read again**.
+- **Appearance** follows the browser’s light or dark mode. Keep the browser accent or choose Moss, Apricot or Iris. Turn off **Theme the entire Canvas site** to keep Canvas’s own colours outside the added tools. Personal background images require permission for each image under **Settings → Appearance**.
+- **Dashboard** requires sign-in and [campus services](campus.md#sign-in). Pin courses, choose a cover style and show or hide course search, grades and upcoming work. With search enabled, use ⌘K on macOS or Ctrl+K on other platforms. **Hide grades** also hides recent feedback. **Original Canvas** restores the site’s dashboard.
+- **Planner** collects the week’s work across courses. A course page shows only that course’s tasks. Choose a progress ring, bar or text, group by day, and start the week on Monday, Sunday or today. Dates use Shanghai time. The filters show open or completed work. **Add task** makes a local reminder, optionally tied to a course. Editing or completing a reminder leaves Canvas submissions unchanged. Pins, reminders and dashboard visibility are stored per Canvas user in this browser. Clearing Canvas site data removes them.
+- **Grading scale and estimates** appears on the course grades page when Canvas supplies a valid grading scheme. The panel waits for late data and disappears if the scheme is withdrawn. It uses the published cutoffs, without a fallback scale. Select a cutoff or enter a percentage to try an estimate. **Use page total** resumes following Canvas’s displayed total, which may be rounded. Disable this feature separately under **Grades page**. Existing dashboard and scale preferences are preserved.
+
+## Dark web pages
+
+Open **Settings → Appearance → Dark web pages** (`gc://settings/appearance/reader`). By default pages follow the browser theme and pages already using dark colours are skipped. Choose **Always on** or **Off**, or adjust brightness, contrast and warmth. From a web page, the browser menu can enable or disable this feature for the current hostname. Remove a rule in settings to resume the global behaviour. **Off** pauses all rules.
+
+Gesus bundles a reduced [Dark Reader](https://github.com/darkreader/darkreader) engine. It runs locally in ordinary top-level web documents in regular windows. It skips internal pages, PDF documents, SJTU Canvas and jAccount. Some cross-origin stylesheets, embedded frames and page-specific controls may retain their original colours.
 
 ## Quick sign-in
 

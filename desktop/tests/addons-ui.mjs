@@ -19,14 +19,48 @@ export async function addonsUI(browser, url, dir) {
   await page.goto(url);
   const panel = page.frameLocator("#preview-popup");
   await page.locator("#addons-button").click();
-  await panel.locator('[data-addon="canvas_dashboard"]').waitFor();
-  assert.equal(await panel.locator("[data-addon]").count(), 3);
+  await panel.locator('[data-addon="canvas_plus"]').waitFor();
+  assert.equal(await panel.locator("[data-addon]").count(), 2);
   assert.equal(await panel.locator('[data-cmd="media"]').count(), 0);
   assert.equal(await page.locator("#login-sites").count(), 0);
   await page
     .locator("#preview-popup")
     .screenshot({ path: join(dir, "extensions.png") });
-  await panel.locator('[data-cmd="addons"]').click();
+  await panel.locator('[data-addon="canvas_plus"]').click();
+  const plusSettings = page.locator("#canvas-options");
+  await plusSettings.waitFor();
+  await shot("canvas-plus");
+  await page.locator('[data-canvas-accent="sage"]').click();
+  await plusSettings.locator('[data-design="cover"]').selectOption("compact");
+  await plusSettings.locator('[data-design="grades"]').selectOption("hidden");
+  await plusSettings.locator('[data-design="progress"]').selectOption("bar");
+  await plusSettings.locator('[data-design="group_dates"]').check();
+  await plusSettings.locator('[data-pref="canvas_grades"]').uncheck();
+  assert.equal(await page.locator(".cp-cover b,.cp-grade").count(), 0);
+  await page
+    .locator('#canvas-preview[data-progress="bar"][data-cover="compact"]')
+    .waitFor();
+  await shot("canvas-plus-moss");
+  await plusSettings.locator('[data-pref="canvas_plus"]').uncheck();
+  assert(await plusSettings.locator('[data-design="cover"]').isDisabled());
+  await page.locator(".canvas-off").waitFor();
+  await page.locator(".settings-back").click();
+  const master = page.locator('[data-pref="canvas_plus"]');
+  assert(!(await master.isChecked()));
+  await master.check();
+  await page.locator('[data-settings-open="canvas"]').click();
+  await plusSettings.waitFor();
+  assert.equal(
+    await plusSettings.locator('[data-design="cover"]').inputValue(),
+    "compact",
+  );
+  assert(
+    !(await plusSettings.locator('[data-pref="canvas_grades"]').isChecked()),
+  );
+  await plusSettings.locator('[data-pref="canvas_grades"]').check();
+  await page.locator("[data-reset-canvas]").click();
+  await page.locator(".cp-cover b").first().waitFor();
+  await page.locator(".settings-back").click();
   const login = page.locator('[data-pref="quick_login"]'),
     latex = page.locator('[data-login-site="latex"]');
   assert(!(await login.isChecked()));
@@ -72,7 +106,7 @@ export async function addonsUI(browser, url, dir) {
           ];
         }),
       );
-    assert.equal(values.length, 10);
+    assert.equal(values.length, 9);
     for (const [w, h, dy, role] of values) {
       assert.deepEqual([w, h], role === "switch" ? [36, 20] : [18, 18]);
       assert(dy < 1, `off-center by ${dy}${role}`);
@@ -98,6 +132,15 @@ export async function addonsUI(browser, url, dir) {
     await page.locator(".settings-detail").innerText(),
     /Choose jAccount automatically/,
   );
+  await page.locator('[data-settings-open="canvas"]').click();
+  await plusSettings.waitFor();
+  await shot("canvas-plus-narrow");
+  assert(
+    await page
+      .locator("#content")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await page.locator(".settings-back").click();
   const initial = await page
     .locator("#tabs [data-tab]")
     .first()
@@ -176,13 +219,14 @@ export async function addonsUI(browser, url, dir) {
   assert.deepEqual(errors, []);
   await page.close();
 
-  const [init, grades, board, css, provider] = await Promise.all(
+  const [init, grades, board, css, provider, site] = await Promise.all(
     [
       "canvas.js",
       "grades.js",
       "dashboard.js",
       "canvas.css",
       "quick-login.js",
+      "site.css",
     ].map(source),
   );
   const school = await browser.newPage({
@@ -237,7 +281,13 @@ export async function addonsUI(browser, url, dir) {
     en: false,
   };
   await school.clock.install({ time: new Date("2026-12-23T12:00:00Z") });
-  const contents = `(${init})(${JSON.stringify(pageOptions)},${grades},${board},${JSON.stringify(css)})`;
+  const palette = (
+    await readFile(new URL("../src/palette.js", import.meta.url), "utf8")
+  ).replace("export default ", "");
+  pageOptions.site = true;
+  const injectCanvas = (options) =>
+    `(${init})(${JSON.stringify(options)},${grades},${board},${JSON.stringify(css)},${palette},${JSON.stringify(site)})`;
+  const contents = injectCanvas(pageOptions);
   await school.addInitScript({ content: contents });
   let unavailable = false;
   await school.route("**/*", async (route) => {
@@ -296,8 +346,97 @@ export async function addonsUI(browser, url, dir) {
     window.ENV.grading_scheme = [["A", null]];
     history.pushState(null, "", "/courses/2/grades");
   });
-  await school.locator(".missing").waitFor();
+  const scaleHost = school.locator("#gesus-grades");
+  await scaleHost.waitFor({ state: "detached", timeout: 3500 });
+  await school.evaluate(() => {
+    delete window.ENV.grading_scheme;
+    document.querySelector(".final_grade .grade").textContent = "88.40%";
+  });
+  await school.clock.fastForward(1800);
+  assert.equal(await scaleHost.count(), 0);
+  await school.screenshot({ path: join(dir, "grades-unpublished.png") });
+  await school.evaluate(
+    (scheme) => (window.ENV.grading_scheme = { grading_scheme: scheme }),
+    scheme,
+  );
+  await school.clock.fastForward(1800);
+  await school.locator(".bands button").first().waitFor({ timeout: 3000 });
+  assert.equal(await scaleHost.count(), 1);
+  assert.match(await output.innerText(), /^A .*0\.66/);
+  await school.screenshot({ path: join(dir, "grades-published.png") });
+  await school.locator(".try input").fill("82");
+  await school.evaluate(
+    () => (window.ENV.grading_scheme.grading_scheme[0][1] = 0.91),
+  );
+  await school.clock.fastForward(1800);
+  assert.equal(await school.locator(".try input").inputValue(), "82");
+  assert.match(
+    await school.locator(".bands button").first().innerText(),
+    /91%/,
+  );
+  await school.evaluate(
+    () =>
+      (window.ENV.grading_scheme = [
+        ["A", 0.8],
+        ["B", 0.8],
+      ]),
+  );
+  await school.clock.fastForward(1800);
+  await scaleHost.waitFor({ state: "detached", timeout: 3000 });
   assert.equal(await school.locator(".bands").count(), 0);
+
+  // The course route, ENV and grade summary can change at different times.
+  // Test the scale alone, without the planner's dashboard observer.
+  await school.evaluate(injectCanvas({ ...pageOptions, dashboard: false }));
+  assert.equal(await school.locator("#gesus-plan").count(), 0);
+  await school.evaluate((scheme) => {
+    window.ENV.COURSE_ID = "2";
+    window.ENV.grading_scheme = scheme;
+  }, scheme);
+  await school.clock.fastForward(1800);
+  assert.equal(await scaleHost.count(), 1);
+  await school.evaluate(() => history.pushState(null, "", "/courses/3/grades"));
+  await school.clock.fastForward(1800);
+  assert.equal(
+    await scaleHost.count(),
+    0,
+    "the previous course's scale must not leak",
+  );
+  await school.evaluate(() => {
+    document.querySelector("#content").remove();
+    window.ENV = {
+      COURSE_ID: 3,
+      grading_scheme: [
+        ["Pass", 0.7],
+        ["Fail", 0],
+      ],
+    };
+  });
+  await school.clock.fastForward(1800);
+  assert.equal(await scaleHost.count(), 0);
+  await school.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<main id="content"><div id="grades_summary"><div class="final_grade"><span class="grade">79%</span></div></div></main>',
+    );
+  });
+  await school.clock.fastForward(1800);
+  await scaleHost.waitFor({ timeout: 2500 });
+  assert.equal(await output.locator("b").innerText(), "Pass");
+  await school.evaluate(() => {
+    document.querySelector("#grades_summary").outerHTML =
+      '<div id="grades_summary"><div class="final_grade"><span class="grade">50%</span></div></div>';
+  });
+  await school.clock.fastForward(1800);
+  assert.equal(await output.locator("b").innerText(), "Fail");
+  await school.evaluate(
+    injectCanvas({ ...pageOptions, dashboard: false, grades: false }),
+  );
+  assert.equal(
+    await scaleHost.count(),
+    0,
+    "the grade switch removes the panel",
+  );
   await school.goto("https://oc.sjtu.edu.cn/");
   await school.locator(".grid article").first().waitFor();
   await school.locator(".feedback b").first().waitFor();
@@ -311,9 +450,11 @@ export async function addonsUI(browser, url, dir) {
   assert.equal(await school.locator(".cover b").count(), 5);
   await school.screenshot({ path: join(dir, "courses.png") });
   await school.locator(".privacy").click();
+  await school.locator(".cover b").first().waitFor({ state: "detached" });
   assert.equal(await school.locator(".cover b").count(), 0);
   assert.equal(await school.locator(".feedback b").count(), 0);
   await school.locator("[data-pin='2']").click();
+  await school.locator('[data-pin="2"][aria-pressed="true"]').waitFor();
   assert.equal(
     await school.locator(".name small").first().innerText(),
     "ECE2800J",
@@ -322,13 +463,20 @@ export async function addonsUI(browser, url, dir) {
   assert.equal(await school.locator(".grid article").count(), 1);
   await school.locator(".search input").fill("");
   await school.locator(".original").click();
+  await school.locator("#dashboard").waitFor();
   assert(await school.locator("#dashboard").isVisible());
   await school.locator(".original").click();
+  await school.locator("#dashboard").waitFor({ state: "hidden" });
   assert(!(await school.locator("#dashboard").isVisible()));
   await school.locator(".add").click();
   await school.locator("form input[name=title]").fill("Local only <b>test</b>");
   await school.locator("form button").click();
   await school.locator("[data-note]").check();
+  await school.waitForFunction(
+    () =>
+      JSON.parse(localStorage.getItem("gesus:dashboard:17") || "{}").notes?.[0]
+        ?.done,
+  );
   await school.reload();
   assert(await school.locator("[data-note]").isChecked());
   assert.equal(
@@ -340,7 +488,9 @@ export async function addonsUI(browser, url, dir) {
   await school.locator(".tasks .empty").waitFor();
   await school.locator(".prev").click();
   await school.locator("[data-delete]").click();
+  await school.locator("[data-note]").waitFor({ state: "detached" });
   await school.locator(".privacy").click();
+  await school.locator(".cover b").first().waitFor();
   await school.emulateMedia({ colorScheme: "dark" });
   await school.setViewportSize({ width: 760, height: 860 });
   await school.screenshot({

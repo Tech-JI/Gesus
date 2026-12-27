@@ -1,0 +1,520 @@
+/* Only installed in the top-level SJTU Canvas document, for screen media.
+   Keep course art, submissions, rich text, code and embedded tools intact. */
+:root[data-gesus-canvas] {
+  --ic-brand-primary: var(--gesus-accent) !important;
+  --ic-brand-font-color-dark: var(--gesus-ink) !important;
+  --ic-brand-link-color: var(--gesus-accent) !important;
+  --ic-brand-button--primary-bgd: var(--gesus-accent) !important;
+  --ic-brand-button--primary-text: var(--gesus-on) !important;
+  --ic-brand-global-nav-bgd: var(--gesus-rail) !important;
+  --ic-brand-global-nav-ic-icon-svg-fill: var(--gesus-rail-ink) !important;
+  --ic-brand-global-nav-menu-item__text-color: var(--gesus-rail-ink) !important;
+  --ic-brand-global-nav-menu-item__text-color--active: var(
+    --gesus-accent
+  ) !important;
+  --ic-brand-global-nav-ic-icon-svg-fill--active: var(
+    --gesus-accent
+  ) !important;
+  --ic-brand-global-nav-menu-item__bgd--active: var(--gesus-bg) !important;
+  --ic-brand-global-nav-menu-item__badge-bgd: var(--gesus-soft) !important;
+  --ic-brand-global-nav-menu-item__badge-text: var(--gesus-ink) !important;
+  --ic-brand-Login-body-bgd-color: var(--gesus-bg) !important;
+  --ic-brand-primary-darkened-15: var(--gesus-accent) !important;
+  --ic-brand-primary-darkened-5: var(--gesus-accent) !important;
+  --ic-brand-primary-lightened-15: var(--gesus-soft) !important;
+  --ic-brand-primary-lightened-5: var(--gesus-soft) !important;
+  --ic-brand-font-color-dark-lightened-15: var(--gesus-muted) !important;
+  --ic-brand-font-color-dark-lightened-30: var(--gesus-muted) !important;
+  --ic-brand-font-color-dark-lightened-5: var(--gesus-ink) !important;
+  background: var(--gesus-scene) var(--gesus-bg) fixed !important;
+  color: var(--gesus-ink) !important;
+  accent-color: var(--gesus-accent);
+  scrollbar-color: var(--gesus-edge) var(--gesus-bg);
+}
+html[data-gesus-canvas] {
+  & body,
+  &
+    :is(
+      #application,
+      #wrapper,
+      #main,
+      #not_right_side,
+      #content-wrapper,
+      #content,
+      #right-side-wrapper,
+      #right-side,
+      #left-side,
+      #breadcrumbs,
+      #breadcrumbs ul,
+      #section-tabs,
+      #course_home_content,
+      #dashboard_header_container,
+      .ic-app-main-content,
+      .ic-Layout-contentWrapper,
+      .ic-Layout-columns,
+      .ic-Dashboard-header,
+      .ic-Dashboard-header__layout,
+      .ic-DashboardCard__box,
+      .ic-Layout-wrapper,
+      .ic-app-course-menu,
+      .ic-app-main-content__secondary,
+      .ic-app-main-content__primary,
+      .ic-app-nav-toggle-and-crumbs,
+      .ic-Layout-contentMain,
+      .ic-Layout-contentAside
+    ) {
+    background-color: transparent !important;
+    color: var(--gesus-ink) !important;
+    border-color: var(--gesus-edge) !important;
+  }
+  &
+    :is(
+      .ic-Dashboard-header__layout,
+      .ic-Dashboard-header,
+      .sticky-toolbar,
+      .ic-app-nav-toggle-and-crumbs,
+      .ic-DashboardCard__header_content,
+      .ic-DashboardCard__action-container
+    ) {
+    background: var(--gesus-bg) !important;
+  }
+  & :is(#right-side, .ic-Layout-contentAside) {
+    overflow-wrap: anywhere;
+  }
+  &
+    :is(
+      #left-side,
+      #right-side,
+      .ic-app-nav-toggle-and-crumbs,
+      .ic-app-main-content__secondary,
+      .ic-app-main-content__primary,
+      .ic-Layout-contentAside
+    )
+    :is(
+      p,
+      span,
+      small,
+      time,
+      li,
+      div,
+      section,
+      header,
+      hr,
+      ul,
+      h2,
+      h3,
+      h4,
+      strong
+    ):not(.badge, .label, .btn, .Button, [role="button"], a *) {
+    color: inherit !important;
+    border-color: var(--gesus-edge) !important;
+  }
+  &
+    :is(
+      h1,
+      h2,
+      h3,
+      h4,
+      h5,
+      h6,
+      legend,
+      .h1,
+      .h2,
+      .h3,
+      .h4,
+      .ic-DashboardCard__header-title,
+      .ic-DashboardCard__header-subtitle,
+      .ic-Form-control,
+      .ic-Label,
+      .ic-Table,
+      table.ic-Table,
+      table.table,
+      .title,
+      .context_module,
+      .ig-row,
+      .ig-title,
+      .stream_header,
+      .discussion-title,
+      .grade,
+      .possible,
+      .points_possible,
+      #content label
+    ):not(
+      .user_content *,
+      a *,
+      button *,
+      .btn *,
+      .Button *,
+      .text-error,
+      .text-success
+    ) {
+    color: var(--gesus-ink) !important;
+    border-color: var(--gesus-edge) !important;
+  }
+  &
+    :is(#right-side, #left-side, #content, #breadcrumbs, body)
+    :is(
+      .muted,
+      .text-muted,
+      .details,
+      .secondary,
+      .secondary-info,
+      .subdued,
+      .ic-DashboardCard__term,
+      .course-details,
+      .event-list__course,
+      .todo-details,
+      .stream-details,
+      .menu-item-detail,
+      .communication_message .date,
+      .item-group-condensed .ig-details,
+      .ic-item-row__icon-link
+    ):not(.user_content *) {
+    color: var(--gesus-muted) !important;
+  }
+  &
+    :is(
+      a[href],
+      #section-tabs a,
+      .ic-DashboardCard__action,
+      .ui-button-link,
+      .Button--link,
+      .btn-link,
+      .ic-DashboardCard__header-title a
+    ):not(
+      .ic-app-header *,
+      #header *,
+      .btn,
+      .Button,
+      .ui-button,
+      .user_content *,
+      [role="button"],
+      .label,
+      .badge,
+      .fc-event,
+      .fc-event *
+    ) {
+    color: var(--gesus-accent) !important;
+  }
+  &
+    :is(
+      #section-tabs a.active,
+      #section-tabs a:hover,
+      #section-tabs [aria-current="page"],
+      .list-view a:hover,
+      .list-view a.active,
+      #breadcrumbs a:hover
+    ) {
+    color: var(--gesus-ink) !important;
+    border-color: var(--gesus-accent) !important;
+    background-color: var(--gesus-soft) !important;
+    border-radius: 0 var(--gesus-action-radius) var(--gesus-action-radius) 0;
+  }
+  &
+    :is(
+      #header.ic-app-header,
+      .ic-app-header,
+      .ic-app-header__main-navigation,
+      .ic-app-header__secondary-navigation,
+      .ic-app-header__menu-list,
+      .ic-app-header__logomark-container,
+      .ic-app-header__menu-list-item
+    ) {
+    background-color: var(--gesus-rail) !important;
+    color: var(--gesus-rail-ink) !important;
+  }
+  & .ic-app-header :is(a, button, .ic-app-header__menu-list-link) {
+    color: var(--gesus-rail-ink) !important;
+  }
+  &
+    .ic-app-header
+    :is(
+      .ic-app-header__menu-list-item--active .ic-app-header__menu-list-link,
+      [aria-current="page"],
+      .ic-app-header__menu-list-link:hover,
+      .ic-app-header__menu-list-link:focus
+    ) {
+    background: var(--gesus-soft) !important;
+    color: var(--gesus-accent) !important;
+  }
+  &
+    .ic-app-header
+    .ic-app-header__menu-list-link
+    :is(.menu-item__text, svg, svg path:not([fill="none"])) {
+    color: inherit !important;
+    fill: currentColor !important;
+  }
+  &
+    :is(
+      .ic-DashboardCard,
+      .ui-dialog,
+      .ui-dialog-titlebar,
+      .ui-dialog-content,
+      .ui-dialog-buttonpane,
+      .ui-tabs-panel,
+      .popover,
+      .popover-content,
+      .dropdown-menu,
+      .ui-menu,
+      .ui-menu-item,
+      .ui-widget-content,
+      .ui-widget-header,
+      .ui-datepicker,
+      .tray-with-space-for-global-nav,
+      .ic-notification,
+      .message-list,
+      .message-detail,
+      .discussion-section,
+      .context_module,
+      .item-group-container,
+      .item-group-condensed,
+      .ig-list,
+      .ig-row,
+      .ig-header,
+      .context_module_item,
+      .module-item,
+      .stream_header,
+      .stream-details,
+      .activity-stream,
+      .communication_message,
+      .assignment-list,
+      .submission-details,
+      .student_assignment,
+      .quiz-header,
+      #grades_summary,
+      #student-grades-right-content,
+      .ic-Table,
+      .table,
+      .well,
+      .form-actions,
+      .box-content,
+      .header-bar,
+      .header-bar-outer-container,
+      .item-group-container .ig-header,
+      .content-box,
+      .content-box-mini,
+      .ic-Login__container,
+      [role="dialog"],
+      [role="listbox"],
+      [role="menu"],
+      [role="tooltip"],
+      [data-position-content],
+      [data-testid="tray-layout"],
+      .fc-view
+    ) {
+    background-color: var(--gesus-card) !important;
+    color: var(--gesus-ink) !important;
+    border-color: var(--gesus-edge) !important;
+    text-shadow: none !important;
+  }
+  &
+    :is(
+      .ui-widget-header,
+      .ui-dialog-titlebar,
+      .ig-header,
+      .ui-tabs-nav,
+      .ui-tabs-tab,
+      .ui-widget-content .ui-state-default,
+      .header-bar,
+      .ui-datepicker-header,
+      .ui-menu-item:hover,
+      .ic-item-row:hover,
+      .ic-Table thead tr,
+      #grades_summary .group_total,
+      .table.table-striped tr:nth-child(odd) td,
+      .table thead th,
+      .fc-today,
+      .fc-toolbar,
+      .ig-row:hover,
+      .fc-list-heading td
+    ) {
+    background: var(--gesus-surface) !important;
+    color: var(--gesus-ink) !important;
+    border-color: var(--gesus-edge) !important;
+  }
+  &
+    :is(
+      .table,
+      .ic-Table,
+      #grades_summary,
+      .grading_box,
+      .ic-DashboardCard__box,
+      .item-group-container,
+      .context_module,
+      #discussion_container,
+      .stream_header,
+      .stream-details,
+      .assignment_list,
+      .module-sequence-footer,
+      .ui-tabs,
+      .ic-Layout-contentMain
+    )
+    :is(th, td, tr, tbody, li, hr, ul, header, section, footer, fieldset):not(
+      .user_content *
+    ) {
+    border-color: var(--gesus-edge) !important;
+  }
+  &
+    :is(.table, .ic-Table, #grades_summary, .ui-datepicker, .fc-view)
+    :is(th, td, tr):not(
+      .user_content *,
+      .fc-event *,
+      .fc-today,
+      .selected,
+      .success,
+      .error,
+      .warning,
+      .alert
+    ) {
+    background-color: transparent !important;
+    color: var(--gesus-ink) !important;
+  }
+  & :is(.table, .ic-Table, #grades_summary) tbody tr:hover,
+  &
+    :is(
+      .ui-tabs-active,
+      .ui-state-active,
+      .ui-state-hover,
+      .ig-row.selected,
+      .menu-item:hover
+    ) {
+    background-color: var(--gesus-soft) !important;
+  }
+  &
+    :is(
+      .btn,
+      .Button,
+      button.btn,
+      .ui-button,
+      .ui-button.ui-state-default,
+      .ic-Action-header__Primary .btn,
+      .button-sidebar-wide,
+      .element_toggler.btn,
+      input[type="submit"],
+      input[type="button"],
+      .fc-button,
+      .btn-group .btn
+    ):not(
+      .ic-app-header *,
+      .user_content *,
+      .btn-link,
+      .Button--link,
+      .btn-danger,
+      .Button--danger,
+      .btn-success,
+      .Button--success
+    ) {
+    background: var(--gesus-surface) !important;
+    color: var(--gesus-ink) !important;
+    border-color: var(--gesus-edge) !important;
+    border-radius: var(--gesus-action-radius);
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  &
+    :is(
+      .btn.btn-primary,
+      .Button.Button--primary,
+      .ui-button.ui-button--primary,
+      button.btn.btn-primary,
+      input[type="submit"].btn-primary,
+      .ui-priority-primary,
+      .fc-button-active
+    ):not(.user_content *) {
+    background: var(--gesus-accent) !important;
+    border-color: var(--gesus-accent) !important;
+    color: var(--gesus-on) !important;
+  }
+  &
+    :is(.btn, .Button, .ui-button, .fc-button):not(
+      .user_content *,
+      .ic-app-header *
+    ):enabled:hover {
+    outline: 1px solid var(--gesus-accent);
+  }
+  &
+    :is(
+      select,
+      textarea,
+      input:not(
+        [type="submit"],
+        [type="button"],
+        [type="checkbox"],
+        [type="radio"],
+        [type="range"],
+        [type="color"],
+        [type="hidden"]
+      ),
+      .ic-Input,
+      .ic-Select,
+      .ic-TextInput
+    ):not(.user_content *, .tox *) {
+    color: var(--gesus-ink) !important;
+    background-color: var(--gesus-card) !important;
+    border-color: color-mix(
+      in srgb,
+      var(--gesus-muted) 65%,
+      var(--gesus-card)
+    ) !important;
+    text-shadow: none !important;
+  }
+  & :is(input, textarea)::placeholder {
+    color: var(--gesus-muted) !important;
+  }
+  & :is(input, textarea, select, button, a):focus-visible {
+    outline-color: var(--gesus-accent) !important;
+  }
+  &
+    :is(.text-success, .graded, .icon-check, .icon-complete):not(
+      .user_content *,
+      .btn *,
+      .Button *
+    ) {
+    color: var(--gesus-green) !important;
+  }
+  &
+    :is(
+      .text-error,
+      .error-message,
+      .text-danger,
+      .ic-Form-message--error,
+      .late_policy_status
+    ):not(.user_content *) {
+    color: var(--gesus-danger) !important;
+  }
+}
+html[data-gesus-canvas="dark"] {
+  & :is(.user_content, .show-content, .discussion_entry, .message-body) {
+    color: var(--gesus-ink);
+  }
+  &
+    :is(.user_content, .show-content, .discussion_entry, .message-body)
+    a:not([style], .btn, .Button) {
+    color: var(--gesus-accent);
+  }
+  &
+    :is(.user_content, .show-content, .discussion_entry, .message-body)
+    :is(pre, code):not([style]) {
+    background-color: var(--gesus-surface);
+    color: var(--gesus-ink);
+  }
+  &
+    :is(.user_content, .show-content, .discussion_entry, .message-body)
+    :is(
+      [style*="background-color: white" i],
+      [style*="background-color: #fff" i],
+      [style*="background-color: rgb(255, 255, 255)"]
+    ) {
+    background-color: var(--gesus-card) !important;
+    color: var(--gesus-ink) !important;
+  }
+  &
+    :is(.user_content, .show-content, .discussion_entry, .message-body)
+    :is(
+      [style*="color: black" i],
+      [style*="color: #000" i],
+      [style*="color: rgb(0, 0, 0)"]
+    ):not([style*="background" i]) {
+    color: var(--gesus-ink) !important;
+  }
+}

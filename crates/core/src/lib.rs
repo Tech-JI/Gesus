@@ -82,11 +82,115 @@ pub struct Widget {
     pub split: u8,
     pub enabled: bool,
 }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebReader {
+    pub mode: String,
+    pub brightness: u8,
+    pub contrast: u8,
+    pub sepia: u8,
+    pub skip_dark: bool,
+    /// Per-host overrides only. Never retain a path, query, credentials or port.
+    pub sites: std::collections::BTreeMap<String, bool>,
+}
+impl Default for WebReader {
+    fn default() -> Self {
+        Self {
+            mode: "auto".into(),
+            brightness: 100,
+            contrast: 100,
+            sepia: 0,
+            skip_dark: true,
+            sites: Default::default(),
+        }
+    }
+}
+impl WebReader {
+    fn validate(&mut self) {
+        if !matches!(self.mode.as_str(), "auto" | "always" | "off") {
+            self.mode = "auto".into();
+        }
+        self.brightness = self.brightness.clamp(75, 120);
+        self.contrast = self.contrast.clamp(75, 125);
+        self.sepia = self.sepia.min(60);
+        let mut count = 0;
+        self.sites.retain(|host, _| {
+            if count >= 256
+                || host.len() > 253
+                || host.is_empty()
+                || !Url::parse(&format!("https://{host}/"))
+                    .is_ok_and(|u| u.host_str() == Some(host.as_str()))
+            {
+                return false;
+            }
+            count += 1;
+            true
+        });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CanvasDesign {
+    pub accent: String,
+    pub cover: String,
+    pub grades: String,
+    pub search: bool,
+    pub card_tasks: bool,
+    pub course_plan: bool,
+    pub progress: String,
+    pub week_start: String,
+    pub group_dates: bool,
+}
+
+impl Default for CanvasDesign {
+    fn default() -> Self {
+        Self {
+            accent: "browser".into(),
+            cover: "course".into(),
+            grades: "always".into(),
+            search: true,
+            card_tasks: true,
+            course_plan: true,
+            progress: "ring".into(),
+            week_start: "monday".into(),
+            group_dates: false,
+        }
+    }
+}
+
+impl CanvasDesign {
+    fn validate(&mut self) {
+        for (value, allowed) in [
+            (
+                &mut self.accent,
+                &["browser", "sage", "apricot", "iris"][..],
+            ),
+            (&mut self.cover, &["course", "pattern", "compact"]),
+            (&mut self.grades, &["always", "hover", "hidden"]),
+            (&mut self.progress, &["ring", "bar", "text"]),
+            (&mut self.week_start, &["monday", "sunday", "rolling"]),
+        ] {
+            if !allowed.contains(&value.as_str()) {
+                *value = allowed[0].into();
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub schema: u32,
     pub theme: String,
+    pub accent_color: String,
+    pub appearance_style: String,
+    pub background: String,
+    pub web_reader: WebReader,
+    pub canvas_theme: bool,
+    pub canvas_photo: String,
+    pub toolbar_buttons: Vec<String>,
+    pub search_suggestions: bool,
     pub font_size: u8,
     pub tabs: Dock,
     pub toolbar: Dock,
@@ -107,6 +211,8 @@ pub struct Preferences {
     pub auto_update_check: bool,
     pub campus_consent: Option<bool>,
     pub canvas_auto_sync: bool,
+    pub canvas_plus: bool,
+    pub canvas_design: CanvasDesign,
     pub canvas_dashboard: bool,
     pub canvas_grades: bool,
     pub media_tools: bool,
@@ -204,6 +310,16 @@ impl Default for Preferences {
         Self {
             schema: 1,
             theme: "system".into(),
+            accent_color: "#275ec5".into(),
+            appearance_style: "classic".into(),
+            background: "plain".into(),
+            web_reader: WebReader::default(),
+            canvas_theme: true,
+            canvas_photo: String::new(),
+            toolbar_buttons: ["forward", "home", "addons", "downloads", "account"]
+                .map(String::from)
+                .into(),
+            search_suggestions: false,
             font_size: 16,
             tabs: Dock::default(),
             toolbar: Dock::default(),
@@ -256,6 +372,8 @@ impl Default for Preferences {
             auto_update_check: true,
             campus_consent: None,
             canvas_auto_sync: true,
+            canvas_plus: true,
+            canvas_design: CanvasDesign::default(),
             canvas_dashboard: true,
             canvas_grades: true,
             media_tools: true,
@@ -301,6 +419,49 @@ impl Preferences {
         self.font_size = self.font_size.clamp(14, 20);
         if !["light", "dark", "system"].contains(&self.theme.as_str()) {
             self.theme = "system".into();
+        }
+        if self.accent_color.len() != 7
+            || !self.accent_color.starts_with('#')
+            || !self.accent_color.as_bytes()[1..]
+                .iter()
+                .all(u8::is_ascii_hexdigit)
+        {
+            self.accent_color = "#275ec5".into();
+        }
+        self.accent_color.make_ascii_lowercase();
+        if !matches!(
+            self.appearance_style.as_str(),
+            "classic" | "soft" | "compact"
+        ) {
+            self.appearance_style = "classic".into();
+        }
+        if !matches!(
+            self.background.as_str(),
+            "plain" | "grid" | "glow" | "waves" | "photo"
+        ) {
+            self.background = "plain".into();
+        }
+        self.web_reader.validate();
+        self.canvas_design.validate();
+        if self.canvas_photo.len() > 36 {
+            self.canvas_photo.clear();
+        }
+        let mut buttons = std::collections::HashSet::new();
+        self.toolbar_buttons.retain(|v| {
+            matches!(
+                v.as_str(),
+                "forward"
+                    | "home"
+                    | "addons"
+                    | "downloads"
+                    | "account"
+                    | "bookmarks"
+                    | "history"
+                    | "reading"
+            ) && buttons.insert(v.clone())
+        });
+        if !matches!(self.search_engine.as_str(), "bing" | "google" | "baidu") {
+            self.search_engine = "bing".into();
         }
         if !["zh-CN", "en-US"].contains(&self.language.as_str()) {
             self.language = "zh-CN".into();
@@ -562,6 +723,11 @@ pub fn normalize_url(value: &str, search: &str) -> Result<String> {
             return Ok(u);
         }
     }
+    search_url(s, search)
+}
+
+/// Selections and suggested terms must always be searched, even if they look like URLs.
+pub fn search_url(s: &str, search: &str) -> Result<String> {
     let base = match search {
         "google" => "https://www.google.com/search",
         "baidu" => "https://www.baidu.com/s",
@@ -613,8 +779,15 @@ mod tests {
     fn built_ins_migrate_without_enabling_automatic_sign_in() {
         let mut p: Preferences = serde_json::from_str("{}").unwrap();
         p.validate().unwrap();
-        assert!(p.canvas_dashboard && p.canvas_grades && p.media_tools);
-        assert!(!p.quick_login);
+        assert!(
+            p.canvas_plus
+                && p.canvas_dashboard
+                && p.canvas_grades
+                && p.canvas_theme
+                && p.media_tools
+        );
+        assert!(!p.quick_login && !p.search_suggestions);
+        assert!(p.canvas_photo.is_empty());
         assert_eq!(
             p.quick_login_sites,
             ["academics", "bpm", "canvas", "degree"]
@@ -626,6 +799,56 @@ mod tests {
             serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
         assert!(restored.quick_login);
         assert_eq!(restored.quick_login_sites, ["bpm", "latex"]);
+    }
+
+    #[test]
+    fn canvas_plus_keeps_the_two_previous_choices() {
+        for (dashboard, grades) in [(false, true), (true, false), (false, false)] {
+            let mut p: Preferences = serde_json::from_value(serde_json::json!({
+                "canvas_dashboard":dashboard, "canvas_grades":grades
+            }))
+            .unwrap();
+            p.validate().unwrap();
+            p.canvas_plus = false;
+            p.canvas_design.progress = "bar".into();
+            p.validate().unwrap();
+            let stored: Preferences =
+                serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
+            assert!(!stored.canvas_plus);
+            assert_eq!(
+                (stored.canvas_dashboard, stored.canvas_grades),
+                (dashboard, grades)
+            );
+            assert_eq!(stored.canvas_design.progress, "bar");
+            assert_eq!(stored.web_reader, WebReader::default());
+        }
+    }
+
+    #[test]
+    fn appearance_and_site_rules_accept_only_supported_values() {
+        let mut p: Preferences = serde_json::from_value(serde_json::json!({
+            "accent_color":"#fff;display:none", "appearance_style":"tiny", "background":"url(foo)",
+            "toolbar_buttons":["back", "history", "history", "home", "custom"],
+            "canvas_design":{"accent":"url(foo)", "grades":"public", "cover":"photo", "week_start":"friday"},
+            "web_reader":{"mode":"unknown", "brightness":253, "contrast":0, "sepia":99,
+                "sites":{"news.example.org":false, "bar.org/path":true,"name@example.org":true, "example.org:88":false,"":false}}
+        })).unwrap();
+        p.validate().unwrap();
+        assert_eq!(p.accent_color, "#275ec5");
+        assert_eq!(p.appearance_style, "classic");
+        assert_eq!(p.background, "plain");
+        assert_eq!(p.toolbar_buttons, ["history", "home"]);
+        assert_eq!(p.canvas_design, CanvasDesign::default());
+        let reader = p.web_reader;
+        assert_eq!(reader.mode, "auto");
+        assert_eq!(
+            (reader.brightness, reader.contrast, reader.sepia),
+            (120, 75, 60)
+        );
+        assert_eq!(
+            reader.sites,
+            [("news.example.org".to_string(), false)].into()
+        );
     }
 
     #[test]

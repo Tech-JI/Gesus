@@ -14,10 +14,9 @@ const providers = [
 
 export function syncAddonSettings(p: Preferences) {
   const sites = document.querySelector<HTMLFieldSetElement>("#login-sites");
-  if (!sites) return;
-  sites.disabled = !p.quick_login;
+  if (sites) sites.disabled = !p.quick_login;
   for (const input of document.querySelectorAll<HTMLInputElement>(
-    ".addon input[data-pref], #login-sites input",
+    ".addon input[data-pref], #login-sites input, [data-pref='canvas_plus']",
   )) {
     const site = input.dataset.loginSite;
     const checked = site
@@ -28,17 +27,17 @@ export function syncAddonSettings(p: Preferences) {
 }
 export function addonSettings(p: Preferences) {
   const toggle = (
-    key: "canvas_dashboard" | "canvas_grades" | "media_tools" | "quick_login",
+    key: "media_tools" | "quick_login",
     name: string,
     desc: string,
     ico: string,
   ) =>
     `<label class="browser-setting addon"><span class="addon-icon">${icon(ico)}</span><span><b>${name}</b><small>${desc}</small></span>
     <input type="checkbox" role="switch" data-pref="${key}" ${p[key] ? "checked" : ""}></label>`;
-  return `<h2>Canvas</h2>
-    ${toggle("canvas_dashboard", tr("课程总览", "Course dashboard"), tr("在 Canvas 首页搜索、置顶课程，查看本周计划和最近反馈。", "Search and pin courses, review the week and see recent feedback on Canvas."), "courses")}
-    ${toggle("canvas_grades", tr("等级线与成绩试算", "Grading scale & estimates"), tr("在成绩页列出课程提供的等级线，计算离上一档还差多少。", "See published cutoffs and the gap to the next grade on each Grades page."), "grade")}
-    ${p.campus_consent === false ? `<button class="textbutton" data-action="campus-privacy">${tr("启用校园服务以读取课程总览", "Enable campus services for the course dashboard")}${icon("chevron")}</button>` : ""}
+  return `<h2>${tr("课程与学习", "Courses")}</h2>
+    <div class="browser-setting addon addon-detail">
+    <button data-settings-open="canvas"><span class="addon-icon">${icon("courses")}</span><span><b>Canvas Plus</b><small>${tr("课程总览、待办、等级线与外观", "Dashboard, tasks, grading scale and appearance")}</small></span>${icon("chevron")}</button>
+    <input aria-label="Canvas Plus" type="checkbox" role="switch" data-pref="canvas_plus" ${p.canvas_plus ? "checked" : ""}></div>
     <h2>${tr("网页媒体", "Web media")}</h2>
     ${toggle("media_tools", tr("媒体工具", "Media tools"), tr("点击工具栏拼图，查看音视频、调节倍速、下载或定时抽帧。", "Use the puzzle icon for playback speed, downloads and frame exports."), "media")}
     <h2>jAccount</h2>
@@ -57,7 +56,6 @@ export function currentCourse(url: string) {
 }
 export function extensionList(p: Preferences, url: string) {
   const web = /^https?:\/\//.test(url);
-  const course = currentCourse(url);
   const items: string[] = [];
   function row(
     key: string,
@@ -84,25 +82,13 @@ export function extensionList(p: Preferences, url: string) {
       ),
       "media",
     );
-  if (p.canvas_dashboard)
+  if (p.canvas_plus)
     row(
-      "canvas_dashboard",
+      "canvas_plus",
       "courses",
-      tr("Canvas 课程总览", "Canvas dashboard"),
-      p.campus_consent === false
-        ? tr("需启用校园服务", "Requires campus services")
-        : tr("打开 Canvas 首页", "Open Canvas"),
-      p.campus_consent === false ? undefined : "canvas",
-    );
-  if (p.canvas_grades)
-    row(
-      "canvas_grades",
-      "grade",
-      tr("等级线与成绩试算", "Grading scale & estimates"),
-      course
-        ? tr("查看当前课程成绩", "View grades for this course")
-        : tr("从课程列表选择一门课", "Choose a course in Canvas"),
-      "grades",
+      "Canvas Plus",
+      tr("总览、待办、等级线与外观", "Courses, tasks, grades & style"),
+      "canvas-plus",
     );
   if (!web && p.media_tools)
     row(

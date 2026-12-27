@@ -30,6 +30,7 @@ cookie = "0.18.4"
 regex = "1"
 scraper = { version="0.24", default-features=false }
 tempfile = "3.27"
+arboard = "3.6.1"
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader"] }
 cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }

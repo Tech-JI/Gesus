@@ -300,6 +300,21 @@ impl Engine {
     pub(super) fn ui_command(&mut self, c: &Command, id: u32) -> bool {
         let mut result = json!({"ok":true});
         match c.method.as_str() {
+            "appearance.photo" if !c.external && !self.bridge.private => {
+                if let Some(data) = c.params["data"].as_str() {
+                    match self.photo.replace(&self.bridge.profile, data) {
+                        Ok(()) => {
+                            if self.prefs.background == "photo" {
+                                self.refresh_canvas_addons();
+                            }
+                            result = json!({"photo_id":self.photo.id});
+                        }
+                        Err(error) => result = json!({"error":error.to_string()}),
+                    }
+                } else {
+                    result = json!({"photo_id":self.photo.id,"data":self.photo.data});
+                }
+            }
             "preferences.patch" if !c.external => {
                 let mut value = serde_json::to_value(&self.prefs).unwrap();
                 if let (Some(target), Some(patch)) = (value.as_object_mut(), c.params.as_object()) {

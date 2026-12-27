@@ -516,6 +516,10 @@ export function accountStatus(status?: string) {
 }
 export function shortcutLabel(keys: string) {
   if (!navigator.platform.startsWith("Mac")) return keys;
+  if (keys === "Ctrl+H") return "⌘Y";
+  if (keys === "Ctrl+J") return "⇧⌘J";
+  if (keys === "Ctrl+Shift+O") return "⌥⌘B";
+  if (keys === "Ctrl+Shift+I") return "⌥⌘I";
   return keys
     .replace("Ctrl+Shift+", "⇧⌘")
     .replace("Ctrl+", "⌘")

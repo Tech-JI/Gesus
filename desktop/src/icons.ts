@@ -1,4 +1,10 @@
 const paths: Record<string, string> = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  moon: '<path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/>',
+  image:
+    '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 3 3 3-4 6 6"/><circle cx="9" cy="9" r="1.2"/>',
+  palette:
+    '<path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 1.8-3c-1-2 .1-3.5 2.2-3.5h1A4 4 0 0 0 21 10c-.7-4-4.5-7-9-7Z"/><path d="M7.1 12h.1M9 8h.1M13 7h.1M17 10h.1" stroke-width="2.6"/>',
   courses: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
   grade:
     '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/>',

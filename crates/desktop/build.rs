@@ -34,7 +34,7 @@ fn main() {
         });
     println!("cargo:rerun-if-changed={}", base.display());
     assert!(
-        base.join("index.html").is_file(),
+        base.join("index.html").is_file() && base.join("gesus-reader.js").is_file(),
         "Build the UI first: npm run build --prefix desktop"
     );
     println!("cargo:rerun-if-env-changed=GC_RELEASE_REPOSITORY");

@@ -22,7 +22,7 @@ def ui_stamp(ui: Path) -> str:
     digest = hashlib.sha256()
     paths = [ui.parent / ".node-version", ui / "node_modules/.package-lock.json"]
     paths.extend(p for p in ui.iterdir() if p.is_file())
-    for directory in ("src", "public", "dist"):
+    for directory in ("src", "public", "dist", "tools"):
         paths.extend(p for p in (ui / directory).rglob("*") if p.is_file())
     for path in sorted(paths):
         digest.update(path.relative_to(ui.parent).as_posix().encode() + b"\0")

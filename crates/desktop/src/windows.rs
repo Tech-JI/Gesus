@@ -11,6 +11,7 @@ pub(super) struct WindowState {
     active: u32,
     bounds: Viewport,
     tab_bar: Rect,
+    address_bar: Rect,
     tab_rects: Vec<(u32, Rect)>,
     popup: Option<ui::Popup>,
     find_result: Json,
@@ -27,6 +28,7 @@ impl Default for WindowState {
             active: 0,
             bounds: Viewport::default(),
             tab_bar: Rect::default(),
+            address_bar: Rect::default(),
             tab_rects: vec![],
             popup: None,
             find_result: json!({"count":0,"active":0}),
@@ -66,6 +68,7 @@ impl Engine {
             active: self.active,
             bounds: self.bounds.clone(),
             tab_bar: self.tab_bar.clone(),
+            address_bar: self.address_bar.clone(),
             tab_rects: self.tab_rects.clone(),
             popup: self.popup.take(),
             find_result: std::mem::take(&mut self.find_result),
@@ -91,6 +94,7 @@ impl Engine {
         self.active = next.active;
         self.bounds = next.bounds;
         self.tab_bar = next.tab_bar;
+        self.address_bar = next.address_bar;
         self.tab_rects = next.tab_rects;
         self.popup = next.popup;
         self.find_result = next.find_result;

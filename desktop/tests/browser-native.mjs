@@ -1,3 +1,11 @@
+import { appearanceNative } from "./fixtures/appearance-native.mjs";
+import {
+  mixedHistory,
+  tabsAndAddress,
+  onlineSuggestions,
+} from "./fixtures/navigation.mjs";
+import { checkReader } from "./fixtures/reader-native.mjs";
+import { macEditingChecks, photo } from "./fixtures/mac-editing.mjs";
 import { tabMenuChecks, downloadChecks } from "./fixtures/browser-checks.mjs";
 import { checkConsentTyping, checkMenuExit } from "./fixtures/mac-windows.mjs";
 import { chromium } from "playwright-core";
@@ -14,6 +22,19 @@ const downloads = join(profile, "test-downloads");
 await mkdir(downloads);
 let origin;
 const mock = createServer((req, res) => {
+  if (req.url === "/redirect") {
+    res.writeHead(302, { Location: "/third" });
+    res.end();
+    return;
+  }
+  if (req.url === "/photo.png") {
+    res.writeHead(200, {
+      "Content-Type": "image/png",
+      "Cache-Control": "public,max-age=60",
+    });
+    res.end(photo);
+    return;
+  }
   if (req.url.startsWith("/file")) {
     res.writeHead(200, {
       "Content-Type": "application/octet-stream",
@@ -111,6 +132,11 @@ async function launch() {
       return false;
     }
   }, "launch");
+  // Playwright resets download interception on every CDP connection, including restarts.
+  const downloadSession = await browser.newBrowserCDPSession();
+  await downloadSession.send("Browser.setDownloadBehavior", {
+    behavior: "default",
+  });
   shell = await waitForShell(browser, {
     acceptCampus: process.platform !== "darwin",
   });
@@ -198,10 +224,6 @@ try {
     "web",
   );
   await web.locator("#hit").waitFor();
-  const downloadSession = await browser.newBrowserCDPSession();
-  await downloadSession.send("Browser.setDownloadBehavior", {
-    behavior: "default",
-  });
   await until(
     async () =>
       (await shell.locator("#tabs .tab.active").getAttribute("data-tab")) ===
@@ -514,6 +536,22 @@ try {
     }),
     "secure recording",
   );
+  await appearanceNative({ api, browser, shell, until, context });
+  await mixedHistory({ api, until, shell, context, origin });
+  await tabsAndAddress({ api, until, shell, context, origin, popup, click });
+  await onlineSuggestions({ api, until, shell });
+  await checkReader({ api, until, shell, click, context, origin, popup });
+  if (process.platform === "darwin")
+    await macEditingChecks({
+      api,
+      until,
+      shell,
+      click,
+      context,
+      origin,
+      downloads,
+      popup,
+    });
   assert.deepEqual(errors, []);
   await stop();
 } finally {

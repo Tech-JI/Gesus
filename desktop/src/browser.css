@@ -1440,3 +1440,23 @@ body[data-surface="downloads"] .file-icon .ui-icon {
   border-top: 1px solid var(--edge);
   padding-top: 14px;
 }
+.share-qr {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.share-qr svg {
+  display: block;
+  width: min(100%, 272px);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 12px auto;
+  background: white;
+  border-radius: var(--radius);
+}
+
+.share-source {
+  max-height: 8rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

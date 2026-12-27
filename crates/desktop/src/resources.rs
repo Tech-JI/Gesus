@@ -3,15 +3,25 @@ use super::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 pub(super) enum Read {
     Standard,
+    Image(u32, u64, i32),
     Enable(u32, Option<String>, usize),
     Tree(u32, Option<String>, usize),
     Content(usize),
 }
 pub(super) fn complete(e: &mut Engine, p: Pending, success: bool, value: Json) {
+    if let Read::Image(tab, revision, command) = p.read {
+        let source = value["result"]["value"]
+            .as_str()
+            .filter(|_| success)
+            .unwrap_or_default();
+        navigation::finish_hit(tab, revision, command, source);
+        return;
+    }
     let answer = if !success || !value["exceptionDetails"].is_null() {
         json!({"error":value["message"].as_str().unwrap_or("页面不可用或内容已过期，请重新读取页面。")})
     } else {
         match p.read {
+            Read::Image(..) => unreachable!(),
             Read::Enable(tab, key, offset) => {
                 e.read_cdp(
                     tab,

@@ -119,7 +119,7 @@ wrap_dialog_handler! {pub(super) struct TestFileDialog;impl DialogHandler{
  }
 }}
 wrap_life_span_handler! {pub(super) struct NativeLife;impl LifeSpanHandler{
- fn on_before_popup(&self,browser:Option<&mut Browser>,_frame:Option<&mut Frame>,_popup_id:i32,target:Option<&CefString>,_name:Option<&CefString>,_disposition:WindowOpenDisposition,_gesture:i32,_features:Option<&PopupFeatures>,_info:Option<&mut WindowInfo>,_client:Option<&mut Option<Client>>,_settings:Option<&mut BrowserSettings>,_extra:Option<&mut Option<DictionaryValue>>,_access:Option<&mut i32>)->i32{navigation::chrome_popup(browser,target)}
+ fn on_before_popup(&self,browser:Option<&mut Browser>,_frame:Option<&mut Frame>,_popup_id:i32,target:Option<&CefString>,_name:Option<&CefString>,_disposition:WindowOpenDisposition,_gesture:i32,_features:Option<&PopupFeatures>,_info:Option<&mut WindowInfo>,_client:Option<&mut Option<Client>>,_settings:Option<&mut BrowserSettings>,_extra:Option<&mut Option<DictionaryValue>>,_access:Option<&mut i32>)->i32{navigation::chrome_popup(browser,target,_disposition)}
 
  fn on_after_created(&self,browser:Option<&mut Browser>){BROWSER_COUNT.fetch_add(1,std::sync::atomic::Ordering::SeqCst);if let Some(browser)=browser{with_engine(|e|{e.native_windows.insert(browser.identifier(),browser.clone());});}}
  fn on_before_close(&self,browser:Option<&mut Browser>){if let Some(browser)=browser{with_engine(|e|{e.native_windows.remove(&browser.identifier());});}
