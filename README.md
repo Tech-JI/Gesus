@@ -24,7 +24,7 @@ Screenshots use sample data. [Second classroom](docs/screenshots/activities.png)
 
 Open **Settings → Appearance** for light, dark or system mode, accent colours, backgrounds and toolbar buttons. [Dark web pages](docs/built-ins.md#dark-web-pages) follows the browser theme by default. The browser menu lets you make exceptions for individual sites.
 
-Click the puzzle icon and choose [**Canvas Plus**](docs/built-ins.md#canvas-plus) for course cards, the weekly planner and grade estimates. The scale appears when the course publishes its cutoffs. [**Booking Plus**](docs/built-ins.md#booking-plus) compares GC meeting rooms and lab workstations and opens the college’s frequent participant picker. Choose [**Manage built-ins**](docs/built-ins.md) to configure Canvas, Booking Plus, jAccount shortcuts and media tools, or **Manage Chrome extensions** for installed extensions. On a web page, choose **Media tools** to change playback speed, download media or export frames as a ZIP.
+Click the puzzle icon and choose [**Canvas Plus**](docs/built-ins.md#canvas-plus) for course cards, the weekly planner and grade estimates. The scale appears when the course publishes its cutoffs. [**Booking Plus**](docs/built-ins.md#booking-plus) compares GC meeting rooms and lab workstations, opens the college’s frequent participant picker and locates free SJTU library seats on the original floor plan. Choose [**Manage built-ins**](docs/built-ins.md) to configure Canvas, Booking Plus, jAccount shortcuts and media tools, or **Manage Chrome extensions** for installed extensions. On a web page, choose **Media tools** to change playback speed, download media or export frames as a ZIP.
 
 ## Running from source
 

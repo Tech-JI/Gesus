@@ -1,6 +1,6 @@
 # Built-in extensions
 
-Click the puzzle icon in a regular window to see enabled tools. Choose **Canvas Plus** to customize Canvas, **Booking Plus** to find a room or lab, or **Media tools** on a page with a player. Select a Chrome extension to view its details.
+Click the puzzle icon in a regular window to see enabled tools. Choose **Canvas Plus** to customize Canvas, **Booking Plus** to find a room, lab or library seat, or **Media tools** on a page with a player. Select a Chrome extension to view its details.
 
 - **Manage built-ins** opens **Settings → Built-in extensions** (`gc://settings/addons`). Canvas Plus, Booking Plus and media tools are enabled by default. Quick sign-in is off.
 - **Manage Chrome extensions** opens the Chromium extension manager.
@@ -16,13 +16,15 @@ Open **Canvas Plus** from the puzzle menu or select its name under **Manage buil
 
 ## Booking Plus
 
-Choose **Booking Plus** in the puzzle menu or open `gc://settings/booking` in a regular window. The [GC meeting rooms](https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks) and [GC lab schedule](https://labbooking.gc.sjtu.edu.cn/v6/booking/lab) have separate switches. Choose a default duration, show only free resources, or put favourites first.
+Choose **Booking Plus** in the puzzle menu or open `gc://settings/booking` in a regular window. [GC meeting rooms](https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks), [GC lab schedule](https://labbooking.gc.sjtu.edu.cn/v6/booking/lab) and [SJTU library seats](https://libseat.sjtu.edu.cn/#/ic/home) have separate switches. For rooms and labs, choose a default duration, show only free resources, or put favourites first.
 
 - **Find a time** by clicking or dragging on the schedule. Adjust either end in 15-minute steps. Choose another row to compare the same interval, or move to the next gap after a conflict. Filter rooms by capacity and equipment. Expand a lab to choose an individual station.
 - **Frequent participants** opens the college’s own list. Select people, confirm them in the picker and check the count on the form. **Continue** opens the original booking form directly. The subject carries over only when the site shows the expected resource, date and times and the field is empty.
+- **Library seats** shows current free counts by library, floor and area. Search across libraries or sort by free seats. Select an area and use the library’s date and time controls. Duration shortcuts use the available end times. The list beside the map reflects the selected interval, so its counts can differ from the home page.
+- **Find a seat** by number and filter by full or partial availability. Selecting a number highlights the original map. The floor plan follows the browser theme. Solid, split and hollow dots indicate free, partially free and occupied seats. Choose **Original plan** to see the original floor colours without losing your selection. **Details** opens the library’s own seat workflow. **Frequent seats** opens the library’s saved list. Check the rules and submit on the library site yourself.
 - **Original site** restores the full menu, calendar, resource details and management tools. Use it for selections outside the displayed range. Booking Plus keeps the original fields, editor, eligibility checks and approval process. Review the college’s latest availability and submit the form yourself.
 
-The view uses the schedule loaded on the page. If the calendar layout cannot be verified, the original site remains available. Favourites are stored in the current site’s local storage and may be shared by accounts using that browser profile. Booking Plus does not store a list of people or persist form drafts.
+The view uses the schedule loaded on the page. If the calendar layout cannot be verified, the original site remains available. Room and lab favourites are stored in the current site’s local storage and may be shared by accounts using that browser profile. Booking Plus does not store a list of people or persist form drafts.
 
 ## Dark web pages
 

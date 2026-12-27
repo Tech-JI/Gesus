@@ -115,4 +115,149 @@ export async function bookingNative(page, api) {
   await page.waitForURL(lab);
   await page.waitForTimeout(250);
   assert.equal(await host.count(), 0, "unrecognized grids must stay native");
+  await libraryNative(page, api);
+}
+
+// Only local HTML is served here, including the final form. A native dot
+// opens the form in this fixture so that we can detect accidental submits.
+async function libraryNative(page, api) {
+  const base = "https://libseat.sjtu.edu.cn/";
+  const html = `<!doctype html><meta charset="utf-8">
+<div id="app"><div class="container"><div class="wrap">
+<div class="navigation">
+ <button class="el-menu-item pleft20" onclick="show('commonSeat','common')">常用座位</button>
+ <div class="el-submenu pleft20"><div class="el-submenu__title"><span>主馆<span class="corner">(3/5)</span></span></div>
+ <div class="el-submenu pleft40"><div class="el-submenu__title"><span>二楼</span></div>
+ <button class="el-menu-item pleft60" onclick="show('seatPredetermine/36','map')"><span>B200<span class="corner">(1/3)</span></span></button>
+ <button class="el-menu-item pleft60 is-disabled"><span>C200<span class="corner">(2/2)</span></span></button>
+ </div></div>
+</div><div class="innerWrap">首页</div></div></div></div>
+<template id="map"><div class="seat"><section class="seatOperation"><div class="time-container">
+<div class="el-select"><input value="09:45"></div>
+<div class="el-select"><input id="end" value="10:45"><ul class="el-select-dropdown" hidden>
+<li class="el-select-dropdown__item selected">10:45</li>
+<li class="el-select-dropdown__item" onclick="extend(this)">11:45</li>
+<li class="el-select-dropdown__item is-disabled">12:45</li>
+</ul></div></div></section>
+<div class="seat-area"><div class="grid">
+<img alt="测试底图" width="150" height="32" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='32'%3E%3Crect width='150' height='32' fill='white'/%3E%3C/svg%3E">
+<button class="draggable green" title="LB2-M-056" onclick="document.querySelector('#application').hidden=false">056</button>
+<button class="draggable yellowGreen" title="LB2-M-057">057</button>
+<button class="draggable yellow" title="LB2-M-058">058</button>
+</div></div>
+<div class="status_wrapper"><span class="free">空闲中</span><span class="half_free">半空闲</span><span class="busy">使用中</span></div>
+</div></template>
+<template id="common"><div class="warp"><button id="saved">常用座位</button></div></template>
+<form class="el-dialog__wrapper" id="application" onsubmit="window.submitted=true;return false" hidden>
+<div class="el-dialog"><div class="el-dialog__header">申请预约</div>
+<input class="el-input__inner" id="form-time" value="10:45">
+<button type="submit">提交</button><button type="button" id="cancel" onclick="this.form.hidden=true">取消</button></div></form>
+<script>
+function show(path,template){
+  location.hash="/ic/"+path
+  document.querySelector('.navigation').nextElementSibling.replaceWith(document.getElementById(template).content.cloneNode(true))
+}
+function extend(item){
+  document.querySelector('#end').value=item.textContent
+  document.querySelector('.selected').classList.remove('selected')
+  item.classList.add('selected')
+  document.querySelector('.yellowGreen').className="draggable yellow"
+}
+</script>`;
+  await page.route(base + "**", (route) =>
+    route.fulfill({ contentType: "text/html;charset=utf-8", body: html }),
+  );
+  await page.goto(base + "#/ic/home");
+  const host = page.locator("#gesus-booking");
+  const side = page.locator("#gesus-library-seats");
+  const q = (sel) => host.locator(sel);
+  const seat = (sel) => side.locator(sel);
+  await q("#area-query").waitFor({ timeout: 5000 });
+  assert.equal(
+    await q("nav [aria-pressed=true]").getAttribute("data-url"),
+    "2",
+  );
+  await q("#sort").click();
+  assert(await q(".zone").first().isDisabled());
+  await q("#area-query").fill("B200");
+  assert.equal(await q(".zone").count(), 1);
+  await q(".zone").click();
+  const plan = page.locator(".grid > img");
+  const blend = () =>
+    plan.evaluate((img) => getComputedStyle(img).mixBlendMode);
+  await q("#plan-colors").waitFor();
+  assert.equal(await blend(), "multiply");
+  const dot = page.locator(".grid .green");
+  await api("preferences.patch", { theme: "dark" });
+  await page.locator("#gesus-booking[data-dark]").waitFor();
+  assert.equal(await blend(), "screen");
+  const bounds = await dot.boundingBox();
+  await q("#plan-colors").click();
+  assert.equal(await blend(), "normal");
+  assert.equal(
+    await plan.evaluate((img) => getComputedStyle(img).filter),
+    "none",
+  );
+  assert.deepEqual(await dot.boundingBox(), bounds);
+  await q("#plan-colors").click();
+  assert.equal(await blend(), "screen");
+  for (const [target, legend] of [
+    ["green", "free"],
+    ["yellowGreen", "half_free"],
+    ["yellow", "busy"],
+  ]) {
+    const symbol = (el, pseudo) => getComputedStyle(el, pseudo).background;
+    assert.equal(
+      await page.locator(".grid ." + target).evaluate(symbol, null),
+      await page
+        .locator(".status_wrapper ." + legend)
+        .evaluate(symbol, "::before"),
+    );
+  }
+  await api("preferences.patch", { theme: "light" });
+  await page.locator("#gesus-booking:not([data-dark])").waitFor();
+  assert.equal(await blend(), "multiply");
+  await seat("[data-status=partial]").click();
+  assert.equal(await seat("[data-seat]").innerText(), "057");
+  await seat("[data-status=all]").click();
+  assert.equal(await seat("[data-seat]").count(), 3);
+  assert(await seat('[data-length="3"]').isDisabled());
+  await seat('[data-length="2"]').click();
+  await seat('[data-length="2"][aria-pressed=true]').waitFor();
+  assert.equal(await page.locator("#end").inputValue(), "11:45");
+  assert.equal(await page.locator("#form-time").inputValue(), "10:45");
+  assert.equal(await seat("[data-status=partial] b").innerText(), "0");
+  await seat("#seat-query").fill("056");
+  await seat("[data-seat]").click();
+  assert(await page.locator(".green[data-gesus-located]").isVisible());
+  assert(await page.locator("#application").isHidden());
+  await seat("#view-seat").click();
+  await page.locator("#cancel").click();
+  assert.equal(await page.evaluate(() => !!window.submitted), false);
+  await q("#original").click();
+  await q("#return").waitFor();
+  assert.equal(await blend(), "normal");
+  assert.equal(
+    await page.locator("[data-gesus-located],#gesus-library-seats").count(),
+    0,
+  );
+  await q("#return").click();
+  await seat("#seat-query").waitFor();
+  await api("preferences.patch", { booking_library: false });
+  await host.waitFor({ state: "detached", timeout: 5000 });
+  assert.equal(await side.count(), 0);
+  assert(await page.locator(".navigation").isVisible());
+  await api("preferences.patch", { booking_library: true });
+  await q('[data-shortcut="0"]').click();
+  await page.locator("#gesus-booking[data-view=common]").waitFor();
+  assert(await page.locator("#saved").isVisible());
+  assert.equal(await side.count(), 0);
+  await page.evaluate(() => {
+    location.hash = "/ic/account";
+  });
+  await host.waitFor({ state: "detached", timeout: 5000 });
+  assert.equal(
+    await page.locator("html").getAttribute("data-gesus-booking"),
+    null,
+  );
 }

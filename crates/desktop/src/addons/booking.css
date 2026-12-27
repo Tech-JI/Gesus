@@ -1339,3 +1339,21 @@ textarea {
     gap: 6px;
   }
 }
+@media (max-width: 710px) {
+  nav button {
+    padding-inline: 9px;
+  }
+  nav button svg,
+  .actions #original svg {
+    display: none;
+  }
+}
+@media (max-width: 390px) {
+  .bar h1 {
+    font-size: 15px;
+  }
+  nav button {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+}

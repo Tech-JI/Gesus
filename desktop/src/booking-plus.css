@@ -68,8 +68,23 @@
 .bp-row:has(svg) i {
   background: var(--accent);
 }
-@media (max-width: 500px) {
-  #booking-options .extension-actions {
-    flex-wrap: wrap;
-  }
+#booking-options .extension-actions {
+  flex-wrap: wrap;
+}
+.bp-seats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.bp-seats span {
+  padding: 5px 0;
+  text-align: center;
+  border-radius: 6px;
+  font-size: 12px;
+  background: var(--soft);
+  color: var(--accent);
+}
+.bp-seats .taken {
+  background: var(--surface);
+  color: var(--muted);
 }

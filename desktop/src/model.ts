@@ -210,6 +210,7 @@ export function defaults(): Preferences {
     booking_plus: true,
     booking_rooms: true,
     booking_labs: true,
+    booking_library: true,
     booking_only_free: false,
     booking_stars_first: false,
     booking_duration: 60,

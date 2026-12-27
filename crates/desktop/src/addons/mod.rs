@@ -59,13 +59,13 @@ fn canvas(frame: &Frame, engine: &Engine) {
     );
 }
 
-// Both sites navigate between the timetable and the native form without
-// replacing the document. Route checks also run on each client-side navigation.
+// The booking sites navigate without replacing the document. Route checks also run on each client-side navigation.
 fn booking_enabled(url: &Url, p: &Preferences) -> Option<bool> {
     login_site(url)?;
     let enabled = match url.host_str()? {
         "booking.gc.sjtu.edu.cn" => p.booking_rooms,
         "labbooking.gc.sjtu.edu.cn" => p.booking_labs,
+        "libseat.sjtu.edu.cn" => p.booking_library,
         _ => return None,
     };
     Some(p.booking_plus && enabled)
@@ -82,6 +82,24 @@ fn booking(frame: &Frame, url: &Url, p: &Preferences, previous: Option<&Preferen
         }
         Some(true) => {}
     }
+    let library = url.host_str() == Some("libseat.sjtu.edu.cn");
+    let (adapter, styles, site_styles) = if library {
+        (
+            include_str!("booking-library.js"),
+            concat!(
+                include_str!("booking.css"),
+                "\n",
+                include_str!("booking-library.css")
+            ),
+            include_str!("booking-library-site.css"),
+        )
+    } else {
+        (
+            include_str!("booking-page.js"),
+            include_str!("booking.css"),
+            include_str!("booking-site.css"),
+        )
+    };
     let options = json!({
         "en":p.language=="en-US","accent":p.accent_color,
         "theme":p.theme, "style":p.appearance_style,
@@ -93,10 +111,10 @@ fn booking(frame: &Frame, url: &Url, p: &Preferences, previous: Option<&Preferen
         &format!(
             "({})({options},{},{},{},{})",
             include_str!("booking.js"),
-            include_str!("booking-page.js"),
+            adapter,
             crate::appearance::palette(),
-            json!(include_str!("booking.css")),
-            json!(include_str!("booking-site.css"))
+            json!(styles),
+            json!(site_styles)
         ),
     );
 }
@@ -193,6 +211,7 @@ impl Engine {
         let refresh_booking = p.booking_plus != previous.booking_plus
             || p.booking_rooms != previous.booking_rooms
             || p.booking_labs != previous.booking_labs
+            || p.booking_library != previous.booking_library
             || p.booking_duration != previous.booking_duration
             || p.booking_only_free != previous.booking_only_free
             || p.booking_stars_first != previous.booking_stars_first
@@ -300,7 +319,7 @@ impl Engine {
 mod tests {
     use super::*;
     #[test]
-    fn booking_is_limited_to_two_secure_origins_with_independent_switches() {
+    fn booking_is_limited_to_three_secure_origins_with_independent_switches() {
         let mut p = Preferences::default();
         let room = Url::parse("https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks").unwrap();
         let lab = Url::parse("https://labbooking.gc.sjtu.edu.cn/v6/booking/lab").unwrap();
@@ -308,10 +327,19 @@ mod tests {
         p.booking_rooms = false;
         assert_eq!(booking_enabled(&room, &p), Some(false));
         assert_eq!(booking_enabled(&lab, &p), Some(true));
+        let library = Url::parse("https://libseat.sjtu.edu.cn/#/ic/seatPredetermine/36").unwrap();
+        assert_eq!(booking_enabled(&library, &p), Some(true));
+        p.booking_library = false;
+        assert_eq!(booking_enabled(&library, &p), Some(false));
+        assert_eq!(booking_enabled(&lab, &p), Some(true));
+        p.booking_library = true;
         p.booking_plus = false;
+        assert_eq!(booking_enabled(&library, &p), Some(false));
         assert_eq!(booking_enabled(&lab, &p), Some(false));
         for url in [
             "http://booking.gc.sjtu.edu.cn/",
+            "http://libseat.sjtu.edu.cn/",
+            "https://libseat.sjtu.edu.cn.test/",
             "https://booking.gc.sjtu.edu.cn.test/",
             "https://labbooking.gc.sjtu.edu.cn:8443/",
             "https://jaccount.sjtu.edu.cn/",

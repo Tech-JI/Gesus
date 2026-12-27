@@ -64,13 +64,26 @@ export async function addonsUI(browser, url, dir) {
   await page.locator("#addons-button").click();
   await panel.locator('[data-addon="booking_plus"]').click();
   const booking = page.locator("#booking-options");
+  const rooms = booking.locator('[data-pref="booking_rooms"]');
+  const library = booking.locator('[data-pref="booking_library"]');
   const labs = booking.locator('[data-pref="booking_labs"]');
   const enabled = booking.locator('[data-pref="booking_plus"]');
   const duration = booking.locator("#booking-duration");
   await booking.waitFor();
   await page.locator("#booking-preview .bp-row").first().waitFor();
   await shot("booking-plus");
+  assert(await library.isChecked());
+  assert(
+    await booking
+      .locator('[data-open="https://libseat.sjtu.edu.cn/#/ic/home"]')
+      .isVisible(),
+  );
   await labs.uncheck();
+  await rooms.uncheck();
+  await page.locator("#booking-preview .bp-seats").waitFor();
+  await library.uncheck();
+  assert.equal(await page.locator("#booking-preview .bp-seats").count(), 0);
+  await rooms.check();
   await duration.selectOption("90");
   await enabled.uncheck();
   assert(await duration.isDisabled());
@@ -81,6 +94,8 @@ export async function addonsUI(browser, url, dir) {
   await booking.waitFor();
   assert.equal(await duration.inputValue(), "90");
   assert(!(await labs.isChecked()));
+  assert(!(await library.isChecked()));
+  await library.check();
   await labs.check();
   await duration.selectOption("60");
   await page.locator(".settings-back").click();

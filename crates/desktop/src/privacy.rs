@@ -67,6 +67,7 @@ pub fn preferences() -> Preferences {
         booking_plus: false,
         booking_rooms: false,
         booking_labs: false,
+        booking_library: false,
         canvas_dashboard: false,
         canvas_theme: false,
         canvas_grades: false,

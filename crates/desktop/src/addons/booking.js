@@ -1,10 +1,11 @@
-function bookingTools(options, bookingPage, palette, css, siteCSS) {
+function bookingTools(options, adapter, palette, css, siteCSS) {
   if (
     window !== top ||
     document.contentType !== "text/html" ||
     ![
       "https://booking.gc.sjtu.edu.cn",
       "https://labbooking.gc.sjtu.edu.cn",
+      "https://libseat.sjtu.edu.cn",
     ].includes(location.origin)
   )
     return;
@@ -13,6 +14,7 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
     window[key].update(options);
     return;
   }
+  const library = location.hostname === "libseat.sjtu.edu.cn";
   const lab = location.hostname === "labbooking.gc.sjtu.edu.cn";
   const glyphs = {
     monitor:
@@ -29,6 +31,8 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>',
     reload: '<path d="M20 7v5h-5M19.5 12a7.5 7.5 0 1 1-2-5.1L20 9"/>',
     door: '<path d="M4 21h16M6 21V4l10-2v19M16 5h3v16M12 12h.1" />',
+    library:
+      '<path d="M3 4h4v16H3zM9 4h4v16H9zM15 6l3-1 4 14-3 1zM3 8h4m2 8h4"/>',
     flask:
       '<path d="M9 3h6M10 3v6L4 19q-.8 2 1.5 2h13q2.3 0 1.5-2L14 9V3M8 13h8M10 17h.1M14 15h.1"/>',
     users:
@@ -86,7 +90,6 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
     ]
       .filter(Boolean)
       .join(" ");
-  const site = bookingPage(lab, clock);
   const controller = new AbortController(),
     { signal } = controller;
   const system = matchMedia("(prefers-color-scheme: dark)");
@@ -103,7 +106,55 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
   const urls = [
     "https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks",
     "https://labbooking.gc.sjtu.edu.cn/v6/booking/lab",
+    "https://libseat.sjtu.edu.cn/#/ic/home",
   ];
+  const current = library ? 2 : Number(lab);
+  function header() {
+    const names = [
+      t("会议室", "Rooms"),
+      t("实验室", "Labs"),
+      t("图书馆", "Library"),
+    ];
+    return `<header><div class="wrap bar">
+      <h1>${icon("calendar")}${t("预约助手", "Booking Plus")}</h1>
+      <nav>${urls.map((url, i) => `<button data-url="${i}" aria-pressed="${i === current}">${icon(["door", "flask", "library"][i])}${names[i]}</button>`).join("")}</nav>
+      <div class="actions"><button id="refresh" title="${t("刷新页面", "Refresh")}">${icon("reload")}</button>
+      <button class="outline" id="original">${icon("book")}${t("原版与菜单", "Original site")}</button></div>
+    </div></header>`;
+  }
+  if (library) {
+    theme();
+    document.adoptedStyleSheets.push(pageSheet);
+    system.addEventListener("change", theme, { signal });
+    const page = adapter({
+      host,
+      root,
+      header,
+      urls,
+      t,
+      icon,
+      esc,
+      appearance,
+      signal,
+    });
+    window[key] = {
+      update(next) {
+        options = next;
+        theme();
+        page.refresh();
+      },
+      stop() {
+        controller.abort();
+        page.stop();
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+          (s) => s !== pageSheet,
+        );
+        delete window[key];
+      },
+    };
+    return;
+  }
+  const site = adapter(lab, clock);
   let data,
     aside,
     mode = "",
@@ -161,7 +212,7 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
   function appearance(active) {
     const el = document.documentElement;
     if (!el) return;
-    const next = active ? (lab ? "lab" : "room") : "";
+    const next = active ? (library ? "library" : lab ? "lab" : "room") : "";
     if ((el.dataset.gesusBooking || "") === next) return;
     if (active) el.dataset.gesusBooking = next;
     else delete el.dataset.gesusBooking;
@@ -243,11 +294,7 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
     const heading = t("预约助手", "Booking Plus");
     const devices = [...new Set(data.resources.flatMap((r) => r.devices))];
     if (!devices.includes(s.device)) s.device = "";
-    root.innerHTML = `<div class="app"><header><div class="wrap bar">
-  <h1>${icon("calendar")}${heading}</h1>
-  <nav>${urls.map((url, i) => `<button data-url="${i}" aria-pressed="${!!i === lab}">${icon(i ? "flask" : "door")}${i ? t("实验室", "Labs") : t("会议室", "Rooms")}</button>`).join("")}</nav>
-  <div class="actions"><button id="refresh" title="${t("刷新排期", "Refresh schedule")}">${icon("reload")}</button>
-   <button class="outline" id="original">${icon("book")}${t("原版与菜单", "Original site")}</button></div></div></header>
+    root.innerHTML = `<div class="app">${header()}
  <main class="wrap">
  <section class="week">
  <div class="month">${icon("calendar")}<strong id="month"></strong><button class="outline" id="today">${t("今天", "Today")}</button></div>
@@ -571,7 +618,7 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
     const d = button.dataset;
     if (
       (button.id === "refresh" ||
-        (d.url !== undefined && !!Number(d.url) !== lab)) &&
+        (d.url !== undefined && Number(d.url) !== current)) &&
       s.topic.trim() &&
       !window.confirm(
         t(
@@ -581,7 +628,7 @@ function bookingTools(options, bookingPage, palette, css, siteCSS) {
       )
     )
       return;
-    if (d.url !== undefined && !!Number(d.url) !== lab)
+    if (d.url !== undefined && Number(d.url) !== current)
       location.assign(urls[d.url]);
     if (d.day !== undefined) changeDay(+d.day);
     if (d.id !== undefined) choose(resourceAt(d.id));

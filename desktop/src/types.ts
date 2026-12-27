@@ -59,6 +59,7 @@ export interface Preferences {
   booking_plus: boolean;
   booking_rooms: boolean;
   booking_labs: boolean;
+  booking_library: boolean;
   booking_only_free: boolean;
   booking_stars_first: boolean;
   booking_duration: number;
