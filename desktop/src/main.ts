@@ -57,6 +57,7 @@ let canvasSourceRevision = -1,
   campusSignature = "",
   campusRenderPending = false;
 
+import { updateDashboard } from "./dashboard-render";
 import { teachingWeeks, upcomingView } from "./dashboard";
 import { shortcuts, shortcutIcon } from "./shortcuts";
 import { mountHall } from "./hall";
@@ -80,12 +81,25 @@ import {
 } from "./appearance";
 import { installActivity, activityBody, syncActivity } from "./activities-view";
 import { diningBody, openDining, updateDining } from "./dining";
+import { courseEntry } from "./course-entry";
 import { installStudy, studyClick, studyWidget, syncStudy } from "./study-view";
+const planner = courseEntry({
+  state: () => state,
+  prefs: () => prefs,
+  save,
+  show: showDialog,
+  login: openLogin,
+  open: (url) => {
+    document.querySelector<HTMLDialogElement>("#dialog[open]")?.close();
+    void navigate(url, true);
+  },
+});
 function updateCampus() {
   if (state.private) return;
   if (!["home", "campus"].includes(route)) return;
-  if (state.native) void updateDining();
+  if (state.native && !document.hidden) void updateDining();
   syncStudy();
+  void planner.check();
   syncActivity();
 }
 let disposeHall: (() => void) | undefined;
@@ -116,6 +130,7 @@ function queueTabBounds() {
   });
 }
 let localNow = new Date();
+let dashboardDay = shanghaiDay(localNow);
 let settingsSection = "appearance",
   bookmarkFolder = "*";
 let renderedRevision = 0;
@@ -464,17 +479,19 @@ function widgetHead(w: Widget) {
           )}</select></div><button class="widget-remove" data-hide="${w.id}" title="隐藏组件" aria-label="${t("隐藏组件")} · ${t(catalog[w.id].title)}">${icon("close")}</button>`
       : w.id === "activities"
         ? `<button class="textbutton" data-action="activity-settings" aria-label="${locale() === "en-US" ? "Activity preferences" : "第二课堂偏好"}">${icon("settings")}</button>`
-        : w.id === "schedule"
-          ? `<button class="textbutton" data-study="log">${locale() === "en-US" ? "GC registration" : "GC 选课记录"} ↗</button>`
-          : w.id === "links"
-            ? `<button class="textbutton" data-action="edit-shortcuts">自定义入口</button>`
-            : w.id === "notes"
-              ? '<span class="widget-marker">自动保存</span>'
-              : ""
+        : w.id === "planner"
+          ? `<button class="textbutton" data-planner-open aria-haspopup="dialog">${locale() === "en-US" ? "Open planner" : "打开排课"} ↗</button>`
+          : w.id === "schedule"
+            ? `<button class="textbutton" data-study="log">${locale() === "en-US" ? "GC registration" : "GC 选课记录"} ↗</button>`
+            : w.id === "links"
+              ? `<button class="textbutton" data-action="edit-shortcuts">自定义入口</button>`
+              : w.id === "notes"
+                ? '<span class="widget-marker">自动保存</span>'
+                : ""
   }</div>`;
 }
 function renderWidget(id: string): string {
-  const day = shanghaiDay(localNow);
+  const day = dashboardDay;
   switch (id) {
     case "calendar":
       return teachingWeeks(day);
@@ -486,6 +503,8 @@ function renderWidget(id: string): string {
       return activityBody(state, prefs);
     case "dining":
       return diningBody(state.native);
+    case "planner":
+      return planner.widget();
     case "schedule":
     case "degree":
       return studyWidget(id);
@@ -544,6 +563,49 @@ function linkList(
     ? `<div class="linklist">${links.map((l) => `<button data-open="${esc(l.url)}"><span data-user-content>${esc(l.title)}</span><span>${icon("external")}</span></button>`).join("")}</div>`
     : `<p class="micro">${text}</p>`;
 }
+// Data-backed widgets update themselves when their own request completes.
+function widgetInputs(id: string) {
+  const day = dashboardDay;
+  const canvas = state.campus?.canvas?.data;
+  switch (id) {
+    case "calendar":
+      return day;
+    case "upcoming":
+      return [day, canvas?.normalized_at, canvas?.user_id];
+    case "assignments":
+      return [
+        day,
+        todoState,
+        state.canvas,
+        canvas?.normalized_at,
+        canvas?.user_id,
+        prefs.todos,
+        prefs.dismissed_announcements,
+      ];
+    case "activities":
+      return prefs.activity_filters;
+    case "links":
+      return prefs.quick_links;
+    case "notes":
+      return prefs.notes;
+    case "todos":
+      return prefs.todos;
+    case "clock":
+      return [day, localNow.toDateString()];
+    case "focus":
+      return [focusRunning, focusEnd];
+    case "countdown":
+      return [day, prefs.countdown_title, prefs.countdown_date];
+    case "bookmarks":
+      return prefs.bookmarks.slice(0, 12);
+    case "reading":
+      return prefs.reading.slice(0, 12);
+    case "connections":
+      return [state.auth?.status, state.canvas?.subscribed];
+    default:
+      return null;
+  }
+}
 function home() {
   const positioned = pack(prefs.widgets);
   return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : `<button class="theme-shortcut" data-settings-open="appearance" title="${t("外观")}" aria-label="${t("外观")}">${icon("palette")}</button>`}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? '<div class="edit-notice">拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。<button class="textbutton" data-action="presets">选择布局预设</button></div>' : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
@@ -551,7 +613,7 @@ function home() {
     .map(sizeWidget)
     .map(
       (w) =>
-        `<section class="widget" data-widget="${w.id}" data-width="${w.width}" style="--rows:${w.height};--col:${positioned.get(w.id)!.x};--row:${positioned.get(w.id)!.y};--split:${w.split || 24}%">${widgetHead(w)}<div class="widget-body">${renderWidget(w.id)}</div>${["e", "s", "se"].map((edge) => `<i aria-hidden="true" data-resize="${edge}"></i>`).join("")}</section>`,
+        `<section class="widget" data-widget="${w.id}" data-width="${w.width}" style="--rows:${w.height};--col:${positioned.get(w.id)!.x};--row:${positioned.get(w.id)!.y};--split:${w.split || 24}%">${widgetHead(w)}<div class="widget-body"></div>${["e", "s", "se"].map((edge) => `<i aria-hidden="true" data-resize="${edge}"></i>`).join("")}</section>`,
     )
     .join(
       "",
@@ -595,8 +657,11 @@ function render() {
   if (route === "settings")
     settingsSection = current().url.split("/")[3] || "appearance";
   const content = $("#content");
-  disposeHall?.();
-  disposeHall = undefined;
+  const dashboard = !state.private && (route === "home" || route === "campus");
+  if (!dashboard) {
+    disposeHall?.();
+    disposeHall = undefined;
+  }
   const managerFilter = !changed
     ? document.querySelector<HTMLInputElement>("#manager-search")?.value
     : "";
@@ -607,24 +672,28 @@ function render() {
     content.innerHTML = state.native
       ? ""
       : `<div class="empty-large"><h1>真实网页由桌面引擎加载。</h1><p>${esc(tab.url)}</p><p class="micro">此处是布局预览，桌面版使用独立 Chromium 网页视图。</p></div>`;
-  } else if (route === "home")
-    content.innerHTML = `<div class="home-content">${home()}</div>`;
+  } else if (dashboard)
+    updateDashboard(
+      content,
+      [editing, localNow.toDateString(), prefs.widgets],
+      home,
+      widgetInputs,
+      renderWidget,
+    );
   else if (route === "calendar")
     content.innerHTML = `<div class="page-content calendar-page">${calendarView(calendarMonth, calendarSelected, shanghaiDay(localNow), false, state.campus?.canvas?.data.events || [], state.canvas)}</div>`;
   else if (route === "settings")
     content.innerHTML = `<div class="page-content">${settings()}</div>`;
   else if (route === "automation")
     content.innerHTML = `<div class="page-content automation-page">${automation()}</div>`;
-  else if (route === "campus")
-    content.innerHTML = `<div class="home-content">${home()}</div>`;
   else content.innerHTML = `<div class="page-content">${listPage(route)}</div>`;
   if (changed || previousSection !== settingsSection) content.scrollTop = 0;
   chrome();
-  localize(content);
+  if (!dashboard) localize(content);
   if (route === "settings") theme();
   placeDocks();
   const canvas = content.querySelector<HTMLCanvasElement>(".hall canvas");
-  if (canvas) disposeHall = mountHall(canvas, content);
+  if (canvas && !disposeHall) disposeHall = mountHall(canvas, content);
   updateCampus();
   const filter = content.querySelector<HTMLInputElement>("#manager-search");
   if (filter && managerFilter) {
@@ -696,7 +765,9 @@ function showDialog(title: string, body: string) {
   $("#dialog-title").textContent = t(title);
   $("#dialog-body").innerHTML = body;
   localize($("#dialog"));
-  ($("#dialog") as HTMLDialogElement).showModal();
+  const dialog = $("#dialog") as HTMLDialogElement;
+  dialog.showModal();
+  dialog.scrollTop = $("#dialog-body").scrollTop = 0;
 }
 let requestSequence = 0,
   appliedSequence = 0;
@@ -722,6 +793,8 @@ async function refresh() {
       next.auth?.login_open,
       next.prefs.campus_consent,
       next.campus?.canvas?.data.normalized_at,
+      next.campus?.canvas?.data.user_id,
+      !!next.auth?.cookie_count,
       next.prefs.bookmarks,
       next.prefs.bookmark_folders,
       next.prefs.reading,
@@ -759,7 +832,7 @@ async function refresh() {
           continue;
         if (
           [
-            "course_drafts",
+            "activity_filters",
             "widgets",
             "todos",
             "quick_links",
@@ -995,7 +1068,7 @@ async function start() {
       )
       .join(
         "",
-      )}</nav><main id="content"></main><footer hidden><span id="status"></span><span id="currentpage"></span></footer><dialog id="dialog"><div class="dialog-head"><h2 id="dialog-title"></h2><button class="iconbutton" data-action="dialog-close" aria-label="${t("关闭")}">${icon("close")}</button></div><div id="dialog-body"></div></dialog><div id="toast" role="status"></div>`;
+      )}</nav><main id="content"></main><footer hidden><span id="status"></span><span id="currentpage"></span></footer><dialog id="dialog" aria-labelledby="dialog-title" closedby="any"><div class="dialog-head"><h2 id="dialog-title"></h2><button class="iconbutton" data-action="dialog-close" aria-label="${t("关闭")}">${icon("close")}</button></div><div id="dialog-body"></div></dialog><div id="toast" role="status"></div>`;
   if (state.private) {
     document.documentElement.setAttribute("data-private", "");
     document.title = "Gesus · " + t("隐私浏览");
@@ -1016,8 +1089,7 @@ async function start() {
   });
   installStudy({
     state: () => state,
-    prefs: () => prefs,
-    save,
+    resetPlanner: planner.reset,
     show: showDialog,
     login: openLogin,
   });
@@ -1048,37 +1120,52 @@ async function start() {
   };
   window.setTimeout(poll, 700);
   if (state.private) return;
-  let dayKey = shanghaiDay(localNow);
-  setInterval(() => {
-    updateCampus();
-    const yesterday = dayKey;
-    localNow = new Date();
-    dayKey = shanghaiDay(localNow);
-    if (dayKey !== yesterday) {
-      if (todoState.day === yesterday) todoState.day = shanghaiDay(localNow);
+  // Campus reads have individual deadlines. Only a running focus timer
+  // writes to the DOM every second.
+  function tickClock() {
+    const now = new Date();
+    if (
+      Math.floor(now.getTime() / 60000) ===
+      Math.floor(localNow.getTime() / 60000)
+    )
+      return;
+    localNow = now;
+    const yesterday = dashboardDay;
+    dashboardDay = shanghaiDay(now);
+    if (dashboardDay !== yesterday) {
+      if (todoState.day === yesterday) todoState.day = dashboardDay;
       if (calendarSelected === yesterday) {
-        calendarSelected = shanghaiDay(localNow);
+        calendarSelected = dashboardDay;
         calendarMonth = calendarSelected.slice(0, 7);
       }
       campusRenderPending = true;
     }
-    if (focusRunning) {
-      focusSeconds = Math.max(0, Math.ceil((focusEnd - Date.now()) / 1000));
-      if (!focusSeconds) {
-        focusRunning = false;
-        toast("这一轮专注完成，休息一下。");
-        const action = document.querySelector('[data-action="focus"]');
-        if (action) action.textContent = t("开始专注");
-      }
-    }
-    const c = document.getElementById("clock");
-    if (c)
-      c.textContent = localNow.toLocaleTimeString(locale(), {
+    const clock = document.getElementById("clock");
+    if (clock)
+      clock.textContent = now.toLocaleTimeString(locale(), {
         hour: "2-digit",
         minute: "2-digit",
       });
+  }
+  setInterval(updateCampus, 30_000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      tickClock();
+      updateCampus();
+    }
+  });
+  setInterval(() => {
+    if (!document.hidden) tickClock();
+    if (!focusRunning) return;
+    focusSeconds = Math.max(0, Math.ceil((focusEnd - Date.now()) / 1000));
+    if (!focusSeconds) {
+      focusRunning = false;
+      toast("这一轮专注完成，休息一下。");
+      const action = document.querySelector('[data-action="focus"]');
+      if (action) action.textContent = t("开始专注");
+    }
     const f = document.getElementById("focus-time");
-    if (f) f.textContent = timeText();
+    if (f && f.textContent !== timeText()) f.textContent = timeText();
   }, 1000);
   if (prefs.auto_update_check && prefs.release_repository && state.native)
     setTimeout(
@@ -1475,6 +1562,14 @@ function bind() {
       void updateDining(b.dataset.meal);
       return;
     }
+    if (b.matches("[data-planner-entry], [data-planner-open]")) {
+      if (!editing) planner.start();
+      return;
+    }
+    if (b.dataset.atlas) {
+      void planner.atlas(b.dataset.atlas);
+      return;
+    }
     if (b.dataset.study) {
       studyClick(b);
       return;
@@ -1559,7 +1654,11 @@ function bind() {
         });
       save();
       render();
-      library();
+      // Keep the scroll position, keyboard focus and close button in place.
+      const enabled = w?.enabled ?? true;
+      b.setAttribute("aria-pressed", String(enabled));
+      b.classList.toggle("enabled", enabled);
+      b.querySelector("span")!.innerHTML = icon(enabled ? "check" : "plus");
       return;
     }
     if (b.dataset.preset) {
@@ -1568,6 +1667,7 @@ function bind() {
           ["links", 3, 2],
           ["assignments", 2, 6],
           ["schedule", 2, 6],
+          ["planner", 1, 4],
           ["degree", 2, 5],
           ["todos", 2, 5],
         ],
@@ -1784,6 +1884,7 @@ function bind() {
         render();
         break;
       case "focus-reset":
+        focusEnd = 0;
         focusRunning = false;
         focusSeconds = 1500;
         render();

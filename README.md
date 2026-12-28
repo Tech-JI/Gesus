@@ -20,8 +20,8 @@ You can browse without signing in. To connect the dashboard, review the campus s
 
 - Drag a header or hold a blank area for 350 ms. Drop onto a neighbor to reorder or into an open column to align with its edge. Pull the right edge, bottom edge or corner to resize. Escape cancels the gesture.
 - Adjust the divider between the progress ring and the task list with the mouse or arrow keys. Double-click it or press Enter to restore the original ratio. Narrow cards stack the controls.
-- Pick from 18 widgets under **Customize home**. Existing profiles retain their arrangement. Select **Choose a preset → Default layout** for the paired dashboard, or **Study** to include credit progress.
-- Open your weekly timetable and pick an empty cell to plan a class. Drafts stay on this device. Compare your GC report with the SJTU transcript in **Credit progress**.
+- Pick from 19 widgets under **Customize home**. Existing profiles retain their arrangement. Select **Choose a preset → Default layout** for the paired dashboard, or **Study** to include the planner and credit progress.
+- **My timetable** shows the SJTU schedule. Add **Course planner** to see confirmed registrations for this round, compare GC sections by date, open Atlas reviews and save a local plan. Compare your GC report with the SJTU transcript in **Credit progress**.
 - Add **Second classroom** to see upcoming events and your labor hours. Use the gear to rank events by interests and availability. Select the hours chart to inspect the transcript by category and activity.
 - Check Minhang dining availability directly on the dashboard. Between meals, explore yesterday’s floor traffic and peak times.
 - Pick campus shortcuts including [Atlas](https://atlas.gcers.org/), Canvas and MyDegree. Existing profiles keep their selection. Use **Customize shortcuts → Reset shortcuts** to restore the defaults.

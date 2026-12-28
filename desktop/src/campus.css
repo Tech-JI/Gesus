@@ -155,9 +155,6 @@
   border-radius: 1px;
   background: var(--accent);
 }
-.week-strip .draft {
-  background: var(--green);
-}
 .campus-state {
   display: flex;
   align-items: center;
@@ -220,9 +217,6 @@
   border-left: 3px solid currentColor;
   padding-left: 7px;
 }
-.slot.draft time {
-  color: var(--green);
-}
 .slot div,
 .course-line span {
   flex: 1;
@@ -235,8 +229,7 @@
   color: var(--muted);
   margin-top: 2px;
 }
-.slot strong,
-#study-warning {
+.slot strong {
   color: var(--danger, #c25340);
 }
 .week-detail .study-line,
@@ -322,44 +315,7 @@
   color: var(--accent);
   text-align: right;
 }
-#study-search {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-#study-search input {
-  flex: 1;
-  min-width: 0;
-}
-#study-form {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-#study-form label {
-  font-size: 12px;
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-#study-form p {
-  grid-column: 1/-1;
-  font-size: 12px;
-}
-#study-form .study-line {
-  justify-content: flex-end;
-  align-items: end;
-}
-#catalog-results {
-  max-height: 195px;
-  overflow: auto;
-  font-size: 12px;
-}
-#catalog-results button {
-  display: block;
-  text-align: left;
-}
-:is(#study-form, #study-search, .week-detail) :is(input, select) {
+.week-detail :is(input, select) {
   border-radius: 8px;
   padding: 8px;
   border: 1px solid var(--edge);
@@ -573,18 +529,12 @@
 .week-matrix b {
   color: var(--muted);
 }
-.week-matrix button {
+.week-matrix .free {
   background: var(--card);
-  color: transparent;
 }
-.week-matrix :is(button:hover, button:focus-visible),
 .week-matrix .registered {
   background: var(--soft);
   color: var(--accent);
-}
-.week-matrix .planned {
-  background: color-mix(in srgb, var(--green) 14%, var(--card));
-  color: var(--green);
 }
 .week-detail .study-line:first-child {
   position: sticky;

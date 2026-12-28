@@ -21,6 +21,7 @@ gesus-core = { path = "../core" }
 cef = { version = "=158.1.1", default-features = false, features = ["build-util", "resources"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 anyhow.workspace = true
 reqwest.workspace = true
 tiny_http = "0.12"

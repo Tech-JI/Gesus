@@ -925,6 +925,23 @@ dialog::backdrop {
   color: var(--muted);
   margin-bottom: 18px;
 }
+#dialog[open]:has(.catalog) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#dialog:has(.catalog) .dialog-head {
+  flex: none;
+  margin-bottom: 8px;
+}
+#dialog:has(.catalog) #dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 8px 2px 0;
+  margin-right: -8px;
+}
 .catalog {
   display: grid;
   grid-template-columns: 1fr 1fr;

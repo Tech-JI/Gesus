@@ -2,12 +2,16 @@ import { api } from "./native";
 import { escapeHTML as esc, icon } from "./icons";
 import { tr } from "./i18n";
 import { offHours, type Hall, type Floors, type Rate } from "./study";
+import { paintWidget } from "./dashboard-render";
+import { minute } from "./widget-data";
+const details = new Map<number, { value: Floors; until: number }>();
 let halls: Hall[] = [],
   floors: Floors | undefined,
   selected = 100,
   checked = 0,
   next = 0,
   serial = 0,
+  busy = false,
   error = false;
 const clock = (ms: number) =>
   new Date(ms).toLocaleTimeString("en-GB", {
@@ -66,7 +70,7 @@ export function diningBody(native: boolean) {
 }
 function paint() {
   const el = document.querySelector("[data-widget=dining] .widget-body");
-  if (el) el.innerHTML = diningBody(true);
+  if (el) paintWidget(el, diningBody(true));
   const modal = document.querySelector("#dining-result");
   if (!modal || !modal.closest("dialog[open]")) return;
   const off = offHours(halls, floors);
@@ -90,6 +94,7 @@ export function openDining(
   }
 }
 export async function updateDining(action?: string) {
+  const switching = !!action && action !== "refresh";
   if (
     !action &&
     (document.hidden ||
@@ -99,33 +104,44 @@ export async function updateDining(action?: string) {
       ))
   )
     return;
-  next = Date.now() + 120000;
+  if (busy && (!switching || Number(action) === selected)) return;
   const ticket = ++serial;
-  if (action && action !== "refresh") {
-    selected = Number(action);
-    floors = undefined;
-    paint();
-  }
+  busy = true;
   try {
-    if (!action || action === "refresh" || !halls.length) {
+    if (switching) {
+      selected = Number(action);
+      const cached = details.get(selected);
+      floors = cached?.value;
+      error = false;
+      paint();
+      if (cached && cached.until > Date.now()) return;
+    }
+    if (!switching || !halls.length) {
       const v = await api("dining.query");
       if (ticket !== serial) return;
       if (!v.result?.length) throw Error();
       halls = v.result;
-      floors = undefined;
+      if (!halls.some((h) => h.id === selected)) {
+        selected = halls[0].id;
+        floors = details.get(selected)?.value;
+      }
       checked = v.checked;
-      error = false;
-      if (!halls.some((h) => h.id === selected)) selected = halls[0].id;
     }
     const response = await api("dining.query", { id: selected });
     if (ticket !== serial) return;
+    if (!Array.isArray(response.result?.subs)) throw Error();
     floors = response.result;
     error = false;
-    next = Date.now() + (offHours(halls, floors) ? 300000 : 90000);
+    const until = Date.now() + (offHours(halls, floors) ? 10 : 2) * minute;
+    details.set(selected, { value: response.result, until });
+    // Switching halls must not postpone the refresh of the overall readings.
+    next = switching ? Math.min(until, next) : until;
   } catch {
     if (ticket !== serial) return;
     error = true;
-    next = Date.now() + 60000;
+    next = Date.now() + 2 * minute;
+  } finally {
+    if (ticket === serial) busy = false;
   }
   paint();
 }

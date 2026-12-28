@@ -14,6 +14,8 @@ use std::{
 mod addons;
 #[path = "campus_session.rs"]
 mod campus_session;
+#[path = "dashboard_cache.rs"]
+mod dashboard_cache;
 #[cfg(target_os = "macos")]
 #[path = "mac_content.rs"]
 mod mac_content;
@@ -153,6 +155,8 @@ struct Engine {
     campus: Json,
     canvas: CanvasAdapter,
     vault: CredentialVault,
+    planner: crate::academics::planner::Session,
+    dashboard_cache: dashboard_cache::DashboardCache,
     capture: Option<mpsc::Receiver<Vec<CampusCookie>>>,
     capture_at: Instant,
     capture_dirty: bool,
@@ -1406,6 +1410,21 @@ impl Engine {
                 }
                 self.persist();
             }
+            "ui.atlas" if !c.external && !self.bridge.private => {
+                std::thread::spawn(move || {
+                    let _ = c.reply.send(crate::academics::planner::atlas(&c.params));
+                });
+                return;
+            }
+            "campus.query" if !c.external && c.params["service"] == "planner" => {
+                let cookies = self.vault.cookies.clone();
+                let revision = self.vault.revision;
+                let session = self.planner.clone();
+                std::thread::spawn(move || {
+                    let _ = c.reply.send(session.read(cookies, revision, &c.params));
+                });
+                return;
+            }
             "campus.services" => {
                 let manager = self.manager();
                 if let Some(manager) = manager {
@@ -1442,10 +1461,18 @@ impl Engine {
                     ) =>
             {
                 let cookies = self.vault.cookies.clone();
+                let slot = if !c.external && cookies.iter().any(CampusCookie::valid) {
+                    self.dashboard_cache.slot(self.vault.revision, &c.params)
+                } else {
+                    None
+                };
+                let force = c.method == "campus.refresh" || c.params["force"] == true;
                 let enabled = self.bridge.enabled.clone();
                 std::thread::spawn(move || {
                     let v = if c.params["service"] == "dining" {
                         crate::server::read_dining(c.params["id"].as_u64())
+                    } else if let Some(slot) = slot {
+                        slot.read(force, || crate::academics::read(cookies, &c.params))
                     } else {
                         crate::academics::read(cookies, &c.params)
                     };
@@ -1492,6 +1519,8 @@ impl Engine {
                     self.canvas = CanvasAdapter::load(&self.bridge.profile, false);
                     self.campus = json!({});
                     self.vault = CredentialVault::empty(&self.bridge.profile);
+                    self.planner = Default::default();
+                    self.dashboard_cache = Default::default();
                 }
                 if self.prefs.campus_consent != previous {
                     self.dismiss_addon_panels();
@@ -2544,6 +2573,8 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             campus,
             canvas,
             vault,
+            planner: Default::default(),
+            dashboard_cache: Default::default(),
             capture: None,
             capture_at: Instant::now(),
             capture_dirty: true,

@@ -83,6 +83,7 @@ export interface Preferences {
   search_engine: string;
   notes: string;
   activity_filters: import("./activities").Interests;
+  course_plans: Record<string, string[]>;
   course_drafts: import("./study").Draft[];
   dismissed_announcements: string[];
   todos: { id: string; text: string; done: boolean; due_at?: string }[];

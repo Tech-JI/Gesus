@@ -34,6 +34,7 @@ pub const WIDGETS: &[&str] = &[
     "assignments",
     "dining",
     "schedule",
+    "planner",
     "degree",
     "activities",
     "links",
@@ -232,6 +233,8 @@ pub struct Preferences {
     pub todos: Vec<Todo>,
     pub activity_filters: ActivityFilters,
     pub course_drafts: Vec<CourseDraft>,
+    /// Opaque account/term/round keys and locally selected section fingerprints.
+    pub course_plans: std::collections::BTreeMap<String, Vec<String>>,
     pub dismissed_announcements: Vec<String>,
     pub countdown_date: String,
     pub countdown_title: String,
@@ -403,6 +406,7 @@ impl Default for Preferences {
             todos: vec![],
             activity_filters: ActivityFilters::default(),
             course_drafts: vec![],
+            course_plans: Default::default(),
             dismissed_announcements: vec![],
             countdown_date: String::new(),
             countdown_title: String::new(),
@@ -533,11 +537,20 @@ impl Preferences {
             bail!("Invalid activity filters")
         }
         ensure_drafts(&self.course_drafts)?;
+        let fingerprint = |s: &String| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit());
+        if self.course_plans.len() > 128
+            || self.course_plans.iter().any(|(scope, ids)| {
+                !fingerprint(scope) || ids.len() > 60 || !ids.iter().all(fingerprint)
+            })
+        {
+            bail!("Invalid course plan")
+        }
         let mut ids = std::collections::HashSet::new();
         self.widgets
             .retain(|w| WIDGETS.contains(&w.id.as_str()) && ids.insert(w.id.clone()));
         for w in &mut self.widgets {
             let (max_width, min, default, max) = match w.id.as_str() {
+                "planner" => (2, 2, 4, 7),
                 "links" => (3, 2, 2, 5),
                 "calendar" => (3, 3, 3, 5),
                 "assignments" => (3, 5, 5, 14),
@@ -905,6 +918,24 @@ mod tests {
         let selected = prefs.quick_links.clone();
         prefs.validate().unwrap();
         assert_eq!(prefs.quick_links, selected);
+    }
+    #[test]
+    fn course_plans_are_optional_and_only_store_bounded_fingerprints() {
+        let mut old = serde_json::to_value(Preferences::default()).unwrap();
+        old.as_object_mut().unwrap().remove("course_plans");
+        let mut prefs: Preferences = serde_json::from_value(old).unwrap();
+        assert!(prefs.course_plans.is_empty());
+        let scope = "a".repeat(64);
+        prefs
+            .course_plans
+            .insert(scope.clone(), vec!["b".repeat(64)]);
+        prefs.validate().unwrap();
+        prefs
+            .course_plans
+            .insert(scope.clone(), vec!["c".repeat(64); 61]);
+        assert!(prefs.validate().is_err());
+        prefs.course_plans.insert(scope, vec!["raw-section".into()]);
+        assert!(prefs.validate().is_err());
     }
     #[test]
     fn sanitizes_widget_state() {
