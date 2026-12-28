@@ -13,6 +13,16 @@ export async function campusUI(browser, url, dir) {
   page.setDefaultTimeout(5500);
   const prefs = defaults();
   prefs.campus_consent = true;
+  prefs.course_drafts = [
+    {
+      id: "old",
+      title: "Old draft",
+      term: "2026-3",
+      period: "7-8",
+      day: 4,
+      weeks: "1-18",
+    },
+  ];
   prefs.widgets = prefs.widgets.map(sizeWidget);
   prefs.todos = [
     { id: "a", text: "Library", done: false },
@@ -33,6 +43,8 @@ export async function campusUI(browser, url, dir) {
     events: [],
     downloads: [],
   };
+  const calls = {};
+  let offline = false;
   let dining = false;
   const halls = [17, 34, 26, 43, 22, 16, 27, 18].map((rate, i) => ({
     rate,
@@ -56,6 +68,12 @@ export async function campusUI(browser, url, dir) {
   await page.route("**/api", async (route) => {
     const { method, params: p } = route.request().postDataJSON();
     let json = { ok: true };
+    if (method === "campus.query" || method === "dining.query") {
+      const service = p.service || "dining-" + (p.id || "all");
+      calls[service] = (calls[service] || 0) + 1;
+      if (offline && service === "schedule")
+        return route.fulfill({ json: { error: "offline" } });
+    }
     if (method === "state") json = state;
     if (method === "preferences.patch") {
       Object.assign(prefs, p);
@@ -204,56 +222,34 @@ export async function campusUI(browser, url, dir) {
     await page.locator('[data-meal="200"][aria-pressed=true]').waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(dir, "campus-night.png") });
+    await page.locator('[data-meal="100"]').click();
+    await page.locator('[data-meal="200"]').click();
+    assert.equal(calls["dining-100"], 1);
+    assert.equal(calls["dining-200"], 1);
     dining = true;
     await page.locator("[data-meal=refresh]").click();
     await page.locator(".meal-halls b").first().waitFor();
     await page.locator(".meal-caption button").click();
     await page.locator(".dining-floor-row").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("[data-study=week]").click();
+    await page.locator("[data-widget=schedule] [data-study=week]").click();
     await page.locator(".week-detail [data-study=log]").click();
-    await page.locator("[data-study=reuse]").click();
-    assert.equal(
-      await page.locator("#study-form [name=title]").inputValue(),
-      course.title,
-    );
+    await page.locator(".gc-log [data-atlas]").first().waitFor();
+    assert.equal(await page.locator("[data-study=reuse]").count(), 0);
     await page.keyboard.press("Escape");
-    await page.locator("[data-study=week]").click();
-    await page.locator(".week-matrix [data-period='9'][data-day='3']").click();
+    await page.locator("[data-widget=schedule] [data-study=week]").click();
     assert.equal(
-      await page.locator("#study-form [name=start]").inputValue(),
-      "9",
+      await page
+        .locator(
+          ".week-matrix button, [data-study=draft], .week-detail .planned",
+        )
+        .count(),
+      0,
     );
-    assert.equal(
-      await page.locator("#study-form [name=day]").inputValue(),
-      "3",
+    assert(
+      !/模拟|Old draft/.test(await page.locator(".week-detail").innerText()),
     );
-    await page.keyboard.press("Escape");
-    await page.locator("[data-study=draft]").click();
-    await page.locator("#study-search input").fill("ENGR");
-    await page.locator("#study-search button").click();
-    await page.locator("[data-study=choose]").click();
-    assert.equal(
-      await page.locator("#study-form [name=title]").inputValue(),
-      course.title,
-    );
-    await page.locator("#study-form [name=start]").fill("3");
-    await page.locator("#study-form [name=end]").fill("4");
-    await page.locator("#study-form button[type=submit]").click();
-    assert.match(await page.locator("#study-warning").innerText(), /冲突/);
-    await page.locator("#study-form [name=start]").fill("7");
-    await page.locator("#study-form [name=end]").fill("8");
-    await page.locator("#study-form button[type=submit]").click();
-    await page.locator(".week-detail .draft button").click();
-    await page.locator("#study-form [name=title]").fill("Workshop");
-    await page.locator("#study-form button[type=submit]").click();
-    await page.locator(".week-detail .draft button").click();
-    assert.equal(
-      await page.locator("#study-form [name=title]").inputValue(),
-      "Workshop",
-    );
-    await page.locator("[data-study=remove]").click();
-    assert.equal(await page.locator(".week-detail .draft").count(), 0);
+    await page.locator(".week-detail [data-atlas]").first().waitFor();
     await page.keyboard.press("Escape");
     await page.waitForTimeout(450);
     for (const theme of ["light", "dark"]) {
@@ -389,6 +385,77 @@ export async function campusUI(browser, url, dir) {
     await page.locator(".activity-list button").first().waitFor();
     assert.equal(await page.locator(".activity-list button").count(), 1);
     assert.match(await page.locator(".activity-list").innerText(), /摄影/);
+    // A local dashboard action must leave other widgets mounted. Simulate a
+    // whole day without repeatedly running the browser's background poll.
+    prefs.widgets = [
+      "calendar",
+      "schedule",
+      "degree",
+      "activities",
+      "dining",
+      "focus",
+      "todos",
+      "assignments",
+    ].map((id) => sizeWidget({ id, width: 2 }));
+    await page.reload();
+    await page.locator(".teaching-weeks").waitFor();
+    await page.locator(".hours-bar").waitFor();
+    await page.locator(".meal-plot").waitFor();
+    await page.locator(".study-list .slot").first().waitFor();
+    await page.locator(".credit-total").first().waitFor();
+    const stable = await page.evaluateHandle(() => [
+      document.querySelector(".teaching-track i.is-filled"),
+      document.querySelector(".study"),
+      document.querySelector(".hall canvas"),
+      document.querySelector(".credit-widget"),
+    ]);
+    const before = { ...calls };
+    await page.locator("[data-action=focus]").click();
+    await page.locator("#todo-text").fill("widget isolation");
+    await page.locator("#todo-text").press("Enter");
+    await page
+      .locator(".todos")
+      .filter({ hasText: "widget isolation" })
+      .waitFor();
+    await page.locator("[data-action=edit]").click();
+    await page.locator("[data-action=edit]").click();
+    assert(
+      await stable.evaluate((nodes) =>
+        nodes.every((node) => node?.isConnected),
+      ),
+    );
+    assert.deepEqual(calls, before);
+    await page.locator("[data-widget=schedule] [data-study=week]").click();
+    const selector = page.locator("#study-term");
+    const original = await selector.inputValue();
+    await selector.selectOption({ index: 0 });
+    await page
+      .locator(".week-detail .micro")
+      .filter({ hasText: "交大教学" })
+      .waitFor();
+    await selector.selectOption(original);
+    await page.locator(".week-detail [data-study=today]").click();
+    await page.keyboard.press("Escape");
+    assert.equal(calls.schedule, before.schedule + 1);
+    await page.clock.fastForward(16 * 60_000);
+    await page.waitForTimeout(400);
+    assert.equal(calls.activities, before.activities + 1);
+    assert.equal(calls["dining-all"], before["dining-all"] + 1);
+    for (const k of ["degree", "mydegree", "second_class"])
+      assert.equal(calls[k], before[k]);
+    assert.equal(calls.schedule, before.schedule + 1);
+    offline = true;
+    await page
+      .locator("[data-widget=schedule] [data-study=retry-schedule]")
+      .click();
+    await page.locator(".study").filter({ hasText: "刷新失败" }).waitFor();
+    assert((await page.locator(".study-list .slot").count()) > 0);
+    offline = false;
+    const midday = { ...calls };
+    await page.clock.fastForward(12 * 60 * 60_000);
+    await page.waitForTimeout(550);
+    for (const k of ["degree", "mydegree", "second_class", "schedule"])
+      assert.equal(calls[k], midday[k] + 1, k);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

@@ -4,6 +4,7 @@ import { downloadsUI } from "./downloads-ui.mjs";
 import { layoutUI } from "./layout-ui.mjs";
 import { addonsUI } from "./addons-ui.mjs";
 import { canvasSiteUI } from "./canvas-site-ui.mjs";
+import { plannerUI } from "./planner-ui.mjs";
 import { campusUI } from "./campus-ui.mjs";
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
@@ -280,10 +281,25 @@ try {
   await go("home");
   await page.locator('[data-action="edit"]').click();
   await page.locator('[data-action="library"]').click();
-  assert.equal(await page.locator(".catalog-card").count(), 18);
+  assert.equal(await page.locator(".catalog-card").count(), 19);
+  const closeLibrary = page.locator('[data-action="dialog-close"]');
+  const originalClose = await closeLibrary.boundingBox();
+  const libraryBody = page.locator("#dialog-body");
+  await libraryBody.evaluate((b) => (b.scrollTop = b.scrollHeight));
+  const scrolled = await libraryBody.evaluate((b) => b.scrollTop);
+  assert(scrolled > 0);
+  assert.deepEqual(await closeLibrary.boundingBox(), originalClose);
   await page.locator('[data-toggle-widget="clock"]').click();
+  assert.equal(await libraryBody.evaluate((b) => b.scrollTop), scrolled);
   await page.locator('[data-toggle-widget="focus"]').click();
-  await page.locator('[data-action="dialog-close"]').click();
+  assert.deepEqual(await closeLibrary.boundingBox(), originalClose);
+  await closeLibrary.click();
+  await page.locator('[data-action="library"]').click();
+  assert.equal(await libraryBody.evaluate((b) => b.scrollTop), 0);
+  await page.locator(".dialog-intro").click();
+  assert(await page.locator("#dialog").isVisible());
+  await page.mouse.click(8, 12);
+  await page.locator("#dialog").waitFor({ state: "hidden" });
   assert(await page.locator('[data-widget="focus"]').isVisible());
   await page.locator('[data-width="focus"]:is(select)').selectOption("2");
   await page.locator("#content").evaluate((e) => (e.scrollTop = 0));
@@ -614,6 +630,7 @@ try {
       .count(),
     1,
   );
+  await plannerUI(browser, url, dir);
   await campusUI(browser, url, dir);
   if (process.argv.includes("--extended")) {
     await addonsUI(browser, url, dir);

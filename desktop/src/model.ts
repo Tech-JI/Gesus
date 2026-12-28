@@ -23,8 +23,13 @@ export const catalog: Record<
   },
   schedule: {
     title: "我的课表",
-    description: "交大个人课表与本机模拟排课",
+    description: "交大教务个人课表",
     defaultWidth: 2,
+  },
+  planner: {
+    title: "模拟选课",
+    description: "查看本轮已录取课程，按实际时间试排",
+    defaultWidth: 1,
   },
   degree: {
     title: "学分进度",
@@ -102,6 +107,7 @@ export function limits(id: string) {
         activities: [3, 4, 5, 12],
         dining: [3, 3, 5, 7],
         schedule: [3, 4, 5, 12],
+        planner: [2, 2, 4, 7],
         degree: [3, 4, 5, 12],
         links: [3, 2, 2, 5],
         calendar: [3, 3, 3, 5],
@@ -225,6 +231,7 @@ export function defaults(): Preferences {
     notes: "",
     activity_filters: { ...initialInterests },
     course_drafts: [],
+    course_plans: {},
     dismissed_announcements: [],
     todos: [],
     countdown_date: "",

@@ -400,7 +400,10 @@ const en: Record<string, string> = {
     "Activity recommendations and labor education hours",
   学分进度: "Credit progress",
   我的课表: "My timetable",
-  交大个人课表与本机模拟排课: "SJTU timetable and local planning",
+  交大教务个人课表: "Personal SJTU timetable",
+  模拟选课: "Course planner",
+  "查看本轮已录取课程，按实际时间试排":
+    "Review confirmed sections and plan by date",
   教务成绩与专业培养计划: "Grades and program requirements",
   实时拥挤度与昨日分时趋势: "Live occupancy and yesterday’s trend",
   恢复上一布局: "Previous layout",

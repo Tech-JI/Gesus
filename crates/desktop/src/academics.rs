@@ -16,6 +16,8 @@ use std::{
 mod activity;
 #[path = "mydegree.rs"]
 mod mydegree;
+#[path = "course_planner.rs"]
+pub(crate) mod planner;
 const JW: &str = "https://i.sjtu.edu.cn";
 const GC: &str = "https://coursesel.gc.sjtu.edu.cn";
 const LOGIN: &str = "jaccount.sjtu.edu.cn";
@@ -67,7 +69,19 @@ impl Reader {
                 url.set_scheme("https")
                     .map_err(|_| anyhow::anyhow!("invalid URL"))?;
             }
-            let r = me.client.get(url.clone()).timeout(me.remaining()?).send()?;
+            let request = me.client.get(url.clone());
+            let r = if gc
+                && url.host_str() == Some(host)
+                && url.query().is_none()
+                && matches!(url.path(), "/" | "/welcome.action")
+            {
+                me.gc_get(request)?
+            } else {
+                request.timeout(me.remaining()?).send()?
+            };
+            if gc && (r.status().is_server_error() || r.status().as_u16() == 429) {
+                anyhow::bail!("GC service unavailable")
+            }
             if r.status().is_redirection() {
                 url = url.join(
                     r.headers()
@@ -86,12 +100,29 @@ impl Reader {
                 !page.contains("type=\"password\"") && !page.contains("type='password'"),
                 "sign in required"
             );
-            if gc && page.contains("welcome.action") {
-                me.page(&format!("{GC}/welcome.action"))?;
+            if gc && url.path() != "/welcome.action" && page.contains("welcome.action") {
+                text(me.gc_get(me.client.get(format!("{GC}/welcome.action")))?)?;
             }
             return Ok(me);
         }
         anyhow::bail!("redirect limit")
+    }
+    // A transient GC 500 can occur on any individual read. Retry just that GET
+    // once, within the same deadline. Never replay a login callback or a limit response.
+    fn gc_get(&self, request: reqwest::blocking::RequestBuilder) -> Result<Response> {
+        let response = request
+            .try_clone()
+            .context("GC read")?
+            .timeout(self.remaining()?)
+            .send()?;
+        if matches!(response.status().as_u16(), 500 | 502 | 504)
+            && !response.headers().contains_key("retry-after")
+        {
+            drop(response);
+            std::thread::sleep(Duration::from_millis(650));
+            return Ok(request.timeout(self.remaining()?).send()?);
+        }
+        Ok(response)
     }
     fn remaining(&self) -> Result<Duration> {
         Ok(Duration::from_secs(16)

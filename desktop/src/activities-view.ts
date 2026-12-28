@@ -4,6 +4,8 @@ import {
   type Activity,
   type Interests,
 } from "./activities";
+import { paintWidget } from "./dashboard-render";
+import { WidgetData, minute } from "./widget-data";
 import { api } from "./native";
 import { tr } from "./i18n";
 import { escapeHTML as esc } from "./icons";
@@ -24,10 +26,11 @@ let report: Report | undefined,
   feed: { items: Activity[]; partial: boolean } | undefined,
   session = "",
   ticket = 0,
-  next = 0,
   paintAt = 0,
   busy = false,
   failed = false;
+let events = new WidgetData<NonNullable<typeof feed>>(),
+  hours = new WidgetData<Report>();
 const colors = ["var(--accent)", "#158678", "#c77b39", "#8967c1", "#6886ac"];
 function chart(d: Report, full = false) {
   const groups = new Map<string, number>();
@@ -96,6 +99,7 @@ function userKey(s: BrowserState) {
   return JSON.stringify([
     s.campus?.canvas?.data.user_id,
     !!s.auth?.cookie_count,
+    s.prefs.campus_consent,
     s.auth?.login_open,
     s.auth?.status === "signing_in",
     s.auth?.status === "signed_out",
@@ -104,6 +108,8 @@ function userKey(s: BrowserState) {
 function signed(s: BrowserState) {
   return (
     s.native &&
+    !s.private &&
+    s.prefs.campus_consent === true &&
     s.auth?.cookie_count &&
     s.auth.status !== "signing_in" &&
     s.auth.status !== "signed_out"
@@ -127,7 +133,7 @@ function paint() {
   const body = document.querySelector<HTMLElement>(
     '[data-widget="activities"] .widget-body',
   );
-  if (body) body.innerHTML = activityBody(host.state(), host.prefs());
+  if (body) paintWidget(body, activityBody(host.state(), host.prefs()));
 }
 export function syncActivity(force = false) {
   const s = host.state(),
@@ -137,7 +143,9 @@ export function syncActivity(force = false) {
     session = key;
     report = feed = undefined;
     busy = failed = false;
-    next = 0;
+    events = new WidgetData<NonNullable<typeof feed>>();
+    hours = new WidgetData<Report>();
+    paintAt = 0;
     if (
       document.querySelector(
         "dialog[open] :is(.activity-report,.activity-browse)",
@@ -154,38 +162,29 @@ export function syncActivity(force = false) {
     !document.querySelector('[data-widget="activities"]')
   )
     return;
-  const now = Date.now();
-  if (!force && now < next) {
-    if (now >= paintAt) {
-      paintAt = now + 60000;
+  const read = async (service: string) =>
+    (await api("campus.query", { service, force })).result;
+  const tasks = [
+    events.load(() => read("activities"), 15 * minute, force),
+    hours.load(() => read("second_class"), "daily", force),
+  ].filter(Boolean);
+  if (!tasks.length) {
+    if (Date.now() >= paintAt && feed) {
+      paintAt = Date.now() + minute;
       paint();
     }
     return;
   }
   const seq = ++ticket;
   busy = true;
-  failed = false;
-  paint();
-  async function read(service: string) {
-    try {
-      const { result } = await api("campus.query", { service });
-      if (seq !== ticket || key !== userKey(host.state())) return;
-      if (service === "activities") feed = result;
-      else report = result;
-      paint();
-    } catch {
-      if (seq === ticket) {
-        failed = true;
-        if (service === "activities") feed = undefined;
-        else report = undefined;
-      }
-    }
-  }
-  void Promise.all([read("activities"), read("second_class")]).then(() => {
-    if (seq !== ticket) return;
+  if ((!report && !feed) || force) paint();
+  void Promise.all(tasks).then(() => {
+    if (seq !== ticket || key !== userKey(host.state())) return;
     busy = false;
-    next = Date.now() + (failed ? 120000 : 600000);
-    paintAt = Date.now() + 60000;
+    failed = events.failed || hours.failed;
+    report = hours.value;
+    feed = events.value;
+    paintAt = Date.now() + minute;
     paint();
   });
 }
