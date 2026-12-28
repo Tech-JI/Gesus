@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { canvasFixture } from "./fixtures/canvas.mjs";
+import { canvasFixture, fixtureDay } from "./fixtures/canvas.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const profile = await mkdtemp(join(tmpdir(), "gc-session-lifecycle-"));
 const shots = process.env.GC_SCREENSHOT_DIR || profile;
@@ -481,6 +481,8 @@ try {
     async () => (await shell.locator("#login-viewport").count()) === 0,
     "dialog cleanup",
   );
+  // Keep the dashboard on the fixture's Shanghai week without changing login timers.
+  await shell.clock.setFixedTime(new Date(`${fixtureDay}T04:00:00Z`));
   await shell.locator('.todo-rings[aria-label="8 项完成，共 8 项"]').waitFor();
   await shell.locator("#content").evaluate((e) => (e.scrollTop = 0));
   await shell.screenshot({ path: join(shots, "dashboard-light.png") });
