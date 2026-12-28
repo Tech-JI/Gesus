@@ -80,14 +80,16 @@ export async function mixedHistory({ api, until, shell, context, origin }) {
   await go("forward", settings, true, true);
   await go("forward", history, true, true);
   await go("forward", d, true, false);
-  await web.evaluate(() => history.pushState({}, "", "/fifth"));
+  // CEF can update the tab before the renderer has committed its document.
+  const branch = web.locator('a[href="/branch"]');
+  await branch.evaluate(() => history.pushState({}, "", "/fifth"));
   await until(async () => (await current()).url === e, "same document address");
   await go("back", d, true, true);
   await go("back", history, true, true);
   await go("forward", d, true, true);
   await go("forward", e, true, false);
   await go("back", d, true, true);
-  await web.evaluate(() => location.assign("/branch"));
+  await branch.click();
   await until(
     async () =>
       (await current()).url === origin + "/branch" &&
@@ -99,7 +101,7 @@ export async function mixedHistory({ api, until, shell, context, origin }) {
   await go("back", history, true, true);
   await go("back", settings, true, true);
   await go("back", b, true, true);
-  await web.evaluate(() => location.assign("/branch-two"));
+  await web.locator('a[href="/branch-two"]').click();
   await until(
     async () =>
       (await current()).url === origin + "/branch-two" &&
