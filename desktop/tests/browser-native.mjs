@@ -66,6 +66,11 @@ const mock = createServer((req, res) => {
     return;
   }
   res.setHeader("Content-Type", "text/html;charset=utf-8");
+  if (req.url === "/second" || req.url === "/fourth") {
+    const href = req.url === "/second" ? "/branch-two" : "/branch";
+    res.end(`<!doctype html><a href="${href}">Follow branch</a>`);
+    return;
+  }
   res.end(
     '<!doctype html><title>Native browser feature test</title><body style="font:20px sans-serif;background:#eff6ff"><h1>Browser test page</h1><p>Find the campus keyword. Another campus keyword.</p><button id="hit" onclick="this.textContent=\'Clicked\'">Hit test</button><a id="file" href="/file" download>Download file</a><a id="slow" href="/slow" download>Slow download</a><a id="new-file" target="_blank" href="/file">New file</a><a id="new-slow" target="_blank" href="/download-redirect">Redirect</a></body>',
   );
