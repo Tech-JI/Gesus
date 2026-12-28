@@ -8,7 +8,7 @@ A desktop browser for students at Shanghai Jiao Tong University's Global College
 
 ## Install
 
-Choose a build on [GitHub Releases](https://github.com/Tech-JI/Gesus/releases). Features described on the development branch may be newer than the latest beta.
+Choose a build on [GitHub Releases](https://github.com/Tech-JI/Gesus/releases). Features described on the development branch may be newer than the latest release.
 
 - **Windows** — Use the `windows_amd64_Setup.exe` build for Intel or AMD processors and `windows_arm64_Setup.exe` for Windows on Arm. The unsigned installer adds a Start menu shortcut for the current user. On the last page, clear **Create a desktop shortcut** if you prefer to use only the Start menu.
 - **macOS** — Open the Apple Silicon DMG and drag Gesus to Applications. The app uses an ad hoc signature.
