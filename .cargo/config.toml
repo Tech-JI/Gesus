@@ -1,3 +1,7 @@
 [env]
 # Reuse the pinned CEF runtime across check/build/MCP feature graphs.
 CEF_PATH = { value = "target/cef-media", relative = true }
+
+# The per-user installer must work without a separate VC++ redistributable.
+[target.'cfg(all(target_os = "windows", target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -44,13 +44,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: dist
-        with:
-          path: desktop/dist
-          key: ui-${{ runner.os }}-${{ hashFiles('desktop/src/**', 'desktop/public/**', 'desktop/index.html', 'desktop/*.json', 'desktop/*.ts', '.node-version') }}
-      - if: steps.dist.outputs.cache-hit != 'true'
-        run: npm ci && npm run build
+      - run: npm ci --no-audit --no-fund && npm run build
         working-directory: desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -95,11 +89,8 @@ jobs:
         with:
           name: ui-bundle
           path: desktop/dist
-      - name: Configure native toolchain
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --force-non-host --no-self-update
-          rustup target add "${{ matrix.target }}" --toolchain 1.99.1
+      - name: Configure native toolchain from rust-toolchain.toml
+        run: rustup target add "${{ matrix.target }}"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-${{ matrix.target }}
@@ -107,14 +98,19 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cef-cache
-          key: cef-media-${{ matrix.label }}-${{ hashFiles('scripts/prepare_cef.py', 'Cargo.lock') }}
+          key: cef-media-${{ matrix.label }}-${{ hashFiles('scripts/prepare_cef.py') }}
       - run: python scripts/prepare_cef.py --target ${{ matrix.target }}
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev libnss3 libatk-bridge2.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libasound2t64 libgtk-3-0t64 dpkg-dev desktop-file-utils xvfb
       - name: Restage CEF runtime files after restoring the Rust cache
         if: runner.os != 'macOS'
         run: cargo clean --locked -p cef-dll-sys --release --target ${{ matrix.target }}
-      - run: cargo build --workspace --release --locked --target ${{ matrix.target }}
+      # Windows uses CEF's sandbox launcher. Building the standalone gesus.exe
+      # as well would link the app twice and overwrite the DLL's gesus.pdb.
+      - if: runner.os == 'Windows'
+        run: cargo build --workspace --release --locked --target ${{ matrix.target }} --lib --bin gesus-bundle --bin gesus-mcp
+      - if: runner.os != 'Windows'
+        run: cargo build --workspace --release --locked --target ${{ matrix.target }}
       - id: package
         run: python scripts/package.py --target ${{ matrix.target }}
       - if: runner.os == 'Linux'
@@ -160,7 +156,7 @@ jobs:
           pattern: release-*
           path: release
           merge-multiple: true
-      - name: Create per-user Windows installers
+      - name: Build both Windows installers in parallel
         run: |
           sudo apt-get update
           sudo apt-get install -y nsis

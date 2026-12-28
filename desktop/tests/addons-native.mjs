@@ -1,3 +1,5 @@
+import { mediaDownloads } from "./media-native.mjs";
+import { bookingNative } from "./booking-native.mjs";
 import { chromium } from "playwright-core";
 import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn, execFileSync } from "node:child_process";
@@ -312,6 +314,37 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   const direct = await download(".mp4");
   assert.equal(direct.url, origin + "/lesson.mp4");
   assert.deepEqual(await readFile(join(downloads, direct.name)), data);
+  assert.equal(await pop.locator('[name="threads"]').inputValue(), "4");
+  await pop.locator('[name="threads"]').selectOption("1");
+  await pop.locator('[data-media="save"]').click();
+  const original = await download("Study.mp4");
+  assert.deepEqual(await readFile(join(downloads, original.name)), data);
+  await pop.locator("#media-job").waitFor({ state: "hidden" });
+  await pop.locator('[name="format"]').selectOption("m4a");
+  await pop.locator('[data-media="save"]').click();
+  await pop.locator("#media-status").filter({ hasText: "音轨" }).waitFor();
+  await pop.locator('[name="format"]').selectOption("mkv");
+  await pop
+    .locator('[name="source"]')
+    .selectOption({ label: "HLS · lesson.m3u8" });
+  await pop.locator('[data-media="save"]').click();
+  const mkv = await download("Study.mkv");
+  const packets = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-count_packets",
+      "-show_entries",
+      "stream=nb_read_packets",
+      "-of",
+      "csv=p=0",
+      join(downloads, mkv.name),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(Number(packets.trim()), 36);
+  await pop.locator("#media-job").waitFor({ state: "hidden" });
   await page.evaluate(async () => {
     const controller = window[Symbol.for("gesus.media")];
     const { players } = await controller({ action: "scan" });
@@ -408,28 +441,92 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.equal(await page.locator("video").evaluate((v) => v.currentTime), 1.5);
   await api("preferences.patch", { media_tools: true });
   await page.waitForFunction(() => !!window[Symbol.for("gesus.resources")]);
+  await mediaDownloads({
+    page,
+    openMedia,
+    wait,
+    ctx,
+    download,
+    api,
+    ff,
+    data,
+    profile,
+    downloads,
+    screenshots,
+  });
   await page.route("https://*.sjtu.edu.cn/**", (route) =>
     route.fulfill({
       contentType: "text/html;charset=utf-8",
-      body: `<script>window.ENV={grading_scheme:[["A+",.8906],["A",.838],["B",0]]}</script><main id="content"><button type="button" id="btnJISSO" onclick="this.textContent='selected'">Login with Jaccount</button></main>`,
+      body: `<script>window.ENV={grading_scheme:[["A+",.8906],["A",.838],["B",0]]}</script><main id="content"><span id="final_letter_grade_text">A</span><button type="button" id="btnJISSO" onclick="this.textContent='selected'">Login with Jaccount</button></main>`,
     }),
   );
-  await page.goto("https://bpm.gc.sjtu.edu.cn/account/signin?returnurl=/jibpm");
-  await page.waitForFunction(
-    () => document.querySelector("#btnJISSO")?.textContent === "selected",
-    null,
-    { timeout: 5000 },
+  const bpm = "https://bpm.gc.sjtu.edu.cn/account/signin?returnurl=/jibpm";
+  const gcApps = "https://i.gc.sjtu.edu.cn/login";
+  await page.route(gcApps, (route) =>
+    route.fulfill({
+      contentType: "text/html;charset=utf-8",
+      body: `<button type="button" onclick="this.textContent='selected'"><span>Login with jAccount</span></button>`,
+    }),
   );
+  // Test the disabled setting first so the repeat-click cooldown cannot mask it.
+  await api("preferences.patch", { quick_login_sites: ["other"] });
+  for (const url of [bpm, gcApps]) {
+    await page.goto(url);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    assert.match(
+      await page.locator("button").innerText(),
+      /^Login with jAccount$/i,
+    );
+  }
+  await api("preferences.patch", { quick_login_sites: ["bpm"] });
+  for (const url of [bpm, gcApps]) {
+    await page.goto(url);
+    await page
+      .getByRole("button", { name: "selected" })
+      .waitFor({ timeout: 5000 });
+  }
   await page.goto("https://oc.sjtu.edu.cn/courses/42/grades");
+  await page.locator("#gesus-grades summary").click({ timeout: 5000 });
   await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
   assert((await page.locator(".bands").innerText()).includes("89.06%"));
+  await api("preferences.patch", { theme: "dark" });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.gesusCanvas === "dark",
+  );
+  assert.equal(await page.locator("meta[name=darkreader]").count(), 0);
+  await api("preferences.patch", { canvas_plus: false });
+  await page.waitForFunction(
+    () =>
+      !document.getElementById("gesus-grades") &&
+      !document.documentElement.hasAttribute("data-gesus-canvas"),
+  );
+  assert((await api("state")).prefs.canvas_grades);
+  await page.evaluate(() => delete window.ENV.grading_scheme);
+  await api("preferences.patch", { canvas_plus: true });
+  await page.waitForFunction(
+    () => document.documentElement.dataset.gesusCanvas === "dark",
+  );
+  assert.equal(await page.locator("#gesus-grades").count(), 0);
+  await page.evaluate(() => {
+    window.ENV.grading_scheme = [
+      ["A", 0.9],
+      ["B", 0],
+    ];
+  });
+  await page.locator("#gesus-grades summary").click({ timeout: 5000 });
+  await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
+  assert.match(await page.locator(".bands").innerText(), /90%/);
   await api("preferences.patch", { canvas_grades: false });
   await page
     .locator("#gesus-grades")
     .waitFor({ state: "detached", timeout: 5000 });
   await page.waitForFunction(() => !window[Symbol.for("gesus.canvas")]);
-  await api("preferences.patch", { canvas_grades: true });
-  await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
+  assert.equal(
+    await page.locator("html").getAttribute("data-gesus-canvas"),
+    "dark",
+  );
+  await api("preferences.patch", { canvas_grades: true, theme: "light" });
+  await page.locator("#gesus-grades summary").waitFor({ timeout: 5000 });
   assert.equal(await page.locator("#gesus-grades").count(), 1);
   assert.equal(
     await page.locator("#btnJISSO").innerText(),
@@ -441,6 +538,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await page.locator("#btnJISSO").innerText(),
     "Login with Jaccount",
   );
+  await bookingNative(page, api);
   assert.deepEqual(errors, []);
   await api("window.close");
   await wait(() => proc.exitCode !== null, "exit");

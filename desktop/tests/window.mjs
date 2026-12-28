@@ -262,6 +262,7 @@ try {
         "open link in new tab",
       );
       assert.notEqual(opened.id, tab);
+      assert.equal((await api("state", { window_id: 1 })).active, tab);
       await api("browser.tabs", { action: "close", tab_id: opened.id });
       await boundsMatch(tab);
     } else {

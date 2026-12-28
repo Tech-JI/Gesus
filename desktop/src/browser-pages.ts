@@ -1,10 +1,16 @@
+import { transferPercent, transferStatus } from "./download-indicator";
+import { readerSettings } from "./web-reader";
+import { bookingPlus, bookingPreview } from "./booking-plus";
+import { canvasPlus, canvasPreview } from "./canvas-plus";
 import { addonSettings } from "./addons";
+import { themeEditor, toolbarSettings } from "./appearance";
 import { bulkActions } from "./history";
 import type { BrowserState, Preferences, Link } from "./types";
 import { icon, escapeHTML as esc } from "./icons";
-import { t, locale } from "./i18n";
+import { t, locale, tr } from "./i18n";
 export function bytes(value: unknown) {
   const n = Number(value) || 0;
+  if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
   return n >= 1048576
     ? (n / 1048576).toFixed(1) + " MB"
     : n >= 1024
@@ -39,7 +45,9 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
   ];
   let content = "";
   if (section === "appearance")
-    content = `<h2>${t("主题")}</h2>${row("主题", `<select id="theme"><option value="system" ${p.theme === "system" ? "selected" : ""}>${t("跟随系统")}</option><option value="light" ${p.theme === "light" ? "selected" : ""}>${t("浅色")}</option><option value="dark" ${p.theme === "dark" ? "selected" : ""}>${t("深色")}</option></select>`)}${fontSetting(p.font_size)}${toggle("显示书签栏", "show_bookmarks_bar", p.show_bookmarks_bar)}<h2>${t("任务栏安排")}</h2>${(
+    content = `<h2>${tr("显示", "Display")}</h2>${row(tr("明暗模式", "Mode"), `<select id="theme"><option value="system" ${p.theme === "system" ? "selected" : ""}>${t("跟随系统")}</option><option value="light" ${p.theme === "light" ? "selected" : ""}>${t("浅色")}</option><option value="dark" ${p.theme === "dark" ? "selected" : ""}>${t("深色")}</option></select>`)}${fontSetting(p.font_size)}${toggle(tr("Canvas Plus 网页配色", "Canvas Plus site colours"), "canvas_theme", p.canvas_theme)}
+    ${readerSettings(s.tabs.find((tab) => tab.id === s.active)?.url === "gc://settings/appearance/reader")}<h2>${tr("工具栏与标签页", "Toolbar and tabs")}</h2>
+    ${toggle("显示书签栏", "show_bookmarks_bar", p.show_bookmarks_bar)}${toolbarSettings()}<h2>${t("浏览器栏位置")}</h2>${(
       ["tabs", "toolbar", "sidebar"] as const
     )
       .map((key, i) =>
@@ -57,7 +65,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
             )
             .join(
               "",
-            )}</select><input aria-label="${t("显示") + t(["标签栏", "工具栏", "侧栏"][i])}" type="checkbox" role="switch" data-visible="${key}" ${p[key].visible ? "checked" : ""}>`,
+            )}</select><input aria-label="${t("显示") + (locale() === "en-US" ? " " : "") + t(["标签栏", "工具栏", "侧栏"][i])}" type="checkbox" role="switch" data-visible="${key}" ${p[key].visible ? "checked" : ""}>`,
         ),
       )
       .join(
@@ -76,67 +84,144 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
             `<option value="${v}" ${p.search_engine === v ? "selected" : ""}>${label}</option>`,
         )
         .join("")}</select>`,
-    )}<p class="micro">${locale() === "en-US" ? "New tabs open your GC dashboard." : "新标签页默认打开 GC 首页。"}</p>`;
+    )}${toggle(tr("联网搜索建议", "Online search suggestions"), "search_suggestions", p.search_suggestions)}<p class="micro">${tr("开启后，地址栏会将输入的搜索词发给默认搜索引擎。隐私窗口始终关闭。历史和书签仅在本机匹配。", "Send search terms to your default search engine while typing. Always off in private windows. History and bookmarks stay on this device.")}</p><p class="micro">${locale() === "en-US" ? "New tabs open your GC dashboard." : "新标签页默认打开 GC 首页。"}</p>`;
   else if (section === "downloads")
-    content = `<h2>${t("下载位置")}</h2><div class="download-location"><code data-user-content>${esc(p.download_directory || (s.native ? "" : "~/Downloads"))}</code><button class="outlined" data-action="choose-download-directory">${t("更改")}</button></div>${toggle("下载前询问每个文件的保存位置", "ask_download_location", p.ask_download_location)}<button class="textbutton" data-action="open-download-directory">${t("打开下载文件夹")}${icon("external")}</button>`;
+    content = `<h2>${t("下载位置")}</h2><div class="download-location"><code data-user-content>${esc(p.download_directory || (s.native ? "" : "~/Downloads"))}</code><button class="outlined" data-action="choose-download-directory">${t("更改")}</button></div>${toggle("下载前询问每个文件的保存位置", "ask_download_location", p.ask_download_location)}${toggle("下载完成后显示提示", "show_download_notice", p.show_download_notice)}<button class="textbutton" data-action="open-download-directory">${t("打开下载文件夹")}${icon("external")}</button>`;
   else if (section === "languages")
     content = `<h2>${t("浏览器语言")}</h2>${row("浏览器语言", `<select id="language"><option value="zh-CN" ${p.language === "zh-CN" ? "selected" : ""}>简体中文</option><option value="en-US" ${p.language === "en-US" ? "selected" : ""}>English</option></select>`)}<p class="micro">${locale() === "en-US" ? "Interface changes immediately. Built-in engine dialogs use this language after restarting. Website content is not translated." : "界面立即切换。引擎内置对话框在重启后使用所选语言，不翻译网页内容。"}</p><div class="browser-setting"><span>Maple Mono NF CN</span><span class="micro">Aa 中文 012345</span></div>`;
   else if (section === "privacy")
     content = `<h2>${t("隐私与安全")}</h2>${s.native ? row("校园服务", `<button class="outlined" data-action="campus-privacy">${t(p.campus_consent ? "已启用 · 管理授权" : "未启用 · 查看授权")}</button>`) : ""}<p>${t("校园会话保存在这台设备。")}</p><div class="browser-setting"><span>${t("浏览历史")}</span><button class="outlined" data-action="confirm-clear-history">${t("清除历史记录")}</button></div><p class="micro">${t("只移除本机浏览记录，保留网站登录和下载文件。")}</p><p class="micro">${locale() === "en-US" ? "Normal web pages use Chromium’s sandbox and origin protections. GC session collection is limited to SJTU domains." : "普通网页沿用 Chromium 沙箱与同源隔离，GC 会话收集仅限交大域名。"}</p>`;
   else if (section === "gc")
     content = `<h2>${t("首页组件")}</h2><p>${locale() === "en-US" ? "Choose widgets, adjust their size and drag them into place on your home page." : "在首页选择组件、调整宽度和拖动排列。"}</p><div class="settings-actions"><button class="tonal" data-action="customize-home">${t("自定义首页")}</button><button class="outlined" data-action="library">${t("打开组件库")}</button><button class="outlined" data-action="presets">${t("布局预设")}</button><button class="outlined" data-action="export">${t("导出布局")}</button><label class="outlined filebutton">${t("导入布局")}<input type="file" id="import-layout" accept="application/json,.json" hidden></label></div>${toggle("自动同步 Canvas", "canvas_auto_sync", p.canvas_auto_sync)}`;
+  else if (section === "booking") content = bookingPlus();
+  else if (section === "canvas")
+    content = canvasPlus(
+      p,
+      s.tabs.find((tab) => tab.id === s.active)?.url || "",
+    );
   else if (section === "addons") content = addonSettings(p);
   else if (section === "extensions")
-    content = `<button class="textbutton" data-settings-open="addons">${t("内置扩展")}${icon("chevron")}</button><h2>${t("Chrome 扩展")}</h2><p>${t("在扩展管理中打开开发者模式，加载包含 manifest.json 的解压目录。")}</p><button class="filled" data-action="extensions">${t("打开扩展管理")}${icon("external")}</button><p class="micro">${t("扩展使用当前 GC 浏览器的独立配置，不读取或修改系统 Chrome 的账号资料。")}</p><p class="micro">${t("内容脚本等可直接运行；依赖原生工具栏或窗口接口的扩展，请在扩展兼容窗口中使用。")}</p>`;
+    content = `<button class="textbutton" data-settings-open="addons">${t("内置扩展")}${icon("chevron")}</button><h2>${t("Chrome 扩展")}</h2><p>${t("在扩展管理中打开开发者模式，加载包含 manifest.json 的解压目录。")}</p><button class="filled" data-action="extensions">${t("打开扩展管理")}${icon("external")}</button><p class="micro">${t("扩展使用独立的 Gesus 配置，不会读取或修改系统 Chrome 的账号资料。")}</p><p class="micro">${t("内容脚本等可直接运行；依赖原生工具栏或窗口接口的扩展，请在扩展兼容窗口中使用。")}</p>`;
   else if (section === "advanced")
     content = `<h2>${t("高级设置")}</h2><p class="micro">${t("供需要自动化和调试的用户使用。")}</p><div class="browser-setting"><span>${t("Agent 与 MCP 接口")}</span><button class="outlined" data-open="gc://automation">${t("设置")}</button></div><p class="micro">${t("默认关闭。启用后，外部工具可调用浏览器页面操作。")}</p><button class="textbutton" data-action="devtools">${t("开发者工具")}${icon("external")}</button>`;
   else
     content = `<div class="about-brand"><img src="./gesus.svg" width="54" height="54" alt=""><div><h2>Gesus</h2><small>Powered by TechJI</small></div></div><p>${s.version === "0.0.0-dev" ? (locale() === "en-US" ? "Development build" : "开发构建") : esc(s.version)} · Chromium / CEF 158</p><div class="browser-setting"><span>${t("发布仓库")}</span><button class="textbutton" data-open="https://github.com/${esc(p.release_repository)}">${esc(p.release_repository)} ↗</button></div>${toggle("自动检查新版本", "auto_update_check", p.auto_update_check)}<button class="outlined" data-action="update">${t("检查更新")}</button><div id="update-result" role="status"></div>`;
-  const compact = `<label class="settings-compact">${icon("settings")}${t("设置")}<select id="settings-section">${sections.map(([id, , label]) => `<option value="${id}" ${id === section ? "selected" : ""}>${t(label)}</option>`).join("")}</select></label>`;
-  return `<div class="browser-settings">${compact}<aside class="settings-nav"><h1>${icon("settings")}${t("设置")}</h1>${sections.map(([id, ico, label]) => `<button data-settings-section="${id}" aria-current="${section === id ? "page" : "false"}" class="${section === id ? "active" : ""}">${icon(ico)}${t(label)}</button>`).join("")}</aside><section class="settings-detail"><h1>${t(sections.find((x) => x[0] === section)?.[2] || "设置")}</h1><div class="settings-card">${content}</div></section></div>`;
+  const addon =
+    section === "canvas"
+      ? "Canvas Plus"
+      : section === "booking"
+        ? "Booking Plus"
+        : "";
+  const parent = addon ? "addons" : section;
+  const heading = addon
+    ? `<button class="settings-back" data-settings-open="addons" aria-label="${t("内置扩展")}">${icon("back")}</button>${addon}`
+    : t(sections.find((x) => x[0] === section)?.[2] || "设置");
+  const compact = `<label class="settings-compact">${icon("settings")}${t("设置")}<select id="settings-section">${sections.map(([id, , label]) => `<option value="${id}" ${id === parent ? "selected" : ""}>${t(label)}</option>`).join("")}</select></label>`;
+  return `<div class="browser-settings ${["canvas", "booking", "appearance"].includes(section) ? "has-editor" : ""}">${compact}<aside class="settings-nav"><h1>${icon("settings")}${t("设置")}</h1>${sections.map(([id, ico, label]) => `<button data-settings-section="${id}" aria-current="${parent === id ? "page" : "false"}" class="${parent === id ? "active" : ""}">${icon(ico)}${t(label)}</button>`).join("")}</aside><section class="settings-detail"><h1>${heading}</h1><div class="settings-card">${content}</div></section>${section === "appearance" ? themeEditor() : section === "canvas" ? canvasPreview() : section === "booking" ? bookingPreview() : ""}</div>`;
 }
 type Download = BrowserState["downloads"][number];
 
 function transferLabel(d: Download) {
-  const status = d.complete
-    ? "已完成"
-    : d.canceled
-      ? "已取消"
-      : d.interrupted
-        ? "下载中断"
-        : d.paused
-          ? "已暂停"
-          : "正在下载";
-  return (
-    t(status) +
-    " · " +
-    bytes(d.received) +
-    (d.total > 0 ? " / " + bytes(d.total) : "") +
-    (d.in_progress && !d.paused ? " · " + bytes(d.speed) + "/s" : "")
-  );
+  const parts = [transferStatus(d), bytes(d.received)];
+  if (d.total > 0 && !d.complete) parts[1] += " / " + bytes(d.total);
+  if (d.in_progress && !d.paused && d.speed > 0) {
+    parts.push(bytes(d.speed) + "/s");
+  }
+  return parts.join(" · ");
 }
 
-function transferPercent(d: Download) {
-  if (d.total <= 0) return d.paused ? 0 : null;
-  return Math.min(100, Math.max(0, Math.floor((100 * d.received) / d.total)));
+function timeLeft(d: Download) {
+  if (d.paused || !d.in_progress || !(d.speed > 0) || d.total <= d.received)
+    return "";
+  const seconds = Math.ceil((d.total - d.received) / d.speed);
+  const minutes = Math.ceil(seconds / 60);
+  const en = locale() === "en-US";
+  if (seconds < 60) return en ? `~${seconds}s left` : `约剩 ${seconds} 秒`;
+  if (minutes < 60) return en ? `~${minutes} min left` : `约剩 ${minutes} 分钟`;
+  const hours = (seconds / 3600).toFixed(1);
+  return en ? `~${hours} h left` : `约剩 ${hours} 小时`;
 }
 
-function downloadCards(rows: Download[], compact: boolean) {
-  return rows.length
-    ? rows
-        .map((d) => {
-          const key = esc(d.id);
-          const amount = transferPercent(d);
-          return `<article class="download-card manager-entry" data-search="${esc(String(d.name || "").toLowerCase())}"><div class="file-icon">${icon(d.complete ? "check" : "download")}</div><div class="download-details"><b data-user-content>${esc(d.name)}</b>${!compact ? `<small data-user-content>${esc(d.url)}</small>` : ""}<p>${transferLabel(d)}</p>${d.in_progress ? `<progress aria-label="${esc(d.name)}" max="100"${amount === null ? "" : ` value="${amount}"`}></progress>` : ""}<div class="file-actions">${d.complete ? `<button data-download="open" data-id="${key}">${t("打开文件")}</button><button data-download="show" data-id="${key}">${t("在文件夹中显示")}</button>` : d.in_progress ? `<button data-download="${d.paused ? "resume" : "pause"}" data-id="${key}">${t(d.paused ? "继续" : "暂停")}</button><button data-download="cancel" data-id="${key}">${t("取消")}</button>` : ""}</div></div>${!d.in_progress ? `<button class="iconbutton" data-download="remove" data-id="${key}" title="${t("从记录中移除")}">${icon("close")}</button>` : ""}</article>`;
-        })
-        .join("")
-    : `<div class="manager-empty">${icon("download")}<p>${t("没有下载记录")}</p></div>`;
+function isExtensionDownload(d: Download, state: BrowserState) {
+  return state.native && !state.private && /\.crx$/i.test(d.name);
+}
+
+export function downloadNotice(state: BrowserState, id: string) {
+  const d = state.downloads.find((row) => row.id === id && row.complete);
+  if (!d) return "";
+  const extension = isExtensionDownload(d, state);
+  const label = t(extension ? "加载扩展" : "打开文件");
+  const name = esc(d.name);
+  const key = esc(d.id);
+  return `<button class="notice-file" data-download="${extension ? "import-crx" : "open"}" data-id="${key}" title="${label} · ${name}" aria-label="${label} · ${name}">
+    <span class="file-icon">${icon("check")}</span>
+    <span class="download-details">
+      <span class="file-title"><b data-user-content dir="auto">${name}</b></span>
+      <small role="status">${transferLabel(d)}${extension ? " · " + label : ""}</small>
+    </span>
+  </button>
+  <button class="iconbutton" data-download="show" data-id="${key}" title="${t("在文件夹中显示")}" aria-label="${t("在文件夹中显示")}">${icon("folder")}</button>
+  <button class="iconbutton" data-cmd="close" title="${t("关闭")}" aria-label="${t("关闭")}">${icon("close")}</button>`;
+}
+
+function downloadCards(
+  rows: Download[],
+  compact: boolean,
+  state: BrowserState,
+) {
+  if (!rows.length)
+    return `<div class="manager-empty">${icon("download")}<p>${t("没有下载记录")}</p></div>`;
+  return rows
+    .map((d) => {
+      const key = esc(d.id);
+      const amount = transferPercent(d.received, d.total);
+      const glyph = d.complete
+        ? "check"
+        : d.interrupted
+          ? "info"
+          : d.canceled
+            ? "close"
+            : d.paused
+              ? "pause"
+              : "download";
+      const action = (cmd: string, label: string, glyph: string) =>
+        `<button data-download="${cmd}" data-id="${key}">${icon(glyph)}${t(label)}</button>`;
+      const actions = d.complete
+        ? (isExtensionDownload(d, state)
+            ? action("import-crx", "加载扩展", "extensions")
+            : action("open", "打开文件", "external")) +
+          action("show", "在文件夹中显示", "folder")
+        : d.in_progress
+          ? (d.paused
+              ? action("resume", "继续", "play")
+              : action("pause", "暂停", "pause")) +
+            action("cancel", "取消", "close")
+          : "";
+      return `<article class="download-card manager-entry" data-file-state="${glyph}" data-search="${esc(String(d.name || "").toLowerCase())}">
+      <div class="file-icon">${icon(glyph)}</div>
+      <div class="download-details">
+        <div class="file-title"><b data-user-content dir="auto" title="${esc(d.name)}">${esc(d.name)}</b>
+          ${d.in_progress ? `<strong>${amount === null ? "" : amount + "%"}</strong>` : ""}</div>
+        ${!compact ? `<small data-user-content>${esc(d.url)}</small>` : ""}
+        <p>${transferLabel(d)}</p>
+        ${d.in_progress ? `<progress aria-label="${esc(d.name)}" max="100"${amount === null ? "" : ` value="${amount}"`}></progress>` : ""}
+        ${actions ? `<div class="file-actions">${actions}${d.in_progress ? `<small>${timeLeft(d)}</small>` : ""}</div>` : ""}
+      </div>
+      ${!d.in_progress ? `<button class="iconbutton" data-download="remove" data-id="${key}" aria-label="${t("从记录中移除")}" title="${t("从记录中移除")}">${icon("close")}</button>` : ""}
+    </article>`;
+    })
+    .join("");
 }
 function visibleFiles(state: BrowserState, compact: boolean) {
-  return state.downloads.slice(compact ? -4 : -500).reverse();
+  const recent = state.downloads.slice().reverse();
+  // Keep long downloads reachable even after several small files finish.
+  return [
+    ...recent.filter((d) => d.in_progress),
+    ...recent.filter((d) => !d.in_progress),
+  ].slice(0, compact ? 4 : 500);
 }
 export function downloadRows(s: BrowserState, compact = false) {
-  return `<div id="download-list" data-compact="${compact}">${downloadCards(visibleFiles(s, compact), compact)}</div>`;
+  return `<div id="download-list" data-compact="${compact}">${downloadCards(visibleFiles(s, compact), compact, s)}</div>`;
 }
 
 // A progress tick can arrive between pointerdown and pointerup.
@@ -162,7 +247,7 @@ export function syncDownloads(previous: BrowserState, next: BrowserState) {
       );
     })
   ) {
-    list.innerHTML = downloadCards(rows, compact);
+    list.innerHTML = downloadCards(rows, compact, next);
     const filter = document.getElementById(
       "manager-search",
     ) as HTMLInputElement | null;
@@ -177,7 +262,13 @@ export function syncDownloads(previous: BrowserState, next: BrowserState) {
     const text = transferLabel(d);
     if (label.textContent !== text) label.textContent = text;
     const progress = card.querySelector("progress")!;
-    const amount = transferPercent(d);
+    const amount = transferPercent(d.received, d.total);
+    const percent = card.querySelector("strong")!;
+    const value = amount === null ? "" : amount + "%";
+    if (percent.textContent !== value) percent.textContent = value;
+    const remaining = card.querySelector(".file-actions small")!;
+    const eta = timeLeft(d);
+    if (remaining.textContent !== eta) remaining.textContent = eta;
     if (amount === null) progress.removeAttribute("value");
     else if (progress.value !== amount || !progress.hasAttribute("value"))
       progress.value = amount;

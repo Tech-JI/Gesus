@@ -3,19 +3,23 @@
   const key = Symbol.for("gesus.resources");
   if (window[key]) return;
   const items = new Map();
+  const bilibili = location.hostname === "www.bilibili.com";
   const observer = new PerformanceObserver((list) => {
     for (const row of list.getEntries()) {
       const type = row.contentType || "";
+      const path = row.name.split(/[?#]/, 1)[0];
+      const track = bilibili && /\.m4s$/i.test(path);
       if (
+        !track &&
         !/^(?:audio|video)\/|mpegurl|dash\+xml/i.test(type) &&
-        !/\.(?:m3u8|mpd|mp4|mov|webm|m4v|mp3|flac|ogg|wav|m4a|aac)(?:[?#]|$)/i.test(
-          row.name.split(/[?#]/, 1)[0],
+        !/\.(?:m3u8|mpd|mp4|mov|webm|mkv|m4v|mp3|flac|ogg|wav|m4a|aac)$/i.test(
+          path,
         )
       )
         continue;
       if (
         row.name.length > 16384 ||
-        /\.(?:m4s|ts)(?:$|[?#])/i.test(row.name) ||
+        (!track && /\.(?:m4s|ts)$/i.test(path)) ||
         /^video\/mp2t$/i.test(type)
       )
         continue;

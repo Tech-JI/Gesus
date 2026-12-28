@@ -1,36 +1,13 @@
-async function downloadHls(manifest, { signal, save, update }) {
-  const limit = 512 * 1024 * 1024;
+async function downloadHls(
+  manifest,
+  { signal, request, read, parallel, update },
+) {
   const address = (raw, base) => {
     const url = new URL(raw, base);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password)
       throw Error("invalid");
     return url.href;
   };
-  async function read(url, max, range) {
-    const response = await fetch(url, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-      credentials: "same-origin",
-      headers: range ? { Range: `bytes=${range.start}-${range.end}` } : {},
-    });
-    if (!response.ok || !response.body || (range && response.status !== 206)) {
-      await response.body?.cancel();
-      throw Error("network");
-    }
-    if (+response.headers.get("content-length") > max) {
-      await response.body.cancel();
-      throw Error("size");
-    }
-    const parts = [];
-    let total = 0;
-    for await (const chunk of response.body) {
-      total += chunk.length;
-      if (total > max) throw Error("size");
-      parts.push(chunk);
-    }
-    if (!total || (range && total !== range.end - range.start + 1))
-      throw Error("network");
-    return { body: new Blob(parts), url: response.url };
-  }
   function parseRange(raw, previous) {
     const match = /^(\d+)(?:@(\d+))?$/.exec(raw);
     if (!match) throw Error("unsupported");
@@ -46,7 +23,9 @@ async function downloadHls(manifest, { signal, save, update }) {
   }
   async function playlist(input, depth = 0) {
     if (depth > 2) throw Error("unsupported");
-    const { body, url } = await read(input, 2 * 1024 * 1024);
+    const response = await request(input);
+    const url = response.url;
+    const body = await read(response, { manifest: true });
     const lines = (await body.text())
       .split(/\r?\n/)
       .map((s) => s.trim())
@@ -122,11 +101,12 @@ async function downloadHls(manifest, { signal, save, update }) {
   }
   const { mp4, parts } = await playlist(manifest);
   const chunks = [];
-  let bytes = 0;
+  let done = 0;
   update(0, parts.length);
-  for (const part of parts) {
-    signal.throwIfAborted();
-    const { body } = await read(part.url, limit - bytes, part.range);
+  await parallel(parts, async (part, index) => {
+    const body = await read(await request(part.url, part.range), {
+      range: part.range,
+    });
     const first = new Uint8Array(await body.slice(0, 12).arrayBuffer());
     if (
       mp4
@@ -136,13 +116,12 @@ async function downloadHls(manifest, { signal, save, update }) {
         : first[0] !== 0x47
     )
       throw Error("unsupported");
-    chunks.push(body);
-    bytes += body.size;
-    update(chunks.length, parts.length);
-  }
+    chunks[index] = body;
+    update(++done, parts.length);
+  });
   signal.throwIfAborted();
-  save(
-    new Blob(chunks, { type: mp4 ? "video/mp4" : "video/mp2t" }),
-    mp4 ? ".mp4" : ".ts",
-  );
+  return {
+    blob: new Blob(chunks, { type: mp4 ? "video/mp4" : "video/mp2t" }),
+    suffix: mp4 ? ".mp4" : ".ts",
+  };
 }

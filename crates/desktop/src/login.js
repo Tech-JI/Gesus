@@ -1,4 +1,4 @@
-function layoutLogin({ en, theme }, css) {
+function layoutLogin({ en, theme, accent, style: shape }, css, colors) {
   if (
     window !== top ||
     location.origin !== "https://jaccount.sjtu.edu.cn" ||
@@ -15,13 +15,36 @@ function layoutLogin({ en, theme }, css) {
   )
     return;
   const dark = matchMedia("(prefers-color-scheme: dark)");
+  const key = Symbol.for("gesus.login.theme");
+  window[key]?.abort();
+  const { signal } = (window[key] = new AbortController());
   const palette = () => {
-    document.documentElement.dataset.gesusTheme =
+    const root = document.documentElement;
+    root.dataset.gesusTheme =
       theme === "system" ? (dark.matches ? "dark" : "light") : theme;
+    root.style.colorScheme = root.dataset.gesusTheme;
+    if (!colors) return;
+    const c = colors(accent, root.dataset.gesusTheme === "dark", shape);
+    for (const name of [
+      "bg",
+      "card",
+      "ink",
+      "muted",
+      "accent",
+      "on",
+      "radius",
+      "action-radius",
+    ])
+      root.style.setProperty("--gc-" + name, c[name]);
+    root.style.setProperty("--gc-tint", c.soft);
+    root.style.setProperty(
+      "--gc-line",
+      "color-mix(in srgb, var(--gc-muted) 69%, var(--gc-card))",
+    );
   };
   palette();
+  if (theme === "system") dark.addEventListener("change", palette, { signal });
   if (card.querySelector("#gesus-methods")) return;
-  if (theme === "system") dark.addEventListener("change", palette);
   const style = document.createElement("style");
   style.textContent = css;
   const label = (zh, english) => (en ? english : zh);

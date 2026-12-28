@@ -6,159 +6,34 @@ pub(super) fn internal_drag_url(value: &str) -> bool {
             .ok()
             .is_some_and(|url| url.host_str() == Some("tab") && url.port().is_some())
 }
-const OPEN_TAB: i32 = sys::cef_menu_id_t::MENU_ID_USER_FIRST as i32;
-const OPEN_WINDOW: i32 = OPEN_TAB + 1;
-const INSPECT: i32 = OPEN_TAB + 2;
 
+#[path = "context_menu.rs"]
+mod context_menu;
+pub(super) use context_menu::{consume_save, finish_hit, save_as, PageMenu};
 #[cfg(all(target_os = "macos", debug_assertions))]
-thread_local! {
-    pub(super) static TEST_LINK_ITEM: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+pub(super) use context_menu::{test_menu, TEST_LINK_ITEM};
+
+// A direct attachment never commits a page. Bing search links may first
+// commit a small HTML redirector, which otherwise stays open after the save.
+pub(super) fn download_landing(address: &str) -> bool {
+    matches!(address, "" | "about:blank")
+        || reqwest::Url::parse(address).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.port().is_none()
+                && matches!(
+                    url.host_str(),
+                    Some("bing.com" | "www.bing.com" | "cn.bing.com")
+                )
+                && url.path().trim_end_matches('/') == "/ck/a"
+        })
 }
 
-fn web_link(params: &ContextMenuParams) -> Option<String> {
-    let url = CefString::from(&params.link_url()).to_string();
-    gesus_core::allowed_url(&url).then_some(url)
-}
-
-fn populate_menu(menu: &MenuModel, params: &ContextMenuParams, english: bool) {
-    use sys::cef_menu_id_t::*;
-    let label = |zh: &str, en: &str| CefString::from(if english { en } else { zh });
-    let page_items = [
-        (MENU_ID_BACK, "后退"),
-        (MENU_ID_FORWARD, "前进"),
-        (MENU_ID_PRINT, "打印…"),
-        (MENU_ID_VIEW_SOURCE, "查看网页源代码"),
-    ];
-    if web_link(params).is_some() {
-        if (0..menu.count()).all(|i| {
-            menu.type_at(i) == MenuItemType::SEPARATOR
-                || page_items
-                    .iter()
-                    .any(|(id, _)| menu.command_id_at(i) == *id as i32)
-        }) {
-            menu.clear();
-        }
-        if menu.count() > 0 {
-            menu.insert_separator_at(0);
-        }
-        menu.insert_item_at(
-            0,
-            OPEN_TAB,
-            Some(&label("在新标签页中打开链接", "Open link in new tab")),
-        );
-        menu.insert_item_at(
-            1,
-            OPEN_WINDOW,
-            Some(&label("在新窗口中打开链接", "Open link in new window")),
-        );
-    } else {
-        let reload = MENU_ID_RELOAD as i32;
-        let forward = menu.index_of(MENU_ID_FORWARD as i32);
-        if forward >= 0 && menu.index_of(reload) < 0 {
-            menu.insert_item_at(forward as usize + 1, reload, Some(&label("刷新", "Reload")));
-        }
-    }
-    if !english {
-        for (id, title) in page_items {
-            if menu.index_of(id as i32) >= 0 {
-                menu.set_label(id as i32, Some(&CefString::from(title)));
-            }
-        }
-    }
-    if menu.count() > 0 {
-        menu.add_separator();
-    }
-    menu.add_item(INSPECT, Some(&label("检查", "Inspect")));
-}
-
-wrap_context_menu_handler! {
-    pub(super) struct PageMenu;
-    impl ContextMenuHandler {
-        fn on_before_context_menu(
-            &self,
-            browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
-            params: Option<&mut ContextMenuParams>,
-            model: Option<&mut MenuModel>,
-        ) {
-            let (Some(browser), Some(params), Some(menu)) = (browser, params, model) else {
-                return;
-            };
-            with_engine(|e| {
-                if e.tabs
-                    .values()
-                    .filter_map(Tab::browser)
-                    .any(|b| b.identifier() == browser.identifier())
-                {
-                    populate_menu(menu, params, e.prefs.language == "en-US");
-                }
-            });
-        }
-
-        #[cfg(all(target_os = "macos", debug_assertions))]
-        fn run_context_menu(
-            &self,
-            _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
-            model: Option<&mut MenuModel>,
-            callback: Option<&mut RunContextMenuCallback>,
-        ) -> i32 {
-            if crate::mac::background_test() {
-                let item = TEST_LINK_ITEM.take();
-                let Some(cb) = callback else { return 1 };
-                let command = model.zip(item).and_then(|(menu, i)| {
-                    (i < menu.count() && menu.is_enabled_at(i) != 0).then(|| menu.command_id_at(i))
-                });
-                if let Some(id @ (OPEN_TAB | OPEN_WINDOW)) = command {
-                    cb.cont(id, EventFlags::default());
-                } else {
-                    cb.cancel();
-                }
-                return 1;
-            }
-            0
-        }
-
-        fn on_context_menu_command(
-            &self,
-            browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
-            params: Option<&mut ContextMenuParams>,
-            command: i32,
-            _flags: EventFlags,
-        ) -> i32 {
-            let (Some(browser), Some(params)) = (browser, params) else {
-                return 0;
-            };
-            match command {
-                OPEN_TAB | OPEN_WINDOW => {
-                    if let Some(url) = web_link(params) {
-                        route_link(Some(browser), &url, command == OPEN_WINDOW);
-                    }
-                }
-                INSPECT => {
-                    if let Some(host) = browser.host() {
-                        let mut client = NativeClientTools::new();
-                        host.show_dev_tools(
-                            None,
-                            Some(&mut client),
-                            Some(&BrowserSettings::default()),
-                            Some(&Point {
-                                x: params.xcoord(),
-                                y: params.ycoord(),
-                            }),
-                        );
-                    }
-                }
-                _ => return 0,
-            }
-            1
-        }
-    }
-}
-
-fn route_link(browser: Option<&mut Browser>, url: &str, new_window: bool) -> bool {
+fn route_link(
+    browser: Option<&mut Browser>,
+    url: &str,
+    new_window: bool,
+    background: bool,
+) -> bool {
     if !gesus_core::allowed_url(url) {
         return false;
     }
@@ -172,7 +47,13 @@ fn route_link(browser: Option<&mut Browser>, url: &str, new_window: bool) -> boo
             .or(Some(e.focused_window))
     });
     if let Some(owner) = owner {
-        let mut task = OpenLink::new(owner, url.to_owned(), new_window);
+        let mut task = OpenLink::new(
+            owner,
+            browser.identifier(),
+            url.to_owned(),
+            new_window,
+            background,
+        );
         post_task(ThreadId::UI, Some(&mut task));
         true
     } else {
@@ -183,8 +64,10 @@ fn route_link(browser: Option<&mut Browser>, url: &str, new_window: bool) -> boo
 wrap_task! {
     struct OpenLink {
         window: u32,
+        source: i32,
         url: String,
         new_window: bool,
+        background: bool,
     }
     impl Task {
         fn execute(&self) {
@@ -193,7 +76,10 @@ wrap_task! {
                     return;
                 }
                 if !self.new_window {
-                    let _ = e.create_tab(&self.url);
+                    let opener = e.download_opener(self.source);
+                    if let Ok(id) = e.open_tab(&self.url, self.background) {
+                        e.tabs.get_mut(&id).unwrap().download_opener = opener;
+                    }
                 } else if e.bridge.private {
                     if let Err(err) = crate::privacy::launch(&e.prefs, Some(&self.url)) {
                         eprintln!("Cannot open private window: {err}");
@@ -209,11 +95,13 @@ wrap_task! {
 pub(super) fn layout_login(frame: &Frame, prefs: &Preferences) {
     let url = CefString::from(&frame.url()).to_string();
     if url.split(['?', '#']).next() == Some("https://jaccount.sjtu.edu.cn/jaccount/jalogin") {
-        let options = json!({"en": prefs.language == "en-US", "theme": prefs.theme});
+        let options = json!({"en": prefs.language == "en-US", "theme": prefs.theme,
+            "accent":prefs.accent_color,"style":prefs.appearance_style});
         let script = format!(
-            "({})({options},{})",
+            "({})({options},{},{})",
             include_str!("login.js"),
-            json!(include_str!("login.css"))
+            json!(include_str!("login.css")),
+            crate::appearance::palette()
         );
         frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
     }
@@ -276,6 +164,7 @@ wrap_request_handler! {
                     browser,
                     &url,
                     disposition == WindowOpenDisposition::NEW_WINDOW,
+                    disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB,
                 ) as i32;
             }
             0
@@ -283,18 +172,51 @@ wrap_request_handler! {
     }
 }
 
-pub(super) fn chrome_popup(browser: Option<&mut Browser>, url: Option<&CefString>) -> i32 {
+pub(super) fn chrome_popup(
+    browser: Option<&mut Browser>,
+    url: Option<&CefString>,
+    disposition: WindowOpenDisposition,
+) -> i32 {
     let chrome = browser
         .as_ref()
         .and_then(|b| b.host())
         .is_some_and(|h| h.runtime_style() == RuntimeStyle::CHROME);
-    if chrome {
+    let background = disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+    if chrome || background {
         route_link(
             browser,
             &url.map(ToString::to_string).unwrap_or_default(),
             false,
+            background,
         ) as i32
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_landing;
+
+    #[test]
+    fn only_blank_tabs_and_known_search_redirects_are_download_landings() {
+        for url in [
+            "",
+            "about:blank",
+            "https://www.bing.com/ck/a?!&&p=1",
+            "https://cn.bing.com/ck/a/?target=download",
+        ] {
+            assert!(download_landing(url), "{url}");
+        }
+        for url in [
+            "https://www.bing.com/search?q=file",
+            "https://www.bing.com/ck/another",
+            "https://www.bing.com.example.org/ck/a",
+            "http://www.bing.com/ck/a",
+            "https://www.bing.com:8000/ck/a",
+            "https://example.org/download",
+        ] {
+            assert!(!download_landing(url), "{url}");
+        }
     }
 }

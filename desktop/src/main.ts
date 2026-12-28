@@ -1,4 +1,6 @@
+import { syncReader, installReader } from "./web-reader";
 import sizes from "./dock-sizes.json";
+import { bindExtensionImport } from "./extension-import";
 import { downloadIndicator } from "./download-indicator";
 import { panelSize, positionPanel } from "./popup-layout";
 import { updateTabs, bindTabStrip } from "./tab-strip";
@@ -16,7 +18,14 @@ import "./style.css";
 import "./browser.css";
 import { icon, escapeHTML as esc } from "./icons";
 import { downloadText, exportBookmarks, readBookmarks } from "./bookmark-files";
-import { t, setLanguage, localize, locale, accountStatus } from "./i18n";
+import {
+  t,
+  setLanguage,
+  localize,
+  locale,
+  accountStatus,
+  shortcutLabel,
+} from "./i18n";
 import {
   settingsView,
   managerView,
@@ -57,6 +66,18 @@ import { limits, sizeWidget } from "./model";
 import "./dashboard.css";
 import "./campus.css";
 import "./controls.css";
+import "./appearance.css";
+import "./canvas-plus.css";
+import "./booking-plus.css";
+import { syncBooking } from "./booking-plus";
+import { installCanvas, syncCanvas } from "./canvas-plus";
+import { appearance, applyPhoto, applyTheme } from "./theme";
+import {
+  installAppearance,
+  optionalTools,
+  syncAppearance,
+  syncToolbar,
+} from "./appearance";
 import { installActivity, activityBody, syncActivity } from "./activities-view";
 import { diningBody, openDining, updateDining } from "./dining";
 import { installStudy, studyClick, studyWidget, syncStudy } from "./study-view";
@@ -98,6 +119,7 @@ let localNow = new Date();
 let settingsSection = "appearance",
   bookmarkFolder = "*";
 let renderedRevision = 0;
+let renderedTab = 0;
 let renderedURL = "",
   chromeSignature = "";
 let basePrefs: Preferences,
@@ -171,9 +193,22 @@ function flush() {
   });
   return saveQueue;
 }
+const themeChannel = new BroadcastChannel("gesus-appearance");
 function theme() {
   setLanguage(prefs.language);
-  document.documentElement.style.fontSize = prefs.font_size + "px";
+  if (applyTheme(prefs, state.private) && !state.private)
+    themeChannel.postMessage(appearance(prefs));
+  if (!state.private) {
+    applyPhoto(
+      prefs.background === "photo" || route === "settings"
+        ? state.photo_id
+        : "",
+    );
+    syncAppearance(prefs, state.photo_id);
+    syncCanvas(prefs);
+    syncBooking(prefs);
+    syncReader(prefs.web_reader);
+  }
   const slider = document.querySelector<HTMLInputElement>("#font-size");
   if (slider && slider.valueAsNumber !== prefs.font_size) {
     slider.valueAsNumber = prefs.font_size;
@@ -181,21 +216,18 @@ function theme() {
   const output = document.querySelector<HTMLOutputElement>("#font-size-value");
   if (output && output.value !== prefs.font_size + " px")
     output.value = prefs.font_size + " px";
-  const selected =
-    prefs.theme === "system"
-      ? matchMedia("(prefers-color-scheme:dark)").matches
-        ? "dark"
-        : "light"
-      : prefs.theme;
-  if (document.documentElement.dataset.theme !== selected)
-    document.documentElement.dataset.theme = selected;
 }
 function current() {
   return state.tabs.find((t) => t.id === state.active) || state.tabs[0];
 }
-async function navigate(url: string, newTab = false) {
+async function navigate(url: string, newTab = false, background = false) {
   const method = newTab ? "browser.tabs" : "browser.navigate";
-  await command(method, newTab ? { action: "create", url } : { url });
+  await command(
+    method,
+    newTab
+      ? { action: "create", url, background }
+      : { url, tab_id: state.active },
+  );
 }
 function dismissPanels() {
   document.getElementById("browser-menu")?.hidePopover();
@@ -286,6 +318,7 @@ function placeDocks() {
 function publishTabBounds() {
   const bar = $("#tabs").getBoundingClientRect();
   const payload = {
+    address: $("#address").getBoundingClientRect().toJSON(),
     bar: { x: bar.x, y: bar.y, width: bar.width, height: bar.height },
     tabs: [...document.querySelectorAll<HTMLElement>("#tabs [data-tab]")].map(
       (el) => ({
@@ -310,6 +343,7 @@ function chrome() {
     state.active,
     state.auth,
     prefs.show_bookmarks_bar,
+    prefs.toolbar_buttons,
     prefs.bookmarks,
     prefs.language,
   ]);
@@ -349,6 +383,7 @@ function chrome() {
     localize($("#toolbar"));
     updateDownloads(state.downloads);
   }
+  if (!state.private) syncToolbar(prefs);
   updateTabs($("#tabs"), state);
   const bookmarks = JSON.stringify([prefs.bookmarks, prefs.language]);
   if (bookmarks !== bookmarkSignature) {
@@ -439,9 +474,7 @@ function widgetHead(w: Widget) {
   }</div>`;
 }
 function renderWidget(id: string): string {
-  const day = localNow.toLocaleDateString("sv-SE", {
-    timeZone: "Asia/Shanghai",
-  });
+  const day = shanghaiDay(localNow);
   switch (id) {
     case "calendar":
       return teachingWeeks(day);
@@ -470,7 +503,7 @@ function renderWidget(id: string): string {
     case "notes":
       return `<textarea id="notes" aria-label="本机便签" placeholder="想法、备忘、下一件小事…">${esc(prefs.notes)}</textarea>`;
     case "todos":
-      return `<div class="todos">${prefs.todos.map((t) => `<div><label><input type="checkbox" data-todo="${esc(t.id)}" ${t.done ? "checked" : ""}><span class="${t.done ? "done" : ""}">${esc(t.text)}</span></label><button data-edit-todo="${esc(t.id)}" title="编辑">${icon("edit")}</button><button data-delete-todo="${esc(t.id)}" aria-label="删除待办">×</button></div>`).join("")}</div><form id="todo-form"><input id="todo-text" placeholder="添加一件小事…" aria-label="新待办" maxlength="300"><button aria-label="添加待办">＋</button></form>`;
+      return `<div class="todos">${prefs.todos.map((t) => `<div><label><input type="checkbox" data-todo="${esc(t.id)}" ${t.done ? "checked" : ""}><span data-user-content class="${t.done ? "done" : ""}">${esc(t.text)}</span></label><button data-edit-todo="${esc(t.id)}" title="编辑">${icon("edit")}</button><button data-delete-todo="${esc(t.id)}" aria-label="删除待办">×</button></div>`).join("")}</div><form id="todo-form"><input id="todo-text" placeholder="添加一件小事…" aria-label="新待办" maxlength="300"><button aria-label="添加待办">＋</button></form>`;
     case "clock":
       return `<div class="clock" id="clock">${localNow.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</div><p class="micro">${localNow.toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" })}</p>`;
     case "focus":
@@ -513,7 +546,7 @@ function linkList(
 }
 function home() {
   const positioned = pack(prefs.widgets);
-  return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : ""}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? '<div class="edit-notice">拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。<button class="textbutton" data-action="presets">选择布局预设</button></div>' : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
+  return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : `<button class="theme-shortcut" data-settings-open="appearance" title="${t("外观")}" aria-label="${t("外观")}">${icon("palette")}</button>`}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? '<div class="edit-notice">拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。<button class="textbutton" data-action="presets">选择布局预设</button></div>' : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
     .filter((w) => w.enabled && availableWidget(w.id))
     .map(sizeWidget)
     .map(
@@ -547,12 +580,14 @@ function listPage(kind: string) {
 function render() {
   campusRenderPending = false;
   const tab = current();
+  const switched = renderedTab !== tab.id;
+  renderedTab = tab.id;
   renderedRevision = tab?.revision;
   renderedURL = tab?.url || "";
   const next = tab?.url.startsWith("gc://")
     ? tab.url.slice(5).split("/")[0]
     : "web";
-  const changed = next !== route;
+  const changed = next !== route || switched;
   if (changed) document.getElementById("browser-menu")?.hidePopover();
   route = next;
   $("#content").dataset.route = route;
@@ -586,6 +621,7 @@ function render() {
   if (changed || previousSection !== settingsSection) content.scrollTop = 0;
   chrome();
   localize(content);
+  if (route === "settings") theme();
   placeDocks();
   const canvas = content.querySelector<HTMLCanvasElement>(".hall canvas");
   if (canvas) disposeHall = mountHall(canvas, content);
@@ -698,7 +734,13 @@ async function refresh() {
     campusRenderPending ||= campusChanged;
     campusSignature = campusNext;
     const layoutChanged = (
-      ["tabs", "toolbar", "sidebar", "show_bookmarks_bar"] as const
+      [
+        "tabs",
+        "toolbar",
+        "toolbar_buttons",
+        "sidebar",
+        "show_bookmarks_bar",
+      ] as const
     ).some(
       (k) =>
         !dirtyPrefs.has(k) &&
@@ -748,6 +790,7 @@ async function refresh() {
         next.active,
         next.auth,
         prefs.show_bookmarks_bar,
+        prefs.toolbar_buttons,
         prefs.bookmarks,
         prefs.language,
       ]);
@@ -760,6 +803,8 @@ async function refresh() {
         : "web";
       if (
         newRoute !== oldRoute ||
+        current().id !== renderedTab ||
+        (!next.native && current().url !== renderedURL) ||
         (current()?.url.startsWith("gc://") &&
           (current().url !== renderedURL ||
             renderedRevision !== current().revision))
@@ -854,7 +899,12 @@ function timeText() {
     String(focusSeconds % 60).padStart(2, "0")
   );
 }
-async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
+async function openPopup(
+  kind: string,
+  anchor?: HTMLElement,
+  tab_id?: number,
+  download_id?: string,
+) {
   if (
     ["tab", "tabs", "downloads", "extensions"].includes(kind) ||
     (kind === "menu" && state.native && route !== "web")
@@ -886,7 +936,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
     showMainMenu({ ...state, prefs }, x, y, width, height);
     return;
   }
-  await flush();
+  if (!download_id) await flush();
   if (state.native) {
     await api("ui.popup.open", {
       kind,
@@ -895,6 +945,7 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
       x,
       y,
       ...(tab_id ? { tab_id } : {}),
+      ...(download_id ? { download_id } : {}),
     });
     return;
   }
@@ -904,6 +955,8 @@ async function openPopup(kind: string, anchor?: HTMLElement, tab_id?: number) {
   frame.title = t("浏览器菜单");
   frame.src =
     location.pathname + "?surface=" + kind + "&tab=" + (tab_id || state.active);
+  if (download_id)
+    frame.src += "&download_id=" + encodeURIComponent(download_id);
   Object.assign(frame.style, {
     position: "fixed",
     left: x + "px",
@@ -928,7 +981,7 @@ async function start() {
   const action = (name: string, ico: string, label: string, id = "") =>
     `<button type="button" ${id ? `id="${id}"` : ""} class="iconbutton" data-action="${name}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
   $("#app").innerHTML =
-    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (Ctrl+Shift+A)" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><input id="address" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${action("addons", "extensions", "扩展程序", "addons-button")}${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
+    `<div class="titlebar"><button class="tab-search iconbutton" data-action="search-tabs" title="${t("搜索标签页")} (${shortcutLabel("Ctrl+Shift+A")})" aria-haspopup="dialog">${icon("down")}</button><div class="window-drag"><span>Gesus</span></div><div class="title-actions">${action("minimize", "minus", "最小化")}${action("maximize", "maximize", "最大化")}${action("close", "close", "关闭")}</div></div><div id="tabs" class="dock"></div><div id="toolbar" class="dock">${action("back", "back", "后退", "back")}${action("forward", "forward", "前进", "forward")}${action("reload", "reload", "刷新", "reload")}<button class="iconbutton" data-route="home" title="${t("学院首页")}">${icon("home")}</button><form id="address-form"><span class="site-indicator">${icon("globe")}</span><input id="address" role="combobox" aria-autocomplete="both" aria-expanded="false" aria-controls="address-results" autocomplete="off" spellcheck="false" aria-label="${t("网址或搜索")}">${action("bookmark", "star", "收藏当前页面", "bookmark-button")}</form>${optionalTools()}${action("addons", "extensions", "扩展程序", "addons-button")}${action("downloads-popup", "download", "下载")}<button id="account-button" class="account-button iconbutton" data-action="account" aria-label="${t("校园登录状态")}">${icon("user")}</button>${action("menu", "menu", "浏览器菜单")}</div><nav id="bookmark-bar"></nav><nav id="sidebar" class="dock">${[
       ["home", "home", "首页"],
       ["calendar", "calendar", "校历"],
       ["bookmarks", "star", "书签"],
@@ -1040,7 +1093,104 @@ async function start() {
     );
 }
 function bind() {
+  if (state.native && !state.private) bindExtensionImport(showDialog);
+  installReader(
+    () => prefs,
+    () => {
+      save();
+      void flush();
+    },
+  );
+  installCanvas(
+    () => prefs,
+    () => {
+      syncCanvas(prefs);
+      save();
+      void flush();
+    },
+  );
+  installAppearance(
+    () => state,
+    () => prefs,
+    () => {
+      theme();
+      syncToolbar(prefs);
+      save();
+    },
+    toast,
+  );
+  window.addEventListener("gesus:open", (event) => {
+    const url = (event as CustomEvent<string>).detail;
+    if (!state.private && url.startsWith("gc://")) void navigate(url);
+  });
+  window.addEventListener("gesus:paste-go", (event) => {
+    const text = (event as CustomEvent<string>).detail.trim();
+    if (!text) return;
+    $("#address").blur();
+    void navigate(text);
+  });
+  window.addEventListener("gesus:notice", (event) =>
+    toast((event as CustomEvent<string>).detail),
+  );
+  window.addEventListener("gesus:lens", (event) => {
+    if (state.private) return;
+    const image = new URL((event as CustomEvent<string>).detail);
+    if (!["https:", "http:"].includes(image.protocol)) return;
+    const en = locale() === "en-US";
+    showDialog(
+      en ? "Search with Google Lens" : "使用 Google 智能镜头搜索",
+      `<p>${en ? "Google will receive the full image URL, including its query parameters." : "Google 会收到包含查询参数的完整图片网址。请勿分享私人图片链接。"}</p><p class="share-source" data-user-content>${esc(image.href)}</p><button id="lens-confirm" class="primary">${en ? "Share URL and search" : "发送网址并搜索"}</button>`,
+    );
+    $("#lens-confirm").addEventListener(
+      "click",
+      () => {
+        ($("#dialog") as HTMLDialogElement).close();
+        const target = new URL("https://lens.google.com/uploadbyurl");
+        target.searchParams.set("url", image.href);
+        void navigate(target.href, true);
+      },
+      { once: true },
+    );
+  });
+  window.addEventListener("gesus:qr", async (event) => {
+    const url = new URL((event as CustomEvent<string>).detail);
+    const { default: code } = await import("qrcode-generator");
+    try {
+      const qr = code(0, "M");
+      qr.addData(url.href);
+      qr.make();
+      showDialog(
+        locale() === "en-US" ? "QR code" : "二维码",
+        `<div class="share-qr">${qr.createSvgTag({ cellSize: 5, margin: 20, scalable: true })}<p dir="auto">${esc(url.hostname)}</p></div>`,
+      );
+    } catch {
+      toast(
+        locale() === "en-US"
+          ? "Address too long for a QR code"
+          : "网址过长，无法生成二维码",
+      );
+    }
+  });
   window.addEventListener("gesus:tab-transfer", () => void refresh());
+  window.addEventListener("gesus:downloads-changed", async (event) => {
+    const id = (event as CustomEvent<string | null>).detail;
+    await refresh();
+    if (
+      !id ||
+      !prefs.show_download_notice ||
+      state.private ||
+      state.fullscreen ||
+      route === "downloads" ||
+      isPointerTabDrag() ||
+      document.querySelector(
+        "dialog[open], #browser-menu:popover-open, #preview-popup",
+      )
+    )
+      return;
+    const button = $('[data-action="downloads-popup"]');
+    if (button?.offsetWidth)
+      await openPopup("download-notice", button, undefined, id);
+  });
   window.addEventListener("gesus:flush-close", async (event) => {
     const request = (event as CustomEvent<string>).detail;
     await flush();
@@ -1067,10 +1217,12 @@ function bind() {
       leave: window.confirm(question),
     });
   });
-  const closeSuggestions = installAddress(
+  const suggestions = installAddress(
     () => prefs,
     displayAddress,
     navigate,
+    () => state,
+    command,
     () => state.native && (route === "web" || route === "extensions"),
   );
 
@@ -1134,7 +1286,7 @@ function bind() {
       });
     } else if (link) {
       e.preventDefault();
-      void navigate(link.dataset.open!, true);
+      void navigate(link.dataset.open!, true, !e.shiftKey);
     }
   });
   document.addEventListener("pointerdown", (e) => {
@@ -1153,7 +1305,7 @@ function bind() {
   });
   addEventListener("resize", () => {
     placeDocks();
-    dismissPanels();
+    if (!suggestions.resize()) dismissPanels();
   });
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => {
     theme();
@@ -1230,6 +1382,10 @@ function bind() {
       });
       await refresh();
       render();
+      return;
+    }
+    if (b.dataset.download === "import-crx") {
+      await api("ui.extensions.import", { id: b.dataset.id });
       return;
     }
     if (b.dataset.download) {
@@ -1346,13 +1502,23 @@ function bind() {
       void navigate("gc://calendar");
       return;
     }
-    if (b.dataset.route) {
-      void navigate("gc://" + b.dataset.route);
+    if (b.dataset.route || b.dataset.quick) {
+      const separate = e.metaKey || e.ctrlKey;
+      void navigate(
+        "gc://" + (b.dataset.route || b.dataset.quick),
+        separate,
+        separate && !e.shiftKey,
+      );
       return;
     }
     if (b.dataset.open) {
       b.closest("dialog")?.close();
-      void navigate(b.dataset.open, !b.dataset.open.startsWith("gc://"));
+      const separate = e.metaKey || e.ctrlKey;
+      void navigate(
+        b.dataset.open,
+        separate || !b.dataset.open.startsWith("gc://"),
+        separate && !e.shiftKey,
+      );
       return;
     }
     if (b.dataset.hide) {
@@ -1705,6 +1871,12 @@ function bind() {
       case "export": {
         const data = {
           theme: prefs.theme,
+          accent_color: prefs.accent_color,
+          appearance_style: prefs.appearance_style,
+          ...(prefs.background !== "photo"
+            ? { background: prefs.background }
+            : {}),
+          toolbar_buttons: prefs.toolbar_buttons,
           font_size: prefs.font_size,
           tabs: prefs.tabs,
           toolbar: prefs.toolbar,
@@ -1790,7 +1962,7 @@ function bind() {
       render();
       return;
     }
-    if (["address-form", "widget-search"].includes(form.id)) {
+    if (form.id === "widget-search") {
       e.preventDefault();
       const input = form.querySelector("input")!;
       const value = input.value.trim();
@@ -1908,15 +2080,29 @@ function bind() {
       save();
       await flush();
     }
+    if (el.id === "booking-duration") {
+      prefs.booking_duration = Number(el.value);
+      syncBooking(prefs);
+      save();
+      await flush();
+    }
     if (el.dataset.pref) {
       (prefs as unknown as Record<string, unknown>)[el.dataset.pref] = (
         el as HTMLInputElement
       ).checked;
       save();
+      if (el.dataset.pref.startsWith("canvas_")) theme();
+      if (el.dataset.pref.startsWith("booking_")) syncBooking(prefs);
       if (el.dataset.pref === "quick_login")
         ($("#login-sites") as HTMLFieldSetElement).disabled =
           !prefs.quick_login;
-      if (settingsSection === "addons") await flush();
+      if (
+        settingsSection === "addons" ||
+        settingsSection === "canvas" ||
+        settingsSection === "booking" ||
+        ["canvas_theme", "search_suggestions"].includes(el.dataset.pref)
+      )
+        await flush();
       if (el.dataset.pref === "show_bookmarks_bar") {
         chrome();
         placeDocks();
@@ -2046,13 +2232,26 @@ function bind() {
       void command("auth.close");
       return;
     }
-    const ctrl = e.ctrlKey || e.metaKey,
-      key = e.key.toLowerCase();
+    if (e.isComposing || e.defaultPrevented) return;
+    const mac = navigator.platform.startsWith("Mac") && state.native;
+    const ctrl = e.metaKey || (e.ctrlKey && (!mac || e.key === "Tab"));
+    let key = e.key.toLowerCase();
+    if (e.metaKey && key === "h") return;
+    if (e.metaKey && key === "y") key = "h";
+    if (key === "previoustab" || key === "nexttab") {
+      e.preventDefault();
+      void command("browser.tabs", {
+        action: key === "previoustab" ? "previous" : "next",
+      });
+      return;
+    }
+    if (e.metaKey && key === "[") key = "browserback";
+    if (e.metaKey && key === "]") key = "browserforward";
     if (
       key === "f5" ||
       key === "browserback" ||
       key === "browserforward" ||
-      (e.altKey && ["arrowleft", "arrowright"].includes(key))
+      (!mac && e.altKey && ["arrowleft", "arrowright"].includes(key))
     ) {
       e.preventDefault();
       void command("browser.navigate", {
@@ -2065,7 +2264,11 @@ function bind() {
       });
       return;
     }
-    if (key === "f12" || (ctrl && e.shiftKey && (key === "i" || key === "j"))) {
+    if (
+      key === "f12" ||
+      ((e.metaKey ? e.altKey : ctrl && e.shiftKey) &&
+        (key === "i" || key === "j"))
+    ) {
       e.preventDefault();
       void command("browser.devtools", { action: "toggle" });
       return;
@@ -2079,7 +2282,8 @@ function bind() {
     if (
       state.private &&
       ([",", "h", "d"].includes(key) ||
-        (e.shiftKey && ["b", "t"].includes(key)))
+        (e.shiftKey && ["b", "t"].includes(key)) ||
+        (e.altKey && key === "b"))
     ) {
       e.preventDefault();
       toast("隐私窗口中不可用");
@@ -2087,7 +2291,7 @@ function bind() {
     }
     if (key === "l") {
       e.preventDefault();
-      closeSuggestions();
+      suggestions.close();
       if (!prefs.toolbar.visible) {
         prefs.toolbar.visible = true;
         save();
@@ -2111,7 +2315,22 @@ function bind() {
       );
     } else if (key === "w") {
       e.preventDefault();
-      void command("browser.tabs", { action: "close", tab_id: state.active });
+      if (e.shiftKey) void command("window.close");
+      else
+        void command("browser.tabs", { action: "close", tab_id: state.active });
+    } else if (key === "s") {
+      e.preventDefault();
+      if (route === "web")
+        void command("ui.save_page", { tab_id: state.active });
+      else
+        toast(
+          locale() === "en-US"
+            ? "Open a web page to save it"
+            : "请在网页中使用另存为",
+        );
+    } else if (e.metaKey && e.altKey && key === "b") {
+      e.preventDefault();
+      void navigate("gc://bookmarks");
     } else if (key === ",") {
       e.preventDefault();
       void navigate("gc://settings");
@@ -2126,7 +2345,10 @@ function bind() {
       void command("browser.print");
     } else if (key === "r") {
       e.preventDefault();
-      void command("browser.navigate", { action: "reload" });
+      void command("browser.navigate", {
+        action: "reload",
+        ignore_cache: e.shiftKey,
+      });
     } else if (key === "f") {
       e.preventDefault();
       void openPopup("find");
@@ -2147,14 +2369,16 @@ function bind() {
       });
     } else if (key === "tab" || /^[1-9]$/.test(key)) {
       e.preventDefault();
-      const currentIndex = state.tabs.findIndex((t) => t.id === state.active);
+      if (key === "tab") {
+        void command("browser.tabs", {
+          action: e.shiftKey ? "previous" : "next",
+        });
+        return;
+      }
       const index =
-        key === "tab"
-          ? (currentIndex + (e.shiftKey ? -1 : 1) + state.tabs.length) %
-            state.tabs.length
-          : key === "9"
-            ? state.tabs.length - 1
-            : Math.min(Number(key) - 1, state.tabs.length - 1);
+        key === "9"
+          ? state.tabs.length - 1
+          : Math.min(Number(key) - 1, state.tabs.length - 1);
       void command("browser.tabs", {
         action: "activate",
         tab_id: state.tabs[index].id,

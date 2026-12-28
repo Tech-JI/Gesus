@@ -1,18 +1,20 @@
 # Architecture
 
-| Location               | Responsibility                                                          |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `crates/core`          | Profile selection, settings, URL validation and version comparison      |
-| `crates/desktop`       | CEF lifecycle, windows, native views, campus adapters and local control |
-| `crates/mcp`           | Optional stdio client bridge to a running instance                      |
-| `desktop/src`          | TypeScript browser shell, dashboard, localization and calendar worker   |
-| `desktop/public/fonts` | Embedded typefaces and licenses                                         |
-| `desktop/tests`        | Unit tests, Playwright checks and local native fixtures                 |
-| `scripts`              | Launch, repository checks, packaging, smoke tests and release tooling   |
+| Location                    | Responsibility                                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `crates/core`               | Profile selection, settings, URL validation and version comparison                                               |
+| `crates/desktop`            | CEF lifecycle, windows, native views, campus adapters and local control                                          |
+| `crates/mcp`                | Optional stdio client bridge to a running instance                                                               |
+| `crates/desktop/src/addons` | Page scripts and styles grouped by `canvas/`, `booking/` and `media/`, plus quick sign-in and the reader adapter |
+| `desktop/tools`             | Build the embedded reader and remuxer, regenerate application icons                                              |
+| `desktop/src`               | TypeScript browser shell, dashboard, localization and calendar worker                                            |
+| `desktop/public/fonts`      | Embedded typefaces and licenses                                                                                  |
+| `desktop/tests`             | Unit tests, Playwright checks and local native fixtures                                                          |
+| `scripts`                   | Launch, repository checks, packaging, smoke tests and release tooling                                            |
 
 ## Build and runtime
 
-Rust launches the bundled CEF runtime, manages native windows and sessions, and implements the campus and MCP adapters. Vite compiles the TypeScript shell into static assets that run inside Chromium. Python coordinates development builds, packaging and regression tests. Installed builds run without Python or Node.js.
+Rust launches the bundled CEF runtime, manages native windows and sessions, and implements the campus and MCP adapters. Vite compiles the TypeScript shell into static assets that run inside Chromium. The `bundle` npm script also produces `gesus-reader.js` and `gesus-remux.js`. The Rust build requires all three outputs. Python coordinates development builds, packaging and regression tests. Installed builds run without Python or Node.js.
 
 ## Windows and navigation
 
@@ -23,6 +25,18 @@ On macOS, web views, the sign-in page and menus share a CEF panel hierarchy in t
 The trusted shell has a persistent CEF request context under `Shell` inside the profile, separate from the sites and extensions context. Startup waits for context initialization before creating the shell. The extension manager reapplies each window’s content bounds during native layout, keeping its Chrome view below the browser controls. Switching to an internal page hides the retained view.
 
 The shell renders internal `gc://` routes. Each tab keeps internal history alongside Chromium's web history. Returning from an internal page can reveal a retained live view. The native shell receives an embedded build through a session-specific loopback URL. Requests to the command endpoint require the session token.
+
+The mixed history in `tab_history.rs` records internal routes and Chromium entry indexes. It retains the live web view while a settings or history page is visible. Address suggestions use a separate non-activating CEF surface over ordinary tabs, with the input and active option kept in the shell. The optional suggestion client sends only a validated query to the selected provider. It does not reuse the browsing cookie jar.
+
+## Appearance and built-ins
+
+`desktop/src/palette.js` computes colours for the shell, its panels, the campus sign-in UI and Canvas. A selected background is resized and encoded as WebP. The profile stores it separately in `background.json`. The settings route grants SJTU Canvas access to one image ID at a time. Replacing the image invalidates that permission. Page scripts receive neither the profile path nor the browser’s other site rules.
+
+Canvas Plus attaches to the main SJTU Canvas document. A removable stylesheet themes the site. Separate shadow roots hold the dashboard, planner and grade scale. Changes to the palette keep the active week, draft and entered estimate intact. The planner reads the site’s same-origin API and stores local reminders by Canvas user. The grade panel observes the page’s published `ENV.grading_scheme` and displayed total.
+
+`desktop/tools/build-reader.mjs` extracts the dynamic theme engine from the pinned Dark Reader package. The build checks the adaptation points and emits a single local script with its license. CEF sends the script to eligible web documents and sends only revised options for subsequent style changes. The engine has no extension messaging, privileged fetch service or separate background process. Settings, private windows, PDFs, jAccount and SJTU Canvas are excluded.
+
+Booking Plus reads the visible room and lab schedule or library map in the original document. Its adapters keep eligibility, participants and submission on the site. Media tools run in the page and use a separate local remuxer when the user selects an output container. Both features are disabled in private windows.
 
 ## Private sessions
 

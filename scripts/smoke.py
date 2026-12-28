@@ -53,7 +53,10 @@ def main() -> None:
             (profile / "preferences.json").write_text(json.dumps({"language": language}))
             env = os.environ | {"GESUS_PROFILE": str(profile)}
             flags = ["--disable-gpu", "--force-device-scale-factor=1"]
-            if os.name != "nt" and not (bundle / "Gesus.app").exists():
+            if (bundle / "Gesus.app").exists():
+                # A temporary profile alone still shares the macOS keychain.
+                flags.append("--use-mock-keychain")
+            elif os.name != "nt":
                 flags += ["--ozone-platform=x11"]
             with (profile / "native.log").open("wb") as log:
                 process = subprocess.Popen([str(binary), *flags], cwd=bundle, env=env, stdout=log, stderr=log)

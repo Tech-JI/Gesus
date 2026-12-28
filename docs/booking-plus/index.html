@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>预约助手 · Gesus 交互提案</title>
+    <link rel="icon" href="../../desktop/public/gesus-small.svg" />
+    <link rel="stylesheet" href="./preview.css" />
+    <script defer src="./preview.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <h1>
+          <img
+            src="../../desktop/public/gesus-small.svg"
+            width="34"
+            height="34"
+            alt="Gesus"
+          />预约助手
+        </h1>
+        <nav aria-label="预约类型">
+          <button data-site="room"><i data-icon="door"></i>会议室</button>
+          <button data-site="lab"><i data-icon="flask"></i>实验室</button>
+        </nav>
+        <span class="demo"><span>离线预览 · </span>示例数据</span>
+        <div class="actions">
+          <button id="color" class="square" title="切换到学院蓝">
+            <i data-icon="palette"></i>
+          </button>
+          <button id="theme" class="square" title="切换到深色">
+            <i data-icon="moon"></i>
+          </button>
+          <button id="about"><i data-icon="book"></i>方案说明</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="week" aria-label="预约日期">
+        <div class="month">
+          <i data-icon="calendar"></i><strong id="month"></strong
+          ><button class="outline" id="today">今天</button>
+        </div>
+        <button id="prev" title="前七天" class="square">
+          <i data-icon="back"></i>
+        </button>
+        <div id="days"></div>
+        <button id="next" title="后七天" class="square">
+          <i data-icon="forward"></i>
+        </button>
+      </section>
+      <div class="workspace">
+        <section class="panel" aria-label="资源时间表">
+          <div class="filters">
+            <label class="search"
+              ><i data-icon="search"></i
+              ><input
+                id="query"
+                aria-label="搜索资源"
+                type="search"
+                autocomplete="off"
+            /></label>
+            <label class="filter" id="size"
+              ><i data-icon="users"></i
+              ><select aria-label="所需容量" id="capacity">
+                <option value="0">人数不限</option>
+                <option value="4">4 人及以上</option>
+                <option value="6">6 人及以上</option>
+                <option value="10">10 人及以上</option>
+                <option value="20">20 人及以上</option>
+              </select></label
+            >
+            <label class="filter" id="gear"
+              ><i data-icon="monitor"></i
+              ><select aria-label="所需设备" id="device">
+                <option value="">全部设备</option>
+                <option>无线投影</option>
+                <option>有线投影</option>
+                <option>飞书</option>
+              </select></label
+            >
+            <button id="expand" class="outline" hidden></button>
+            <button id="stars" class="outline" aria-pressed="false">
+              <i data-icon="star"></i>收藏
+            </button>
+            <label class="availability"
+              ><input type="checkbox" id="free" /><span></span>只看空闲
+              <b id="count"></b
+            ></label>
+          </div>
+          <div class="scroll">
+            <div id="axis" class="row"></div>
+            <div id="rows"></div>
+          </div>
+          <footer>
+            <div id="key"></div>
+            <span class="tip"
+              ><i data-icon="pointer"></i>单击选时，拖动选择时长</span
+            >
+          </footer>
+        </section>
+        <aside class="panel" id="detail" aria-label="预约详情">
+          <button class="square" id="dismiss" title="返回时间表">
+            <i data-icon="close"></i>
+          </button>
+          <div id="summary"></div>
+          <div class="form">
+            <div id="date"></div>
+            <div id="selectedTime"></div>
+            <div class="times">
+              <label>开始时间<select id="start"></select></label>
+              <i data-icon="right"></i>
+              <label>结束时间<select id="end"></select></label>
+            </div>
+            <div id="quick"></div>
+            <div id="hiddenSelection" hidden>
+              当前选择未显示在列表中
+              <button class="link" id="reveal">定位</button>
+            </div>
+            <div id="conflict" role="status" hidden></div>
+            <section id="roomFields">
+              <label class="topic"
+                >会议主题 <span class="required">必填</span
+                ><input
+                  id="topic"
+                  type="text"
+                  placeholder="输入会议主题"
+                  autocomplete="off"
+              /></label>
+              <div class="participants">
+                <strong>参与人员</strong><span id="occupancy"></span
+                ><button class="link" id="add" aria-expanded="false">
+                  <i data-icon="plus"></i>添加
+                </button>
+              </div>
+              <div id="chips"></div>
+              <section id="picker" hidden>
+                <label class="search"
+                  ><i data-icon="search"></i
+                  ><input
+                    type="search"
+                    id="person"
+                    aria-label="查找示例参与人"
+                    placeholder="姓名、工号或 jAccount"
+                    autocomplete="off"
+                /></label>
+                <div id="matches"></div>
+              </section>
+              <details id="extra">
+                <summary>
+                  <i data-icon="down"></i>重复与备注<span id="repeat"
+                    >单次会议</span
+                  >
+                </summary>
+                <label
+                  ><input type="checkbox" id="weekly" /> 每周固定会议</label
+                >
+                <textarea
+                  aria-label="备注"
+                  rows="2"
+                  placeholder="添加备注（选填）"
+                ></textarea>
+              </details>
+            </section>
+            <div id="labFields" hidden></div>
+            <div id="notice"></div>
+            <button class="primary" id="review"></button>
+          </div>
+        </aside>
+      </div>
+      <button class="primary" id="float"></button>
+      <div id="bubble" hidden></div>
+    </main>
+    <dialog aria-labelledby="heading">
+      <div class="dialogHeading">
+        <h2 id="heading"></h2>
+        <button class="square" id="close" title="关闭">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div id="body"></div>
+      <button class="primary" id="done">返回调整</button>
+    </dialog>
+  </body>
+</html>

@@ -8,7 +8,14 @@ export function panelSize(kind: string, state: BrowserState): Size {
     case "menu":
       return {
         width: 312 + Math.max(0, state.prefs.font_size - 16) * 18,
-        height: state.private ? 348 : 446,
+        height: state.private
+          ? 348
+          : 446 +
+            (state.tabs.some(
+              (t) => t.id === state.active && /^https?:/.test(t.url),
+            )
+              ? 36
+              : 0),
       };
     case "tab": {
       const rows =
@@ -29,18 +36,25 @@ export function panelSize(kind: string, state: BrowserState): Size {
       return { width: 370, height: 320 };
     case "find":
       return { width: 430, height: 62 };
+    case "download-notice":
+      return { width: 360, height: 72 };
     case "downloads":
       return {
         width: 400,
         height: state.downloads.length
-          ? Math.min(440, 80 + state.downloads.length * 128)
+          ? Math.min(
+              452,
+              59 +
+                state.downloads.length * 120 +
+                Math.max(0, state.prefs.font_size - 16) * 12,
+            )
           : 224,
       };
     case "extensions": {
       const p = state.prefs;
       const enabled = [
-        p.canvas_dashboard,
-        p.canvas_grades,
+        p.canvas_plus,
+        p.booking_plus,
         p.media_tools,
         p.quick_login,
       ].filter(Boolean).length;
@@ -51,7 +65,7 @@ export function panelSize(kind: string, state: BrowserState): Size {
         width: 356,
         height:
           118 +
-          (state.native ? (web ? 72 : 36) : 0) +
+          (state.native ? (web ? 108 : 72) : 0) +
           Math.max(1, enabled) * 56,
       };
     }

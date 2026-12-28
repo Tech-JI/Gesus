@@ -1,9 +1,16 @@
-function media(options, exportFrames, downloadHls) {
+function media(
+  options,
+  exportFrames,
+  downloadHls,
+  downloadMedia,
+  bilibiliTracks,
+) {
   const key = Symbol.for("gesus.media");
   if (window[key]) return window[key](options);
   const ids = new WeakMap();
   let players = new Map(),
     streams = new Map(),
+    choices = new Map(),
     serial = 0;
   let job = null,
     cancel;
@@ -11,6 +18,7 @@ function media(options, exportFrames, downloadHls) {
   function scan() {
     players = new Map();
     streams = new Map();
+    choices = new Map();
     const found = [],
       urls = new Map(),
       blocked = new Set();
@@ -100,7 +108,7 @@ function media(options, exportFrames, downloadHls) {
         )) {
           if (
             /^(?:audio|video)\/|mpegurl|dash\+xml/i.test(row.contentType) ||
-            /\.(?:m3u8|mpd|mp4|mov|webm|m4v|mp3|flac|ogg|wav|m4a|aac)$/i.test(
+            /\.(?:m3u8|mpd|mp4|mov|webm|mkv|m4v|mp3|flac|ogg|wav|m4a|aac)$/i.test(
               row.name.split(/[?#]/, 1)[0],
             )
           )
@@ -109,8 +117,40 @@ function media(options, exportFrames, downloadHls) {
       }
     }
     inspect(document);
-    for (const [url, mime] of window[Symbol.for("gesus.resources")] || [])
-      add(url, mime);
+    const resources = window[Symbol.for("gesus.resources")] || [];
+    for (const [url, mime] of resources) add(url, mime);
+    const videos = found.filter((p) => p.video);
+    for (const p of videos) {
+      if (p.protected) continue;
+      const v = players.get(p.id);
+      const src = v.currentSrc || v.src;
+      p.choices = [];
+      function offer(item) {
+        const id = String(++serial);
+        choices.set(id, { item, player: v, src, page: location.href });
+        p.choices.push({
+          id,
+          source: item.id,
+          type: item.type,
+          height: item.height,
+          codec: item.codec,
+        });
+      }
+      for (const url of new Set([
+        src,
+        ...Array.from(v.querySelectorAll("source[src]"), (s) => s.src),
+      ])) {
+        const row = urls.get(url);
+        if (row && streams.has(row.id) && row.type !== "DASH") offer(row);
+      }
+      if (
+        !p.choices.length &&
+        (videos.length === 1 || v.closest(".bpx-player-container"))
+      ) {
+        for (const pair of bilibiliTracks(v, resources))
+          offer({ ...pair, type: "DASH" });
+      }
+    }
     return { players: found, streams: [...streams.values()], job };
   }
   function save(blob, suffix) {
@@ -128,27 +168,49 @@ function media(options, exportFrames, downloadHls) {
     if (job?.state === "running") return { error: "busy" };
     cancel = new AbortController();
     const { signal } = cancel;
-    job = { kind, state: "running", done: 0, total: 0 };
-    const update = (done, total) => Object.assign(job, { done, total });
+    const current = (job = { kind, state: "running", done: 0, total: 0 });
+    const update = (done, total, stage) =>
+      Object.assign(current, { done, total, stage });
     run({ signal, save, update })
-      .then(() => (job.state = "done"))
+      .then(() => (current.state = "done"))
       .catch((error) => {
-        job.state = signal.aborted ? "cancelled" : "failed";
-        job.error = error.name === "SecurityError" ? "cors" : error.message;
+        current.state = signal.aborted ? "cancelled" : "failed";
+        current.error = error.name === "SecurityError" ? "cors" : error.message;
+        // Stop any sibling range or segment requests after the first failure.
+        cancel.abort();
       });
     return status();
   }
-  async function control({ action, id, value }) {
+  async function control({ action, id, value }, remux) {
     if (action === "scan") return scan();
     if (action === "status") return status();
     if (action === "cancel") {
       cancel?.abort();
       return status();
     }
-    if (action === "hls") {
-      const item = streams.get(id);
-      if (item?.type !== "HLS") return { error: "stale" };
-      return start("hls", (tools) => downloadHls(item.url, tools));
+    if (action === "hls" || action === "save") {
+      const choice = choices.get(id);
+      const item = choice?.item || streams.get(id);
+      if (
+        !item ||
+        (action === "hls" && item.type !== "HLS") ||
+        (item.type === "DASH" && !item.audio)
+      )
+        return { error: "stale" };
+      if (choice) {
+        const v = choice.player;
+        if (
+          !v.isConnected ||
+          (v.currentSrc || v.src) !== choice.src ||
+          location.href !== choice.page
+        )
+          return { error: "stale" };
+        if (v.mediaKeys || v.srcObject) return { error: "protected" };
+        if (v.duration === Infinity) return { error: "live" };
+      }
+      return start(item.type === "HLS" ? "hls" : "download", (tools) =>
+        downloadMedia(item, value || {}, tools, downloadHls, remux),
+      );
     }
     const player = players.get(id);
     if (!player?.isConnected) return { error: "stale" };
@@ -186,6 +248,7 @@ function media(options, exportFrames, downloadHls) {
       cancel?.abort();
       players.clear();
       streams.clear();
+      choices.clear();
       delete window[key];
     },
     { once: true },

@@ -1,5 +1,6 @@
 let language = "zh-CN";
 export const locale = () => language;
+export const tr = (zh: string, en: string) => (locale() === "en-US" ? en : zh);
 export function setLanguage(value: string) {
   language = value === "en-US" ? value : "zh-CN";
   document.documentElement.lang = language;
@@ -32,6 +33,7 @@ const en: Record<string, string> = {
   二课成绩单: "Activity record",
   "GC 选课": "GC courses",
   体育预约: "Sports",
+  会议室预约: "Book a room",
   食堂拥挤度: "Dining",
   交大云盘: "SJTU Drive",
   校园地图: "Map",
@@ -81,13 +83,15 @@ const en: Record<string, string> = {
   "Chrome 扩展": "Chrome extensions",
   打开扩展管理: "Manage extensions",
   管理内置扩展: "Manage built-ins",
+  "从本地加载 CRX…": "Load local CRX…",
+  加载扩展: "Load extension",
   "管理 Chrome 扩展": "Manage Chrome extensions",
   在扩展兼容窗口打开: "Open in extension-compatible window",
   在扩展兼容窗口打开当前网页:
     "Open this page in an extension-compatible window",
   "在扩展管理中打开开发者模式，加载包含 manifest.json 的解压目录。":
     "Turn on Developer mode in the extension manager and load an unpacked directory containing manifest.json.",
-  "扩展使用当前 GC 浏览器的独立配置，不读取或修改系统 Chrome 的账号资料。":
+  "扩展使用独立的 Gesus 配置，不会读取或修改系统 Chrome 的账号资料。":
     "Extensions use the Gesus profile. Your system Chrome profile is not read or changed.",
   "内容脚本等可直接运行；依赖原生工具栏或窗口接口的扩展，请在扩展兼容窗口中使用。":
     "Content scripts work in regular tabs. Extensions that need native toolbar or window APIs can be used in an extension-compatible window.",
@@ -305,6 +309,7 @@ const en: Record<string, string> = {
   下载前询问每个文件的保存位置:
     "Ask where to save each file before downloading",
   打开下载文件夹: "Open downloads folder",
+  下载完成后显示提示: "Show a notification when a download finishes",
   没有下载记录: "Your downloaded files appear here",
   搜索下载内容: "Search downloads",
   正在下载: "Downloading",
@@ -313,6 +318,7 @@ const en: Record<string, string> = {
   已暂停: "Paused",
   已取消: "Canceled",
   下载中断: "Interrupted",
+  下载完成: "Downloaded",
   暂停: "Pause",
   继续: "Resume",
   打开文件: "Open file",
@@ -416,6 +422,23 @@ const en: Record<string, string> = {
   寒假: "Winter break",
   秋季学期: "Fall semester",
   春季学期: "Spring semester",
+  夏季学期: "Summer semester",
+  春假: "Spring break",
+  学院: "GC",
+  未收录: "N/A",
+  教学周: "Teaching week",
+  下一阶段: "Next period starts",
+  所选日期: "Selected date",
+  学年数据未收录: "Outside the academic calendar",
+  暂无本学年数据: "No calendar for this academic year",
+  "仅收录 2026–2027 学年": "Only 2026–27 is available",
+  "2026–2027 学年 · 离线校历": "2026–27 · Offline calendar",
+  "打开完整校历 →": "Open calendar →",
+  "教学周按学院校历的周一计算；假期直接显示假期名称。原始校历更新于 2026-12-11，调整安排以学院通知为准。":
+    "Teaching weeks start on Monday. Breaks are shown by name. The college calendar was updated on December 11, 2026. Check college announcements for changes.",
+  暂时没有近期安排: "No upcoming events",
+  待办分类: "Task categories",
+  百度: "Baidu",
   暑假: "Summer break",
   尚无任务: "No tasks",
   最近反馈: "Recent feedback",
@@ -453,7 +476,7 @@ const en: Record<string, string> = {
     "Off by default. When enabled, external tools can control browser pages.",
   "供需要自动化和调试的用户使用。": "For automation and debugging.",
   设置与布局: "Settings",
-  任务栏安排: "Tab strip and toolbars",
+  浏览器栏位置: "Bar positions",
 };
 export function t(value: string) {
   if (language !== "en-US") return value;
@@ -467,8 +490,14 @@ export function t(value: string) {
         year: "numeric",
       }).format(new Date(Number(y), Number(m) - 1, 1)),
     )
+    .replace(
+      /^(.+) · 第 (\d+) 周$/,
+      (_, term, week) => `${en[term] ?? term} · Week ${week}`,
+    )
     .replace(/^第\s*(\d+)\s*周$/, "Week $1")
-    .replace(/^(\d+)\s*天后$/, "$1 days away")
+    .replace(/^(\d+)\s*天后$/, (_, n) =>
+      n === "1" ? "Tomorrow" : n + " days away",
+    )
     .replace(/^至\s*(.+)$/, "Until $1")
     .replace(/^(通知|待完成|已完成)\s+(\d+)$/, (_, s, n) => `${en[s]} ${n}`)
     .replace(/^状态更新\s+(.+)$/, "Updated $1");
@@ -516,6 +545,10 @@ export function accountStatus(status?: string) {
 }
 export function shortcutLabel(keys: string) {
   if (!navigator.platform.startsWith("Mac")) return keys;
+  if (keys === "Ctrl+H") return "⌘Y";
+  if (keys === "Ctrl+J") return "⇧⌘J";
+  if (keys === "Ctrl+Shift+O") return "⌥⌘B";
+  if (keys === "Ctrl+Shift+I") return "⌥⌘I";
   return keys
     .replace("Ctrl+Shift+", "⇧⌘")
     .replace("Ctrl+", "⌘")

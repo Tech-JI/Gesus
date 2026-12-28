@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cef_locales import trim_locales
 from ci import check_repository, classify, reusable_cq
-from package import archive_mac, check_architecture, configure_mac
+from package import archive_desktop, archive_mac, check_architecture, configure_mac
 from package_windows import installer
 from prepare_cef import CEF, CEF_SHA256, FFMPEG_SHA256, TARGETS, download, prepare
 from publish import downloads
@@ -237,13 +237,29 @@ class QualityPolicy(unittest.TestCase):
 
     def test_paths_avoid_unrelated_checks(self):
         self.assertEqual(
-            classify(["README.md"]), dict(frontend=False, native=False, scripts=False, docs=True)
+            classify(["README.md"]),
+            dict(frontend=False, native=False, scripts=False, docs=True, ui=False, addons=False),
         )
         self.assertEqual(
-            classify(["crates/core/src/lib.rs"]), dict(frontend=False, native=True, scripts=False, docs=False)
+            classify(["crates/core/src/lib.rs"]),
+            dict(frontend=False, native=True, scripts=False, docs=False, ui=False, addons=False),
         )
         self.assertTrue(classify(["desktop/src/main.ts"])["frontend"])
-        self.assertTrue(classify(["scripts/package.py"])["native"])
+        self.assertTrue(classify(["scripts/prepare_cef.py"])["native"])
+        for path in ("scripts/package.py", "scripts/windows.nsi", "scripts/tests/test_release.py"):
+            checks = classify([path])
+            self.assertTrue(checks["scripts"])
+            self.assertFalse(checks["native"])
+        for path in ("desktop/tests/model.test.mjs", "desktop/tests/downloads-ui.mjs"):
+            checks = classify([path])
+            self.assertTrue(checks["frontend"])
+            self.assertFalse(checks["native"])
+        self.assertFalse(classify(["desktop/tests/model.test.mjs"])["ui"])
+        self.assertTrue(classify(["desktop/tests/downloads-ui.mjs"])["ui"])
+        self.assertTrue(classify(["crates/desktop/src/addons/media/frames.js"])["ui"])
+        for path in ("desktop/tests/booking-native.mjs", "crates/desktop/src/addons/booking/library.js"):
+            checks = classify([path])
+            self.assertTrue(checks["native"] and checks["frontend"] and checks["addons"])
         self.assertTrue(all(classify([".github/workflows/cq.yml"]).values()))
         self.assertTrue(all(classify([], force=True).values()))
         self.assertTrue(all(classify(["unknown-config"]).values()))
@@ -362,6 +378,28 @@ class Packaging(unittest.TestCase):
             self.assertEqual(commands[0][-1], str(staging) + ".dmg")
             self.assertEqual(commands[-1][1], "detach")
             self.assertEqual((staging / "Applications").readlink(), Path("/Applications"))
+
+    def test_windows_staging_zip_omits_build_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / "app"
+            (bundle / "locales").mkdir(parents=True)
+            for name in (
+                "gesus.dll",
+                "gesus.pdb",
+                "libcef.lib",
+                "archive.json",
+                "CMakeLists.txt",
+                "locales/zh-CN.pak",
+            ):
+                (bundle / name).write_bytes(b"fixture")
+            archive_desktop(bundle, "1.2.3", "windows", "x64", "x86_64-pc-windows-msvc")
+            with zipfile.ZipFile(root / "app.zip") as archive:
+                files = set(archive.namelist())
+            self.assertTrue({"app/gesus.dll", "app/locales/zh-CN.pak", "app/version.json"} <= files)
+            self.assertFalse(
+                files & {"app/gesus.pdb", "app/libcef.lib", "app/archive.json", "app/CMakeLists.txt"}
+            )
 
     def test_windows_setup_uses_only_matching_runtime_files(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"GESUS_VERSION": "1.2.3"}):

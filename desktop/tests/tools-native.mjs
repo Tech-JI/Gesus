@@ -320,6 +320,24 @@ async function macExtensions() {
   await launch("unused.pdf");
   await checkMacWindow(api);
   await checkPage(true);
+  // A first-run page opened by an extension must not outlive the last
+  // Gesus window and prevent the profile from reopening.
+  const worker = await until(
+    () =>
+      browser
+        .contexts()
+        .flatMap((ctx) => ctx.serviceWorkers())
+        .find((w) => w.url().startsWith("chrome-extension://" + id + "/")),
+    "extension worker after restart",
+  );
+  await worker.evaluate(
+    (url) => chrome.windows.create({ url, focused: false }),
+    origin + "/welcome",
+  );
+  await until(
+    async () => (await api("debug.window")).native_windows.length > 0,
+    "extension welcome window tracked",
+  );
   await stop();
   assert.deepEqual(errors, []);
 }

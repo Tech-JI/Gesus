@@ -1,8 +1,7 @@
 import { api } from "./native";
 import { escapeHTML as esc, icon } from "./icons";
-import { locale } from "./i18n";
+import { tr } from "./i18n";
 import { offHours, type Hall, type Floors, type Rate } from "./study";
-const tr = (zh: string, en: string) => (locale() === "en-US" ? en : zh);
 let halls: Hall[] = [],
   floors: Floors | undefined,
   selected = 100,

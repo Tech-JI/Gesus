@@ -1,4 +1,4 @@
-import { longbin } from "./longbin";
+import { longbin, depth, frontage, elevationScale } from "./longbin";
 import { nameplate } from "./nameplate";
 const letters = nameplate.map((path) => new Path2D(path));
 const geometry = longbin();
@@ -18,8 +18,10 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
     frame = 0,
     tick = 0,
     last = 0;
-  let yaw = 0.49,
-    pitch = 0.265,
+  const azimuth = 0.412,
+    elevation = 0.21;
+  let yaw = azimuth,
+    pitch = elevation,
     hover = 0,
     tilt = 0,
     offset = 0,
@@ -81,8 +83,8 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
     }
     const mobile = width < 450;
     const dt = Math.max(0, Math.min(64, time - last));
-    const dy = 0.49 + hover * 0.29 - offset * 0.28 - yaw;
-    const dp = 0.265 + tilt * 0.13 + offset * 0.29 - pitch;
+    const dy = Math.max(0.1, azimuth + hover * 0.245 - offset * 0.21) - yaw;
+    const dp = elevation + tilt * 0.095 + offset * 0.25 - pitch;
     const moving = !paused && Math.abs(dy) + Math.abs(dp) > 0.0008;
     if (!dirty && !moving && !paused && dt < (mobile ? 48 : 32)) {
       request();
@@ -100,13 +102,15 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
       ce = Math.cos(pitch),
       se = Math.sin(pitch);
     const scale = Math.min(
-      width / 117,
-      height / (42 * ce + (80 * sa + 42 * ca) * se + 5),
+      width / 137,
+      height / (42 * ce + (frontage * sa + depth * ca) * se + 5),
     );
     const X = (x: number, z: number) =>
-      width * 0.49 + scale * (x * ca + (z - 21) * sa);
+      width * 0.49 + scale * (x * ca + (z - depth / 2) * sa);
     const Y = (x: number, z: number, h: number) =>
-      height * 0.486 + scale * ((x * sa - (z - 21) * ca) * se - (h - 14) * ce);
+      height * 0.486 +
+      scale *
+        ((x * sa - (z - depth / 2) * ca) * se - (h - 14) * ce * elevationScale);
     if (dirty) {
       const style = getComputedStyle(canvas);
       ink = style.getPropertyValue("--accent").trim();
@@ -138,7 +142,7 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
           scale * ca * 1.75,
           scale * sa * se * 1.75,
           0,
-          -scale * ce * 1.75,
+          -scale * ce * 1.75 * elevationScale,
           X(-35.8, 0),
           Y(-35.8, 0, 19.6 - i * 2.2),
         );
@@ -212,7 +216,7 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   });
   theme.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-theme"],
+    attributeFilter: ["data-theme", "data-accent", "data-appearance"],
   });
   const size = new ResizeObserver(resize);
   size.observe(canvas);

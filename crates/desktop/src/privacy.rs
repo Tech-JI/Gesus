@@ -59,7 +59,17 @@ pub fn preferences() -> Preferences {
     let mut prefs = Preferences {
         auto_update_check: false,
         canvas_auto_sync: false,
+        web_reader: gesus_core::WebReader {
+            mode: "off".into(),
+            ..Default::default()
+        },
+        canvas_plus: false,
+        booking_plus: false,
+        booking_rooms: false,
+        booking_labs: false,
+        booking_library: false,
         canvas_dashboard: false,
+        canvas_theme: false,
         canvas_grades: false,
         media_tools: false,
         quick_login_sites: vec![],
@@ -109,6 +119,7 @@ pub fn allowed_command(method: &str, params: &Value) -> bool {
         | "browser.find"
         | "browser.edit"
         | "browser.devtools"
+        | "ui.save_page"
         | "browser.print"
         | "browser.downloads" => true,
         "ui.popup.open" => matches!(
@@ -120,6 +131,8 @@ pub fn allowed_command(method: &str, params: &Value) -> bool {
             Some(
                 "list"
                     | "activate"
+                    | "next"
+                    | "previous"
                     | "close"
                     | "close-others"
                     | "close-right"

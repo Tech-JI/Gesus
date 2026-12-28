@@ -1,5 +1,9 @@
+import { appearanceUI } from "./appearance-ui.mjs";
+import { readerUI } from "./reader-ui.mjs";
+import { downloadsUI } from "./downloads-ui.mjs";
 import { layoutUI } from "./layout-ui.mjs";
 import { addonsUI } from "./addons-ui.mjs";
+import { canvasSiteUI } from "./canvas-site-ui.mjs";
 import { campusUI } from "./campus-ui.mjs";
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
@@ -334,6 +338,15 @@ try {
     1,
   );
   await page.locator('[data-action="edit-shortcuts"]').click();
+  const gcShortcuts = [
+    ["Gitea", "https://focs.gc.sjtu.edu.cn/git"],
+    ["会议室预约", "https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks"],
+  ];
+  for (const [name] of gcShortcuts) {
+    const option = page.getByRole("checkbox", { name, exact: true });
+    assert(!(await option.isChecked()));
+    await option.check();
+  }
   for (const id of ["pan", "map", "latex", "shuiyuan"]) {
     await page.locator(`[data-shortcut="sjtu-${id}"]`).check();
   }
@@ -343,6 +356,12 @@ try {
   await page
     .locator('.shortcut-row [data-open="https://latex.sjtu.edu.cn/"]')
     .waitFor();
+  for (const [name, url] of gcShortcuts) {
+    assert.equal(
+      await page.locator(`.shortcut-row [data-open="${url}"]`).innerText(),
+      name,
+    );
+  }
   assert.equal(
     await page
       .locator('.shortcut-row [data-open="https://shuiyuan.sjtu.edu.cn/"]')
@@ -489,6 +508,27 @@ try {
   await go("home");
   await page.locator(".hero").waitFor();
   assert((await page.locator(".hero").innerText()).includes("Hello, GCer."));
+  assert(
+    await page
+      .getByRole("button", { name: "Book a room", exact: true })
+      .isVisible(),
+  );
+  await go("calendar");
+  await page.locator('[data-calendar-day="2026-12-16"]').first().click();
+  assert.match(await page.locator(".day-detail").innerText(), /GC fall exams/);
+  const calendar = page.locator(".calendar-page");
+  assert.doesNotMatch(await calendar.innerText(), /[\u4e00-\u9fff]/);
+  assert.deepEqual(
+    await calendar
+      .locator("[aria-label],[title]")
+      .evaluateAll((nodes) =>
+        nodes
+          .flatMap((node) => [node.title, node.getAttribute("aria-label")])
+          .filter((label) => /[\u4e00-\u9fff]/.test(label)),
+      ),
+    [],
+  );
+  await go("home");
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 720, height: 480 });
   const trigger = page.locator('[data-action="menu"]');
@@ -577,6 +617,10 @@ try {
   await campusUI(browser, url, dir);
   if (process.argv.includes("--extended")) {
     await addonsUI(browser, url, dir);
+    await canvasSiteUI(browser, dir);
+    await readerUI(browser, dir);
+    await appearanceUI(browser, url, dir);
+    await downloadsUI(browser, url, dir);
     await layoutUI(browser, url);
   }
 } finally {

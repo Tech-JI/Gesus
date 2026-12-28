@@ -186,18 +186,21 @@ export async function downloadChecks({
     .waitFor({ timeout: 4000 });
   const arrow = shell.locator(button + " > .ui-icon");
   const pauseMark = shell.locator(button + " .download-paused");
-  assert(await arrow.isVisible());
+  assert.match(await shell.locator(button + " strong").innerText(), /^\d+%$/);
+  assert(await arrow.isHidden());
   assert(await pauseMark.isHidden());
   const checkAlignment = async () => {
     const box = await shell.locator(button).boundingBox();
-    const ring = await shell.locator(button + " .download-ring").boundingBox();
-    assert(ring.width <= box.width && ring.height <= box.height);
+    const meter = await shell
+      .locator(button + " .download-meter")
+      .boundingBox();
+    assert(meter.width <= box.width && meter.height <= box.height);
     for (const [coord, size] of [
       ["x", "width"],
       ["y", "height"],
     ])
       assert(
-        Math.abs(ring[coord] + ring[size] / 2 - box[coord] - box[size] / 2) <
+        Math.abs(meter[coord] + meter[size] / 2 - box[coord] - box[size] / 2) <
           0.6,
       );
     return box;
@@ -205,6 +208,8 @@ export async function downloadChecks({
   const box = await checkAlignment();
   await click(shell, button);
   let panel = await popup("downloads");
+  await panel.locator(".file-title strong").waitFor({ timeout: 4000 });
+  assert.match(await panel.locator(".file-title strong").innerText(), /^\d+%$/);
   const rect = (await api("debug.window")).popup.rect;
   assert(
     rect.y >= box.y + box.height &&
@@ -245,7 +250,7 @@ export async function downloadChecks({
   await until(async () => (await transfer()).canceled, "cancel from panel");
   assert.equal((await transfer()).name, "slow.bin");
   await shell
-    .locator(button + " .download-ring")
+    .locator(button + " .download-meter")
     .waitFor({ state: "hidden", timeout: 4000 });
   assert(await arrow.isVisible());
   assert(await pauseMark.isHidden());

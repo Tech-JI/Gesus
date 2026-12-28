@@ -1,4 +1,5 @@
 mod academics;
+mod appearance;
 mod campus_http;
 mod canvas;
 mod credentials;
@@ -7,6 +8,7 @@ mod engine;
 mod mac;
 mod privacy;
 mod server;
+mod suggest;
 use anyhow::{Context, Result};
 use cef::*;
 use gesus_core::Preferences;

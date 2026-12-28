@@ -22,7 +22,7 @@ def ui_stamp(ui: Path) -> str:
     digest = hashlib.sha256()
     paths = [ui.parent / ".node-version", ui / "node_modules/.package-lock.json"]
     paths.extend(p for p in ui.iterdir() if p.is_file())
-    for directory in ("src", "public", "dist"):
+    for directory in ("src", "public", "dist", "tools"):
         paths.extend(p for p in (ui / directory).rglob("*") if p.is_file())
     for path in sorted(paths):
         digest.update(path.relative_to(ui.parent).as_posix().encode() + b"\0")
@@ -96,7 +96,12 @@ def main() -> None:
     prepare()
     build_ui(args.rebuild_ui or args.release)
     build = ["cargo", "build", "--workspace", "--locked"]
+    if os.name == "nt":
+        build.extend(["--lib", "--bin", "gesus-bundle", "--bin", "gesus-mcp"])
     if args.release:
+        if os.name == "nt":
+            # cef-rs copies the DLL's PDB into its staging directory.
+            os.environ.setdefault("CARGO_PROFILE_RELEASE_DEBUG", "1")
         build.append("--release")
     subprocess.run(build, cwd=ROOT, check=True)
     profile = "release" if args.release else "debug"

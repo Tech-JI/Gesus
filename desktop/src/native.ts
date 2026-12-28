@@ -34,6 +34,7 @@ let preview: BrowserState = {
 };
 if (!boot) {
   try {
+    preview.photo_id = localStorage.getItem("gesus-photo-id") || "";
     preview.prefs = {
       ...defaults(),
       ...JSON.parse(
@@ -48,6 +49,7 @@ if (!boot) {
 }
 preview.prefs.release_repository ||= "Tech-JI/Gesus";
 const navigation = new Map<number, { back: string[]; forward: string[] }>();
+let nextTabId = 2;
 export async function api(method: string, params: unknown = {}): Promise<any> {
   if (
     !boot &&
@@ -86,6 +88,18 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
   if (method === "ui.popup.close") {
     document.getElementById("preview-popup")?.remove();
     return { ok: true };
+  }
+  if (method === "appearance.photo") {
+    if (typeof p.data === "string") {
+      const id = p.data ? crypto.randomUUID() : "";
+      localStorage.setItem("gesus-photo", p.data);
+      localStorage.setItem("gesus-photo-id", id);
+      preview.photo_id = id;
+    }
+    return {
+      photo_id: preview.photo_id,
+      data: localStorage.getItem("gesus-photo") || "",
+    };
   }
   if (method === "preferences.patch") {
     Object.assign(preview.prefs, structuredClone(p));
@@ -176,7 +190,7 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
   }
   if (method === "browser.tabs") {
     if (p.action === "create") {
-      const id = Date.now();
+      const id = nextTabId++;
       preview.tabs.push({
         id,
         url: p.url || "gc://home",
@@ -186,26 +200,46 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
         forward: false,
         revision: 0,
       });
-      preview.active = id;
+      if (!p.background) preview.active = id;
       return { tab_id: id };
     }
+    if (
+      ["activate", "pin", "mute", "duplicate", "close"].includes(p.action) &&
+      !preview.tabs.some((t) => t.id === p.tab_id)
+    )
+      throw Error("标签页不存在");
     if (p.action === "activate") preview.active = p.tab_id;
+    if (p.action === "previous" || p.action === "next") {
+      const count = preview.tabs.length;
+      const i = preview.tabs.findIndex((t) => t.id === preview.active);
+      preview.active =
+        preview.tabs[
+          (i + (p.action === "previous" ? count - 1 : 1)) % count
+        ].id;
+    }
     if (p.action === "duplicate") {
       const row = preview.tabs.find((t) => t.id === p.tab_id)!;
-      const id = Date.now();
-      preview.tabs.push({ ...structuredClone(row), id });
-      preview.active = id;
-      return { tab_id: id };
+      return api("browser.tabs", { action: "create", url: row.url });
     }
     if (p.action === "pin" || p.action === "mute") {
       const row = preview.tabs.find((t) => t.id === p.tab_id)!;
-      if (p.action === "pin") row.pinned = !row.pinned;
-      else row.muted = !row.muted;
+      if (p.action === "pin") {
+        row.pinned = !row.pinned;
+        preview.tabs.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+      } else row.muted = !row.muted;
     }
-    if (p.action === "reorder")
-      preview.tabs = (p.order as number[]).map(
-        (id) => preview.tabs.find((t) => t.id === id)!,
-      );
+    if (p.action === "reorder") {
+      if (
+        !Array.isArray(p.order) ||
+        new Set(p.order).size !== preview.tabs.length ||
+        p.order.length !== preview.tabs.length ||
+        preview.tabs.some((t) => !p.order.includes(t.id))
+      )
+        throw Error("标签顺序无效");
+      preview.tabs = (p.order as number[])
+        .map((id) => preview.tabs.find((t) => t.id === id)!)
+        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+    }
     if (p.action === "close-others" || p.action === "close-right") {
       for (const tab of closeTargets(
         preview.tabs,
@@ -217,13 +251,18 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
     if (p.action === "close") {
       const closed = preview.tabs.find((t) => t.id === p.tab_id);
       if (closed) preview.recently_closed?.unshift(closed.url);
+      if (preview.recently_closed)
+        preview.recently_closed.length = Math.min(
+          30,
+          preview.recently_closed.length,
+        );
       const index = preview.tabs.findIndex((t) => t.id === p.tab_id);
       navigation.delete(p.tab_id);
       preview.tabs = preview.tabs.filter((t) => t.id !== p.tab_id);
       if (!preview.tabs.length)
         preview.tabs = [
           {
-            id: 1,
+            id: nextTabId++,
             url: "gc://home",
             title: "学院首页",
             loading: false,
@@ -242,6 +281,7 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
     const tab = preview.tabs.find(
       (t) => t.id === (p.tab_id ?? preview.active),
     )!;
+    if (!tab) throw Error("标签页不存在");
     const stack = navigation.get(tab.id) ?? { back: [], forward: [] };
     navigation.set(tab.id, stack);
     if (p.action === "back" && stack.back.length) {

@@ -11,6 +11,7 @@ pub(super) struct WindowState {
     active: u32,
     bounds: Viewport,
     tab_bar: Rect,
+    address_bar: Rect,
     tab_rects: Vec<(u32, Rect)>,
     popup: Option<ui::Popup>,
     find_result: Json,
@@ -27,6 +28,7 @@ impl Default for WindowState {
             active: 0,
             bounds: Viewport::default(),
             tab_bar: Rect::default(),
+            address_bar: Rect::default(),
             tab_rects: vec![],
             popup: None,
             find_result: json!({"count":0,"active":0}),
@@ -66,6 +68,7 @@ impl Engine {
             active: self.active,
             bounds: self.bounds.clone(),
             tab_bar: self.tab_bar.clone(),
+            address_bar: self.address_bar.clone(),
             tab_rects: self.tab_rects.clone(),
             popup: self.popup.take(),
             find_result: std::mem::take(&mut self.find_result),
@@ -91,6 +94,7 @@ impl Engine {
         self.active = next.active;
         self.bounds = next.bounds;
         self.tab_bar = next.tab_bar;
+        self.address_bar = next.address_bar;
         self.tab_rects = next.tab_rects;
         self.popup = next.popup;
         self.find_result = next.find_result;
@@ -177,6 +181,27 @@ impl Engine {
                 None,
                 0,
             );
+        }
+    }
+
+    // Downloads are shared across windows. Only signal state transitions;
+    // routine byte counts are covered by the shell's existing polling.
+    pub(super) fn notify_downloads(&self, notice: Option<(u32, &str)>) {
+        for (window, shell) in std::iter::once((self.current_window, &self.shell))
+            .chain(self.other_windows.iter().map(|(&id, w)| (id, &w.shell)))
+        {
+            if let Some(frame) = shell
+                .as_ref()
+                .and_then(|v| v.browser())
+                .and_then(|b| b.main_frame())
+            {
+                // Only the originating window should open a completion card.
+                let detail = json!(notice
+                    .filter(|(owner, _)| *owner == window)
+                    .map(|(_, id)| id));
+                let script = format!("window.dispatchEvent(new CustomEvent('gesus:downloads-changed',{{detail:{detail}}}))");
+                frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+            }
         }
     }
 
@@ -485,6 +510,8 @@ impl Engine {
         self.closing_windows.remove(&id);
         self.pending_closes.remove(&id);
         self.tabs.retain(|_, tab| tab.window_id != id);
+        self.download_tabs.retain(|_, tab| tab.window_id != id);
+        self.crx_reviews.clear(id);
         self.window = None;
         self.shell = None;
         self.extensions_view = None;

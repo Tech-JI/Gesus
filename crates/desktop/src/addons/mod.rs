@@ -1,5 +1,6 @@
 use super::*;
 use reqwest::Url;
+mod reader;
 
 fn login_site(url: &Url) -> Option<&'static str> {
     if url.scheme() != "https"
@@ -11,7 +12,7 @@ fn login_site(url: &Url) -> Option<&'static str> {
     }
     match url.host_str()? {
         "degree.gc.sjtu.edu.cn" => Some("degree"),
-        "bpm.gc.sjtu.edu.cn" => Some("bpm"),
+        "bpm.gc.sjtu.edu.cn" | "i.gc.sjtu.edu.cn" => Some("bpm"),
         "oc.sjtu.edu.cn" => Some("canvas"),
         "i.sjtu.edu.cn" => Some("academics"),
         "latex.sjtu.edu.cn" | "latex-en.sjtu.edu.cn" => Some("latex"),
@@ -25,21 +26,95 @@ fn run(frame: &Frame, script: &str) {
     frame.execute_java_script(Some(&CefString::from(script)), None, 0);
 }
 
-fn canvas(frame: &Frame, prefs: &Preferences) {
+fn canvas(frame: &Frame, engine: &Engine) {
+    let prefs = &engine.prefs;
+    let share_photo = prefs.canvas_plus
+        && prefs.canvas_theme
+        && prefs.background == "photo"
+        && !engine.photo.id.is_empty()
+        && prefs.canvas_photo == engine.photo.id;
     let options = json!({
-        "dashboard": prefs.canvas_dashboard && prefs.campus_consent == Some(true),
-        "grades": prefs.canvas_grades,
+        "design": prefs.canvas_design,
+        "dashboard": prefs.canvas_plus && prefs.canvas_dashboard && prefs.campus_consent == Some(true),
+        "grades": prefs.canvas_plus && prefs.canvas_grades,
         "en": prefs.language == "en-US",
         "theme": prefs.theme,
+        "site": prefs.canvas_plus && prefs.canvas_theme,
+        "accent": prefs.accent_color,
+        "style": prefs.appearance_style,
+        "background": prefs.background,
+        "photo": share_photo.then_some(&engine.photo.data),
     });
     run(
         frame,
         &format!(
-            "({})({options},{},{},{})",
-            include_str!("canvas.js"),
-            include_str!("grades.js"),
-            include_str!("dashboard.js"),
-            json!(include_str!("canvas.css"))
+            "({})({options},{},{},{},{},{})",
+            include_str!("canvas/canvas.js"),
+            include_str!("canvas/grades.js"),
+            include_str!("canvas/dashboard.js"),
+            json!(include_str!("canvas/canvas.css")),
+            crate::appearance::palette(),
+            json!(include_str!("canvas/site.css"))
+        ),
+    );
+}
+
+// The booking sites navigate without replacing the document. Route checks also run on each client-side navigation.
+fn booking_enabled(url: &Url, p: &Preferences) -> Option<bool> {
+    login_site(url)?;
+    let enabled = match url.host_str()? {
+        "booking.gc.sjtu.edu.cn" => p.booking_rooms,
+        "labbooking.gc.sjtu.edu.cn" => p.booking_labs,
+        "libseat.sjtu.edu.cn" => p.booking_library,
+        _ => return None,
+    };
+    Some(p.booking_plus && enabled)
+}
+
+fn booking(frame: &Frame, url: &Url, p: &Preferences, previous: Option<&Preferences>) {
+    match booking_enabled(url, p) {
+        None => return,
+        Some(false) => {
+            if previous.is_some_and(|old| booking_enabled(url, old) == Some(true)) {
+                run(frame, "window[Symbol.for('gesus.booking')]?.stop?.()");
+            }
+            return;
+        }
+        Some(true) => {}
+    }
+    let library = url.host_str() == Some("libseat.sjtu.edu.cn");
+    let (adapter, styles, site_styles) = if library {
+        (
+            include_str!("booking/library.js"),
+            concat!(
+                include_str!("booking/booking.css"),
+                "\n",
+                include_str!("booking/library.css")
+            ),
+            include_str!("booking/library-site.css"),
+        )
+    } else {
+        (
+            include_str!("booking/page.js"),
+            include_str!("booking/booking.css"),
+            include_str!("booking/site.css"),
+        )
+    };
+    let options = json!({
+        "en":p.language=="en-US","accent":p.accent_color,
+        "theme":p.theme, "style":p.appearance_style,
+        "background":if p.background=="photo" {"plain"} else {&p.background},
+        "minutes":p.booking_duration, "free":p.booking_only_free, "stars":p.booking_stars_first
+    });
+    run(
+        frame,
+        &format!(
+            "({})({options},{},{},{},{})",
+            include_str!("booking/booking.js"),
+            adapter,
+            crate::appearance::palette(),
+            json!(styles),
+            json!(site_styles)
         ),
     );
 }
@@ -66,8 +141,10 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
         }
         let p = &e.prefs;
         if p.media_tools {
-            run(frame, include_str!("detect.js"));
+            run(frame, include_str!("media/detect.js"));
         }
+        booking(frame, &url, p, None);
+        reader::apply(frame, &url, p, None);
         let Some(site) = login_site(&url) else { return };
         if p.quick_login && p.quick_login_sites.iter().any(|s| s == site) {
             run(
@@ -75,8 +152,11 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
                 &format!("({})({})", include_str!("quick-login.js"), json!(site)),
             );
         }
-        if site == "canvas" && (p.canvas_grades || (p.canvas_dashboard && e.campus_enabled())) {
-            canvas(frame, p);
+        if site == "canvas"
+            && p.canvas_plus
+            && (p.canvas_theme || p.canvas_grades || (p.canvas_dashboard && e.campus_enabled()))
+        {
+            canvas(frame, e);
         }
     });
 }
@@ -96,7 +176,7 @@ impl Engine {
                 .to_string()
                 .starts_with("https://oc.sjtu.edu.cn/")
             {
-                canvas(&frame, &self.prefs);
+                canvas(&frame, self);
             }
         }
     }
@@ -106,16 +186,43 @@ impl Engine {
             return;
         }
         let p = &self.prefs;
-        if p.canvas_dashboard != previous.canvas_dashboard
+        if p.web_reader != previous.web_reader
+            || p.theme != previous.theme
+            || p.accent_color != previous.accent_color
+            || p.appearance_style != previous.appearance_style
+        {
+            reader::refresh(self, previous);
+        }
+        if p.canvas_plus != previous.canvas_plus
+            || p.canvas_design != previous.canvas_design
+            || p.canvas_dashboard != previous.canvas_dashboard
             || p.canvas_grades != previous.canvas_grades
+            || p.campus_consent != previous.campus_consent
+            || p.canvas_theme != previous.canvas_theme
+            || p.accent_color != previous.accent_color
+            || p.appearance_style != previous.appearance_style
+            || p.background != previous.background
+            || p.canvas_photo != previous.canvas_photo
             || p.theme != previous.theme
             || p.language != previous.language
         {
             self.refresh_canvas_addons();
         }
+        let refresh_booking = p.booking_plus != previous.booking_plus
+            || p.booking_rooms != previous.booking_rooms
+            || p.booking_labs != previous.booking_labs
+            || p.booking_library != previous.booking_library
+            || p.booking_duration != previous.booking_duration
+            || p.booking_only_free != previous.booking_only_free
+            || p.booking_stars_first != previous.booking_stars_first
+            || p.theme != previous.theme
+            || p.language != previous.language
+            || p.accent_color != previous.accent_color
+            || p.appearance_style != previous.appearance_style
+            || p.background != previous.background;
         let stop_login = previous.quick_login
             && (!p.quick_login || previous.quick_login_sites != p.quick_login_sites);
-        if !stop_login && p.media_tools == previous.media_tools {
+        if !refresh_booking && !stop_login && p.media_tools == previous.media_tools {
             return;
         }
         for frame in self
@@ -131,6 +238,9 @@ impl Engine {
             if !matches!(url.scheme(), "http" | "https") {
                 continue;
             }
+            if refresh_booking {
+                booking(&frame, &url, p, Some(previous));
+            }
             if stop_login && login_site(&url).is_some() {
                 run(
                     &frame,
@@ -141,7 +251,7 @@ impl Engine {
                 run(
                     &frame,
                     if p.media_tools {
-                        include_str!("detect.js")
+                        include_str!("media/detect.js")
                     } else {
                         "window.dispatchEvent(new Event('gesus:stop-media'))"
                     },
@@ -178,11 +288,18 @@ impl Engine {
         let options = json!({"action":action,"id":p["id"],"value":p["value"]});
         let expression = if action == "scan" {
             format!(
-                "({})({options}, {}, {})",
-                include_str!("media.js"),
-                include_str!("frames.js"),
-                include_str!("hls.js")
+                "({})({options}, {}, {}, {}, {})",
+                include_str!("media/media.js"),
+                include_str!("media/frames.js"),
+                include_str!("media/hls.js"),
+                include_str!("media/download.js"),
+                include_str!("media/bilibili.js")
             )
+        } else if matches!(action, "save" | "hls")
+            && matches!(p["value"]["format"].as_str(), Some("mp4" | "mkv" | "m4a"))
+        {
+            let remux = include_str!("../../../../desktop/dist/gesus-remux.js");
+            format!("window[Symbol.for('gesus.media')]?.({options}, {remux})")
         } else {
             format!("window[Symbol.for('gesus.media')]?.({options})")
         };
@@ -191,7 +308,7 @@ impl Engine {
             "Runtime.evaluate",
             json!({
                 "expression": expression, "returnByValue": true, "awaitPromise": true,
-                "userGesture": matches!(action, "play" | "frames" | "hls")
+                "userGesture": matches!(action, "play" | "frames" | "hls" | "save")
             }),
             command.reply,
         );
@@ -201,6 +318,35 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn booking_is_limited_to_three_secure_origins_with_independent_switches() {
+        let mut p = Preferences::default();
+        let room = Url::parse("https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks").unwrap();
+        let lab = Url::parse("https://labbooking.gc.sjtu.edu.cn/v6/booking/lab").unwrap();
+        assert_eq!(booking_enabled(&room, &p), Some(true));
+        p.booking_rooms = false;
+        assert_eq!(booking_enabled(&room, &p), Some(false));
+        assert_eq!(booking_enabled(&lab, &p), Some(true));
+        let library = Url::parse("https://libseat.sjtu.edu.cn/#/ic/seatPredetermine/36").unwrap();
+        assert_eq!(booking_enabled(&library, &p), Some(true));
+        p.booking_library = false;
+        assert_eq!(booking_enabled(&library, &p), Some(false));
+        assert_eq!(booking_enabled(&lab, &p), Some(true));
+        p.booking_library = true;
+        p.booking_plus = false;
+        assert_eq!(booking_enabled(&library, &p), Some(false));
+        assert_eq!(booking_enabled(&lab, &p), Some(false));
+        for url in [
+            "http://booking.gc.sjtu.edu.cn/",
+            "http://libseat.sjtu.edu.cn/",
+            "https://libseat.sjtu.edu.cn.test/",
+            "https://booking.gc.sjtu.edu.cn.test/",
+            "https://labbooking.gc.sjtu.edu.cn:8443/",
+            "https://jaccount.sjtu.edu.cn/",
+        ] {
+            assert_eq!(booking_enabled(&Url::parse(url).unwrap(), &p), None);
+        }
+    }
     #[test]
     fn only_secure_campus_origins_can_select_a_provider() {
         for address in [
@@ -218,6 +364,7 @@ mod tests {
         for (host, site) in [
             ("degree.gc", "degree"),
             ("bpm.gc", "bpm"),
+            ("i.gc", "bpm"),
             ("i", "academics"),
             ("latex", "latex"),
             ("latex-en", "latex"),

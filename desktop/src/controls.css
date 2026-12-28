@@ -497,44 +497,103 @@ input:disabled {
   }
 }
 
-[data-action="downloads-popup"] {
+/* All transfer states fit the original button. Keep the address field and
+   the native popup anchor stationary, including on vertical toolbars. */
+#toolbar [data-action="downloads-popup"] {
   position: relative;
 }
-.download-ring {
-  display: none;
+.download-announcement {
   position: absolute;
-  inset: 0;
-  margin: auto;
-  width: min(30px, 100%);
-  height: min(30px, 100%);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-[data-transfer] .download-ring {
-  display: block;
-}
-.download-ring circle:first-child {
-  opacity: 0.18;
+.download-meter,
+.download-meter > * {
+  display: none;
 }
 #toolbar [data-transfer] {
   color: var(--accent);
 }
-#toolbar [data-transfer="paused"] {
+#toolbar [data-transfer="complete"] {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+#toolbar [data-transfer="error"] {
+  color: var(--danger, #c53d33);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+#toolbar :is([data-transfer="paused"], [data-transfer="canceled"]) {
   color: var(--muted);
 }
-.download-paused,
-[data-transfer="paused"] > .ui-icon {
+[data-transfer]:not([data-transfer="canceled"]) > .ui-icon {
   visibility: hidden;
 }
-[data-transfer="paused"] .download-paused {
-  visibility: visible;
+[data-transfer]:not([data-transfer="canceled"]) .download-meter {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  pointer-events: none;
+}
+.download-meter > * {
+  grid-area: 1 / 1;
+}
+[data-transfer="pending"] .download-spinner,
+[data-transfer="active"] .download-meter strong,
+[data-transfer="active"] .download-meter i,
+[data-transfer="paused"] .download-paused,
+[data-transfer="complete"] .download-done,
+[data-transfer="error"] .download-error {
+  display: grid;
+}
+.download-spinner {
+  height: 22px;
+  width: 22px;
+}
+.download-meter strong {
+  font:
+    650 min(11px, 8.75pt) / 1 system-ui,
+    sans-serif;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+  padding-bottom: 5px;
+}
+.download-meter i {
+  position: absolute;
+  bottom: 18%;
+  width: 76%;
+  height: 3px;
+  background: color-mix(in srgb, currentColor 17%, transparent);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.download-meter i::before {
+  content: "";
+  background: currentColor;
+  border-radius: inherit;
+  transform-origin: left;
+  transform: scaleX(var(--fraction));
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-transfer="pending"] .download-ring {
-    animation: spin 1.5s linear infinite;
+  [data-transfer="pending"] .download-spinner {
+    animation: spin 900ms linear infinite;
+  }
+  .download-meter i::before {
+    transition: transform 280ms ease-out;
+  }
+  [data-transfer="complete"] .download-done path {
+    stroke-dasharray: 24;
+    animation: download-check 360ms ease-out;
+  }
+}
+@keyframes download-check {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
 
@@ -605,4 +664,48 @@ button.extension-row:hover {
   padding-top: 6px;
   margin-top: 6px;
   flex: none;
+}
+
+#dialog:has(.crx-review) {
+  width: min(460px, 92vw);
+}
+.crx-review {
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.crx-review p {
+  margin: 14px 0;
+}
+.crx-package {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.crx-package small {
+  display: block;
+}
+.crx-package small,
+.crx-review details div {
+  color: var(--muted);
+  font-size: 11px;
+}
+.crx-review details div {
+  padding-top: 8px;
+  max-height: 150px;
+  overflow: auto;
+}
+.crx-review summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.crx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
 }

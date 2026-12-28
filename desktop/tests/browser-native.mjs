@@ -1,3 +1,11 @@
+import { appearanceNative } from "./fixtures/appearance-native.mjs";
+import {
+  mixedHistory,
+  tabsAndAddress,
+  onlineSuggestions,
+} from "./fixtures/navigation.mjs";
+import { checkReader } from "./fixtures/reader-native.mjs";
+import { macEditingChecks, photo } from "./fixtures/mac-editing.mjs";
 import { tabMenuChecks, downloadChecks } from "./fixtures/browser-checks.mjs";
 import { checkConsentTyping, checkMenuExit } from "./fixtures/mac-windows.mjs";
 import { chromium } from "playwright-core";
@@ -14,6 +22,24 @@ const downloads = join(profile, "test-downloads");
 await mkdir(downloads);
 let origin;
 const mock = createServer((req, res) => {
+  if (req.url === "/download-redirect") {
+    res.writeHead(302, { Location: "/slow" });
+    res.end();
+    return;
+  }
+  if (req.url === "/redirect") {
+    res.writeHead(302, { Location: "/third" });
+    res.end();
+    return;
+  }
+  if (req.url === "/photo.png") {
+    res.writeHead(200, {
+      "Content-Type": "image/png",
+      "Cache-Control": "public,max-age=60",
+    });
+    res.end(photo);
+    return;
+  }
   if (req.url.startsWith("/file")) {
     res.writeHead(200, {
       "Content-Type": "application/octet-stream",
@@ -41,7 +67,7 @@ const mock = createServer((req, res) => {
   }
   res.setHeader("Content-Type", "text/html;charset=utf-8");
   res.end(
-    '<!doctype html><title>Native browser feature test</title><body style="font:20px sans-serif;background:#eff6ff"><h1>Browser test page</h1><p>Find the campus keyword. Another campus keyword.</p><button id="hit" onclick="this.textContent=\'Clicked\'">Hit test</button><a id="file" href="/file" download>Download file</a><a id="slow" href="/slow" download>Slow download</a></body>',
+    '<!doctype html><title>Native browser feature test</title><body style="font:20px sans-serif;background:#eff6ff"><h1>Browser test page</h1><p>Find the campus keyword. Another campus keyword.</p><button id="hit" onclick="this.textContent=\'Clicked\'">Hit test</button><a id="file" href="/file" download>Download file</a><a id="slow" href="/slow" download>Slow download</a><a id="new-file" target="_blank" href="/file">New file</a><a id="new-slow" target="_blank" href="/download-redirect">Redirect</a></body>',
   );
 });
 await new Promise((r) => mock.listen(0, "127.0.0.1", r));
@@ -111,6 +137,11 @@ async function launch() {
       return false;
     }
   }, "launch");
+  // Playwright resets download interception on every CDP connection, including restarts.
+  const downloadSession = await browser.newBrowserCDPSession();
+  await downloadSession.send("Browser.setDownloadBehavior", {
+    behavior: "default",
+  });
   shell = await waitForShell(browser, {
     acceptCampus: process.platform !== "darwin",
   });
@@ -198,10 +229,6 @@ try {
     "web",
   );
   await web.locator("#hit").waitFor();
-  const downloadSession = await browser.newBrowserCDPSession();
-  await downloadSession.send("Browser.setDownloadBehavior", {
-    behavior: "default",
-  });
   await until(
     async () =>
       (await shell.locator("#tabs .tab.active").getAttribute("data-tab")) ===
@@ -310,6 +337,12 @@ try {
     download_directory: downloads,
     ask_download_location: false,
   });
+  const initialBounds = (await api("debug.window")).window;
+  await api("debug.bounds", { x: 241, y: 58, width: 960, height: 640 });
+  await until(
+    async () => (await shell.evaluate(() => innerWidth)) === 960,
+    "moved window",
+  );
   await web.locator("#file").click();
   await until(
     async () => (await api("state")).downloads.some((d) => d.complete),
@@ -319,7 +352,32 @@ try {
     await readFile(join(downloads, "sample.txt"), "utf8"),
     "GC native download test\n",
   );
-  await web.locator("#file").click();
+  const indicator = shell.locator('[data-action="downloads-popup"]');
+  await indicator.locator(".download-done").waitFor({ timeout: 4000 });
+  assert.equal(await indicator.locator("strong").textContent(), "100%");
+  assert.match(await indicator.getAttribute("title"), /sample\.txt/);
+  const notice = await popup("download-notice");
+  await notice.locator(".notice-file").waitFor({ timeout: 4000 });
+  assert.equal(await notice.locator(".file-title").innerText(), "sample.txt");
+  const anchor = await indicator.boundingBox();
+  const moved = await api("debug.window");
+  const card = moved.popup.rect;
+  assert(moved.window.x > 0 && moved.window.y > 0);
+  assert.equal(card.x + card.width, Math.round(anchor.x + anchor.width));
+  assert.equal(card.y, Math.round(anchor.y + anchor.height + 6));
+  assert(card.x >= 0 && card.y + card.height <= moved.window.height);
+  await notice.screenshot({ path: join(profile, "download-notice.png") });
+  await click(notice, '[data-cmd="close"]', true);
+  await until(async () => !(await api("debug.window")).popup, "dismiss notice");
+  await api("debug.bounds", initialBounds);
+  await until(
+    async () => (await shell.evaluate(() => innerWidth)) === windowWidth,
+    "restored window",
+  );
+  const beforeDownloads = await api("state");
+  assert.equal(beforeDownloads.active, tab_id);
+  await api("preferences.patch", { show_download_notice: false });
+  await web.locator("#new-file").click();
   await until(
     async () =>
       (await api("state")).downloads.filter((d) => d.complete).length === 2,
@@ -329,13 +387,45 @@ try {
     await readFile(join(downloads, "sample (1).txt"), "utf8"),
     "GC native download test\n",
   );
-  await web.locator("#slow").click();
+  const returned = async () => {
+    const state = await api("state");
+    return (
+      state.active === tab_id &&
+      state.tabs.length === beforeDownloads.tabs.length
+    );
+  };
+  await until(returned, "direct attachment returned to its opener");
+  await until(
+    async () =>
+      (await indicator.getAttribute("title")).includes("sample (1).txt"),
+    "second download indicator",
+  );
+  assert.equal((await api("debug.window")).popup, null);
+  await api("preferences.patch", { show_download_notice: true });
+  // The search result commits an HTML redirector before the attachment.
+  const redirector = "https://www.bing.com/ck/a?gesus-test";
+  await web.context().route(redirector, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<p>Redirecting…</p><script>location.replace("${origin}/download-redirect")</script>`,
+    }),
+  );
+  await web
+    .locator("#new-slow")
+    .evaluate((link, url) => (link.href = url), redirector);
+  await web.locator("#new-slow").click();
   const slow = await until(
     async () =>
       (await api("state")).downloads.find(
         (d) => d.name === "slow.bin" && d.received > 0,
       ),
     "slow transfer",
+  );
+  await until(returned, "redirect tab removed while downloading");
+  await web.context().unroute(redirector);
+  assert.deepEqual(
+    (await api("state")).recently_closed,
+    beforeDownloads.recently_closed,
   );
   await downloadChecks({ shell, api, until, popup, click, web, slow });
   await route("gc://downloads");
@@ -359,12 +449,21 @@ try {
   );
   assert.equal(new Set(afterExport.map((row) => row.id)).size, 4);
   assert.equal(exported.path, join(downloads, "gesus-bookmarks.html"));
+  const exportNotice = await popup("download-notice");
+  await exportNotice.locator(".notice-file").waitFor({ timeout: 4000 });
+  assert.equal(
+    await exportNotice.locator(".file-title").innerText(),
+    exported.name,
+  );
+  await until(() => exportNotice.isClosed(), "auto-dismiss completed export");
+  assert.equal((await api("state")).downloads.length, 4);
   const html = await readFile(exported.path, "utf8");
   assert(html.includes("<H3>Study</H3>"));
   assert(html.includes(`HREF="${origin}/"`));
   assert(html.includes(">Browser feature test</A>"));
   await route("gc://settings/downloads");
   await shell.locator('[data-pref="ask_download_location"]').waitFor();
+  assert(await shell.locator('[data-pref="show_download_notice"]').isChecked());
   assert(
     (await shell.locator(".download-location").innerText()).includes(downloads),
   );
@@ -431,6 +530,16 @@ try {
   if (process.platform === "darwin")
     await checkMenuExit({ shell, api, browser, proc, click });
   else await stop();
+  for (const context of ["Default", "Shell"]) {
+    const chromiumPrefs = JSON.parse(
+      await readFile(join(profile, context, "Preferences"), "utf8"),
+    );
+    assert.equal(chromiumPrefs.download_bubble.partial_view_enabled, false);
+    assert.equal(
+      chromiumPrefs.download_bubble.partial_view_impressions ?? 0,
+      0,
+    );
+  }
   await launch();
   const saved = await api("state");
   if (process.platform === "darwin")
@@ -440,6 +549,11 @@ try {
   assert.equal(saved.prefs.download_directory, downloads);
   assert(saved.prefs.bookmarks.some((b) => b.folder === "Study"));
   assert.equal(saved.downloads.length, 4);
+  assert.equal(
+    await shell.locator("[data-transfer]").count(),
+    0,
+    "No saved download notifications on restart",
+  );
   assert.equal(saved.downloads.filter((d) => d.complete).length, 3);
   for (let i = 0; i < 4; i++) {
     await api("browser.navigate", { url: origin + "/fixture-" + i });
@@ -514,6 +628,22 @@ try {
     }),
     "secure recording",
   );
+  await appearanceNative({ api, browser, shell, until, context });
+  await mixedHistory({ api, until, shell, context, origin });
+  await tabsAndAddress({ api, until, shell, context, origin, popup, click });
+  await onlineSuggestions({ api, until, shell });
+  await checkReader({ api, until, shell, click, context, origin, popup });
+  if (process.platform === "darwin")
+    await macEditingChecks({
+      api,
+      until,
+      shell,
+      click,
+      context,
+      origin,
+      downloads,
+      popup,
+    });
   assert.deepEqual(errors, []);
   await stop();
 } finally {

@@ -1,0 +1,472 @@
+/* The original application owns form controls, pickers, editors, validation,
+   frequent contacts and submission. Only adjust presentation on form routes. */
+html[data-gesus-booking]:has(#gesus-booking[data-view="form"]) {
+  & body,
+  & .page-wrapper,
+  & main.arco-layout-content,
+  & .arco-layout {
+    background: var(--bp-bg) !important;
+    color: var(--bp-ink) !important;
+  }
+  &
+    :is(
+      header.topbar,
+      .header-placeholder,
+      .left-sidebar,
+      .page-titles,
+      footer.footer,
+      [class*="_layout-navbar_"],
+      .arco-layout-sider,
+      [class*="_layout-breadcrumb_"]
+    ) {
+    display: none !important;
+  }
+  & .page-wrapper,
+  & section[class*="_layout-content_"] {
+    margin: 0 !important;
+    padding: 70px 0 16px !important;
+    min-height: 100vh !important;
+  }
+  & .container-fluid,
+  & main.arco-layout-content {
+    max-width: 1320px;
+    margin: auto;
+    padding: 0 20px !important;
+  }
+  & .ant-card,
+  & .arco-card {
+    border-radius: var(--bp-radius) !important;
+    background: var(--bp-card) !important;
+    border: 1px solid var(--bp-edge) !important;
+    color: var(--bp-ink);
+    box-shadow: none !important;
+  }
+  & .meeting-bookings-page .col-8 {
+    flex: 1;
+    max-width: 100%;
+    min-width: 0;
+  }
+  &
+    :is(
+      .ant-form-item,
+      label,
+      .ant-card-head-title,
+      .ant-radio-wrapper,
+      .arco-form-label-item > label,
+      .arco-card-header-title,
+      .arco-form-item-control-children
+    ) {
+    color: var(--bp-ink) !important;
+  }
+  & :is(.ant-form-item, .arco-form-item) {
+    margin-bottom: 13px !important;
+  }
+  & .meeting-bookings-page .ant-card-body {
+    padding: 20px 24px !important;
+  }
+  & .meeting-bookings-page form > .ant-row:not(.ant-form-item) {
+    margin-bottom: 6px !important;
+  }
+  &
+    :is(
+      .ant-input,
+      .ant-select-selection,
+      .ant-time-picker-input,
+      .arco-input,
+      .arco-picker,
+      .arco-tree-select-view,
+      .arco-select-view,
+      .arco-textarea,
+      .arco-input-tag,
+      .ant-btn,
+      .arco-btn-secondary,
+      .w-e-text-container
+    ) {
+    background: var(--bp-card) !important;
+    border-color: var(--bp-edge) !important;
+    border-radius: var(--bp-action-radius) !important;
+    color: var(--bp-ink) !important;
+  }
+  &
+    :is(
+      .ant-input,
+      .arco-input,
+      .arco-textarea,
+      .arco-picker,
+      .ant-time-picker-input
+    ):focus-within {
+    border-color: var(--bp-accent) !important;
+  }
+  &
+    :is(
+      .ant-select-selection-selected-value,
+      .arco-picker-input input,
+      .arco-tree-select-view-value,
+      .ant-menu-submenu-title h4,
+      .side-main-area dt,
+      .checkbox-username,
+      .checkbox-username strong
+    ) {
+    color: var(--bp-ink) !important;
+  }
+  & :is(.ant-btn-primary, .arco-btn-primary, .side-main-area .app-bar) {
+    background: var(--bp-accent) !important;
+    color: var(--bp-on) !important;
+    border-color: var(--bp-accent) !important;
+  }
+  & .w-e-text-container {
+    height: 130px !important;
+    min-height: 95px;
+    resize: vertical;
+    overflow: auto;
+  }
+  & .w-e-toolbar {
+    background: var(--bp-surface) !important;
+    flex-wrap: wrap;
+    border-color: var(--bp-edge) !important;
+  }
+  & .w-e-toolbar i {
+    color: var(--bp-muted) !important;
+  }
+  & .form-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    padding: 12px !important;
+    background: var(--bp-card);
+    border-top: 1px solid var(--bp-edge);
+    margin: 0 !important;
+  }
+  & .chip {
+    background: var(--bp-soft) !important;
+    color: var(--bp-ink) !important;
+  }
+  & .bp-common {
+    background: var(--bp-soft);
+    color: var(--bp-accent);
+    border: 0;
+    padding: 0 12px;
+    height: 32px;
+    border-radius: var(--bp-action-radius);
+    margin-right: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  & .bp-common:hover {
+    background: var(--bp-accent);
+    color: var(--bp-on);
+  }
+  &
+    :is(
+      .side-main-area,
+      .side-main-area > .card-block,
+      .side-main-area .card-block,
+      .side-main-area .ant-menu,
+      .side-main-area .ant-menu-item,
+      .side-main-area .ant-menu-submenu-title,
+      .side-main-area .selected-users,
+      .ant-card-head,
+      .ant-select-dropdown,
+      .ant-select-dropdown-menu-item
+    ) {
+    background: var(--bp-card) !important;
+    color: var(--bp-ink) !important;
+  }
+  & .side-main-area .ant-menu-item {
+    padding: 0 4px !important;
+    white-space: normal;
+    height: auto !important;
+  }
+  & .side-main-area .ant-menu-submenu-title {
+    padding-inline: 12px !important;
+    background: var(--bp-surface) !important;
+    border-radius: var(--bp-action-radius);
+  }
+  & .side-main-area .person-card {
+    border-radius: var(--bp-action-radius) !important;
+    border: 1px solid var(--bp-edge) !important;
+    background: var(--bp-card);
+    padding: 8px !important;
+    min-height: 0 !important;
+    height: auto !important;
+    line-height: 1.45 !important;
+  }
+  & .side-main-area .person-card-checkbox:has(input:checked) .person-card {
+    border-color: var(--bp-accent) !important;
+    background: var(--bp-soft);
+  }
+  & .side-main-area :is(.checkbox-email, .department-name, .job-number) {
+    font-size: 12px !important;
+    color: var(--bp-muted) !important;
+    line-height: 1.5 !important;
+    overflow-wrap: anywhere;
+  }
+  & .side-main-area .selected-users {
+    padding: 8px !important;
+  }
+  & .side-main-area .person-card-checkbox {
+    margin: 3px !important;
+    width: calc(100% - 6px) !important;
+    vertical-align: top;
+  }
+  & .side-main-area .ant-menu-submenu {
+    margin: 6px 0;
+  }
+  & .side-main-area .ant-menu-submenu-title h4 {
+    font-size: 15px;
+  }
+  @media (max-width: 900px) {
+    & .meeting-bookings-page > .col-4,
+    & .meeting-bookings-page > .col-8,
+    & main .arco-row > .arco-col-14,
+    & main .arco-row > .arco-col-10 {
+      flex: 0 0 100% !important;
+      max-width: 100% !important;
+    }
+    & .meeting-bookings-page .ant-col-6 {
+      width: 50% !important;
+    }
+    & .search-users-desktop .ant-form-item-children {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+  }
+}
+html[data-gesus-booking]:has(#gesus-booking[data-view="form"]) {
+  & .meeting-bookings-page [data-bp-empty] {
+    display: none !important;
+  }
+  & .meeting-bookings-page .form-tips {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 12px;
+    color: var(--bp-muted);
+  }
+  & .form-tips > span:first-child {
+    flex: 1;
+    font-size: 13px !important;
+    color: var(--bp-accent) !important;
+  }
+  & .search-users-desktop .ant-form-item-children:has(.bp-common) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  &
+    .search-users-desktop
+    .ant-form-item-children
+    .certain-category-search-wrapper {
+    flex: 1 1 220px;
+  }
+  & .search-users-desktop .ant-form-item-children button {
+    margin: 0 !important;
+  }
+  & .certain-category-search-wrapper .ant-input {
+    background: transparent !important;
+  }
+  & .bp-summary {
+    border: 1px solid var(--bp-edge);
+    border-radius: var(--bp-radius);
+    background: var(--bp-card);
+    overflow: hidden;
+    margin-bottom: 14px;
+    font: 14px/1.65 system-ui;
+    color: var(--bp-ink);
+    font-variant-numeric: tabular-nums;
+  }
+  & .bp-room {
+    background: var(--bp-soft);
+    padding: 16px 20px;
+    color: var(--bp-accent);
+    font-size: 17px;
+  }
+  & .bp-summary small {
+    display: block;
+    color: var(--bp-muted);
+    font-size: 12px;
+  }
+  & .bp-info {
+    padding: 16px 20px;
+  }
+  & .bp-info strong {
+    display: block;
+    margin-bottom: 4px;
+  }
+  & .bp-warn {
+    margin-top: 12px;
+    color: var(--bp-danger);
+  }
+  & .bp-strip {
+    position: relative;
+    height: 22px;
+    background: var(--bp-surface);
+    border-radius: 5px;
+    margin-top: 18px;
+    overflow: hidden;
+  }
+  & .bp-strip > * {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--bp-muted);
+  }
+  & .bp-strip b {
+    background: var(--bp-accent);
+  }
+  & .bp-hours {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--bp-muted);
+    margin: 4px 0 12px;
+  }
+  & .admin-width-600 > div:has(.selected-users) {
+    width: min(485px, 100vw) !important;
+    background: var(--bp-card) !important;
+  }
+  & .admin-width-600 > div:has(+ div .selected-users) {
+    background: color-mix(in srgb, var(--bp-ink) 18%, transparent) !important;
+  }
+  & .side-main-area:has(.selected-users) .form-actions {
+    top: auto !important;
+    bottom: 0 !important;
+    position: sticky !important;
+    width: 100% !important;
+  }
+  & .side-main-area:has(.selected-users) {
+    padding-bottom: 0 !important;
+  }
+  & .side-main-area:has(.selected-users) .app-bar {
+    position: sticky !important;
+    top: 0;
+    box-shadow: none !important;
+  }
+  & .side-main-area .card-block:has(.selected-users) {
+    padding: 12px !important;
+  }
+  & .side-main-area:has(.selected-users) .ant-col-8 {
+    width: 50%;
+  }
+  & .side-main-area .person-card-checkbox,
+  & .side-main-area .person-card-checkbox > .ant-checkbox + span {
+    display: block;
+    padding: 0 !important;
+    line-height: 1.3 !important;
+  }
+  & .side-main-area .person-card {
+    box-shadow: none !important;
+    margin: 0 !important;
+    cursor: pointer;
+  }
+  & .side-main-area .person-card:hover {
+    border-color: var(--bp-accent) !important;
+  }
+  & .side-main-area .person-card :is(.department-name, .job-number) {
+    display: inline-block;
+    max-width: 100%;
+    margin-right: 5px;
+  }
+  & .side-main-area .dept-dl {
+    padding: 2px !important;
+  }
+  & .arco-card-header,
+  & .arco-card-body,
+  & .arco-descriptions-item-label,
+  & .arco-descriptions-item-value,
+  & .arco-card-body p,
+  & .arco-card-body h5,
+  & .arco-card-body span.arco-typography {
+    color: var(--bp-ink) !important;
+    border-color: var(--bp-edge) !important;
+  }
+  & .arco-form .arco-btn {
+    border-radius: var(--bp-action-radius);
+  }
+  &
+    .arco-card-body
+    .arco-form
+    > .arco-form-item:has(.arco-space .arco-picker)
+    .arco-form-item {
+    margin-bottom: 0 !important;
+  }
+}
+html[data-gesus-booking="room"]:has(#gesus-booking[data-view="form"]) {
+  & .side-main-area .person-card {
+    float: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  & .side-main-area .person-card :is(.job-number, .department-name) {
+    width: auto !important;
+    margin: 0 6px 0 0 !important;
+  }
+  &
+    .side-main-area
+    .person-card-checkbox:has(input:checked)
+    .person-card::after {
+    content: "✓";
+    color: var(--bp-accent);
+    position: absolute;
+    top: 7px;
+    right: 10px;
+    font-weight: bold;
+  }
+  & .side-main-area .ant-menu-item .ant-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  & .side-main-area .person-card-checkbox:focus-within .person-card {
+    outline: 2px solid var(--bp-accent);
+  }
+  & .side-main-area .form-actions {
+    z-index: 25;
+  }
+  & .form-tips > span:first-child {
+    text-align: left;
+  }
+}
+html[data-gesus-booking]:has(#gesus-booking[data-view="form"]) {
+  & .arco-card-header :is(div, span, h1, h2, h3, h4, h5, h6, svg),
+  & .arco-card-header-title *,
+  & .arco-descriptions :is(th, td, span) {
+    color: var(--bp-ink) !important;
+  }
+  &
+    :is(
+      .arco-select-view-suffix,
+      .arco-picker-suffix,
+      .arco-tree-select-view-suffix,
+      .ant-calendar-picker-icon,
+      .ant-time-picker-icon .anticon,
+      .ant-select-arrow,
+      .ant-input-suffix .anticon
+    ) {
+    color: var(--bp-muted) !important;
+  }
+  &
+    :is(
+      .ant-input,
+      .ant-time-picker-input,
+      .arco-textarea,
+      .arco-input
+    )::placeholder {
+    color: var(--bp-muted) !important;
+    opacity: 0.86;
+  }
+  & .ant-btn-primary:disabled,
+  & .arco-btn-primary:disabled {
+    opacity: 0.55;
+  }
+  &
+    :is(
+      .ant-select-dropdown-menu-item-active,
+      .ant-select-dropdown-menu-item-selected,
+      .ant-select-dropdown-menu-item:hover
+    ) {
+    background: var(--bp-soft) !important;
+  }
+}

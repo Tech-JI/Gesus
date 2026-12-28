@@ -6,9 +6,10 @@ import re
 import subprocess
 import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from package import check_architecture
+from package import check_architecture, windows_runtime_file
 from versioning import ROOT, current_version, package_name
 
 
@@ -26,7 +27,7 @@ def installer(source: Path, output: Path, arch: str) -> None:
                 relative = Path(member.filename).relative_to(name)
                 if not re.fullmatch(r"(?:locales/)?[\w-][\w.-]*", relative.as_posix()):
                     raise ValueError(f"Invalid Windows bundle entry: {member.filename}")
-                if relative.suffix in {".lib", ".pdb"} or relative.name in {"CMakeLists.txt", "archive.json"}:
+                if not windows_runtime_file(relative):
                     continue
                 archive.extract(member, folder)
         metadata = json.loads((bundle / "version.json").read_text())
@@ -45,6 +46,7 @@ def installer(source: Path, output: Path, arch: str) -> None:
                     relative = str(path.relative_to(bundle)).replace("/", "\\")
                     stream.write(f'Delete "$INSTDIR\\{relative}"\n')
             stream.write('RMDir "$INSTDIR\\locales"\n')
+        print(f"Building {dest.name}", flush=True)
         subprocess.run(
             [
                 "makensis",
@@ -66,7 +68,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--arch", choices=("x64", "arm64"), help="Build just one installer")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    for architecture in ("x64", "arm64"):
-        installer(args.source, args.output, architecture)
+    architectures = [args.arch] if args.arch else ["x64", "arm64"]
+    with ThreadPoolExecutor(max_workers=len(architectures)) as pool:
+        jobs = [pool.submit(installer, args.source, args.output, arch) for arch in architectures]
+        for job in jobs:
+            job.result()

@@ -23,6 +23,8 @@ jobs:
       native: ${{ steps.paths.outputs.native }}
       scripts: ${{ steps.paths.outputs.scripts }}
       docs: ${{ steps.paths.outputs.docs }}
+      addons: ${{ steps.paths.outputs.addons }}
+      ui: ${{ steps.paths.outputs.ui }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,9 +56,11 @@ jobs:
         working-directory: desktop
       - run: npm run format:check && npm run check && npm test
         working-directory: desktop
-      - run: npx playwright-core install --with-deps chromium
+      - if: needs.changes.outputs.ui == 'true'
+        run: npx playwright-core install --with-deps --only-shell chromium
         working-directory: desktop
-      - run: npm run test:ui
+      - if: needs.changes.outputs.ui == 'true'
+        run: npm run test:ui:extended
         working-directory: desktop
         env:
           GC_USE_BUNDLED_CHROMIUM: "1"
@@ -87,27 +91,25 @@ jobs:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - run: rustup show active-toolchain
+      - run: cargo fmt --all --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: cq-linux-x64
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cef-cache
-          key: cef-media-linux-x64-${{ hashFiles('scripts/prepare_cef.py', 'Cargo.lock') }}
+          key: cef-media-linux-x64-${{ hashFiles('scripts/prepare_cef.py') }}
       - run: python3 scripts/prepare_cef.py
-      - run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev libnss3 libatk-bridge2.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libasound2t64 libgtk-3-0t64 dpkg-dev desktop-file-utils xvfb imagemagick poppler-utils
+      - name: Install native test dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libglib2.0-dev libnss3 libatk-bridge2.0-0 libxkbcommon0 libxcomposite1
+          libxdamage1 libxrandr2 libgbm1 libasound2t64 libgtk-3-0t64
+          xvfb xauth imagemagick poppler-utils ${{ needs.changes.outputs.addons == 'true' && 'ffmpeg' || '' }}
       - run: npm ci --no-audit --no-fund
         working-directory: desktop
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: dist
-        with:
-          path: desktop/dist
-          key: ui-${{ runner.os }}-${{ hashFiles('desktop/src/**', 'desktop/public/**', 'desktop/index.html', 'desktop/*.json', 'desktop/*.ts', '.node-version') }}
-      - if: steps.dist.outputs.cache-hit != 'true'
-        run: npm exec -- vite build
+      - run: npm run bundle
         working-directory: desktop
-      - run: cargo fmt --all --check
       # The Rust cache keeps build fingerprints but omits CEF's runtime
       # files beside the executable. Restage them from the cached SDK.
       - name: Restore CEF runtime staging on cached builds
@@ -119,7 +121,7 @@ jobs:
         run: |
           sudo chown root:root target/debug/chrome-sandbox
           sudo chmod 4755 target/debug/chrome-sandbox
-          python3 scripts/native_tests.py --jobs 2
+          python3 scripts/native_tests.py --jobs 2 ${{ needs.changes.outputs.addons == 'true' && '--addons' || '' }}
         env:
           GC_SCREENSHOT_DIR: ${{ runner.temp }}/native-shots
       - if: failure()
@@ -158,8 +160,8 @@ jobs:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - run: npm ci --prefix desktop
-      - run: desktop/node_modules/.bin/prettier --check '*.md' 'docs/*.md' '.github/*.md'
+      - run: npm ci --prefix desktop --no-audit --no-fund
+      - run: desktop/node_modules/.bin/prettier --check '*.md' 'docs/**/*.md' '.github/*.md'
   gate:
     name: CQ Gate
     if: always()

@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run check && npm run bundle",
+    "bundle": "vite build && node tools/build-reader.mjs && node tools/build-media.mjs",
     "icons": "node tools/icons.mjs",
-    "format:check": "prettier --check src tests tools",
+    "format:check": "prettier --check src tests tools \"../crates/desktop/src/addons/**/*.{js,css}\"",
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:ui": "node --experimental-strip-types tests/ui.mjs",
@@ -29,6 +30,9 @@
     "vite": "8.4.6"
   },
   "dependencies": {
-    "ical.js": "2.2.1"
+    "darkreader": "4.9.135",
+    "ical.js": "2.2.1",
+    "mediabunny": "1.66.8",
+    "qrcode-generator": "2.0.4"
   }
 }

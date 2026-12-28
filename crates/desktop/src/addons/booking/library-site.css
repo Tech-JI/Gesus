@@ -1,0 +1,358 @@
+/* Keep the library's map, selectors and dialogs in their original DOM.
+   The page only opts in once both navigation and the route's view exist. */
+html[data-gesus-booking="library"] {
+  --lib-line: color-mix(in srgb, var(--bp-edge) 68%, var(--bp-card));
+  --lib-paper: color-mix(in srgb, var(--bp-bg) 73%, var(--bp-card));
+  --lib-plan-filter: grayscale(0.88) contrast(1.04);
+  --lib-plan-blend: multiply;
+  --lib-plan-opacity: 0.66;
+  --lib-free: color-mix(
+    in srgb,
+    var(--bp-green) 55%,
+    light-dark(#008c73, #36d9b3)
+  );
+  --lib-busy: light-dark(#b86a13, #eeb465);
+  --lib-closed: color-mix(in srgb, var(--bp-muted) 82%, var(--bp-edge));
+  &:has(#gesus-booking[data-dark]) {
+    --lib-plan-filter: grayscale(0.94) contrast(1.04) invert(1);
+    --lib-plan-blend: screen;
+    --lib-plan-opacity: 0.59;
+  }
+  &:has(#gesus-booking[data-original-plan]) {
+    --lib-plan-filter: none;
+    --lib-plan-blend: normal;
+    --lib-plan-opacity: 1;
+  }
+  background: var(--bp-bg);
+  & body,
+  & #app,
+  & #app > .container {
+    min-width: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0;
+    padding: 0 !important;
+    background: transparent !important;
+    color: var(--bp-ink);
+  }
+  & body {
+    min-height: 100dvh !important;
+    background: var(--bp-scene) var(--bp-bg) fixed !important;
+  }
+  & #app > .container > :is(.home-header, .footer),
+  & #app > .container > .wrapper > .swiper,
+  & #app > .container > .wrap > .navigation,
+  &:has(#gesus-booking[data-view="home"]) #app > .container > .wrap {
+    display: none !important;
+  }
+  & #app > .container > .wrapper:has(> .swiper) {
+    padding: 0 !important;
+    height: auto !important;
+    width: auto;
+  }
+  & #app > .container > .wrap {
+    width: min(100% - clamp(32px, 4.6vw, 92px), 1570px) !important;
+    max-width: none !important;
+    margin: 0 auto 20px !important;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+  @media (min-width: 921px) {
+    & #app > .container > .wrap:has(> #gesus-library-seats) {
+      grid-template-columns: minmax(0, 1fr) clamp(304px, 24vw, 365px);
+    }
+  }
+  & #app > .container > .wrap > :is(.seat, .warp) {
+    width: 100% !important;
+    min-width: 0;
+    margin: 0 !important;
+    padding: 16px 20px !important;
+    box-sizing: border-box;
+    background: var(--bp-card) !important;
+    color: var(--bp-ink);
+    border: 1px solid var(--lib-line);
+    border-radius: var(--bp-radius);
+    box-shadow: none !important;
+  }
+  & .wrap > .warp {
+    overflow: auto;
+  }
+  & .wrap > .warp .title {
+    font: 650 21px/1.5 system-ui;
+    border: none;
+    padding: 0;
+    color: var(--bp-ink);
+  }
+  & .wrap > .warp .el-table__empty-text {
+    color: var(--bp-muted);
+  }
+  &
+    .el-dialog__body
+    .ql-editor
+    :is(p, h1, h2, h3, li, strong, span):not([style*="color"]) {
+    color: inherit;
+  }
+  & .el-dialog__body .ql-editor {
+    color: var(--bp-ink);
+  }
+  & .wrap > .seat {
+    & .day_info {
+      padding: 4px 12px;
+      background: var(--bp-soft);
+      color: var(--bp-ink);
+      border-radius: var(--bp-action-radius);
+    }
+    & .day_info .pane .title {
+      color: var(--bp-ink);
+      font-size: 14px;
+    }
+    & .day_info .pane {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    & .day_info .pane-block {
+      margin: 0;
+    }
+    & .content .ql-editor {
+      padding: 6px 0 0;
+    }
+    & .content .ql-editor .title {
+      border: 0;
+      padding: 0;
+      color: var(--bp-ink);
+      height: auto;
+      overflow: visible;
+    }
+    & .content .ql-editor .title h3 {
+      font: 650 21px/1.45 system-ui !important;
+      color: var(--bp-ink);
+      margin: 0;
+    }
+    & .my-tabs {
+      margin: 0 0 10px;
+    }
+    & .tabs-content:empty {
+      padding: 0;
+    }
+    & .tabs-nav {
+      border-bottom: 1px solid var(--lib-line);
+      background: none;
+      height: auto;
+    }
+    & .tabs-nav .nav-item {
+      color: var(--bp-muted);
+      background: transparent;
+      font-size: 14px;
+      line-height: 34px;
+      height: auto;
+      border-bottom: 2px solid transparent;
+    }
+    & .tabs-nav .nav-item.actived {
+      color: var(--bp-accent);
+      border-color: currentColor;
+      font-weight: 650;
+    }
+    & .seatOperation {
+      padding: 0;
+      border: none;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      color: var(--bp-muted);
+    }
+    & .seatOperation .el-date-editor {
+      margin-left: 0;
+    }
+    & .status_wrapper {
+      display: flex;
+      align-items: center;
+      padding: 12px 0;
+      margin: 0;
+      flex-wrap: wrap;
+      gap: 6px 19px;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--bp-muted);
+    }
+    & .status_wrapper > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin: 0;
+      padding: 0;
+      line-height: inherit;
+    }
+    & .status_wrapper > span::before {
+      width: 12px;
+      height: 12px;
+      margin: 0;
+      border-radius: 50%;
+    }
+
+    /* The site positions the dots over a scaled plan. Blend only the raster
+       into the palette, inside the grid's own stacking context. */
+    & .seat-area {
+      background: var(--lib-paper);
+      border-radius: var(--bp-action-radius);
+      outline: 1px solid var(--lib-line);
+    }
+    & .seat-area .grid {
+      isolation: isolate;
+      background-color: var(--lib-paper);
+    }
+    & .seat-area .el-loading-mask {
+      background: color-mix(in srgb, var(--lib-paper) 84%, transparent);
+    }
+    & .seat-area .grid > img {
+      filter: var(--lib-plan-filter);
+      mix-blend-mode: var(--lib-plan-blend);
+      opacity: var(--lib-plan-opacity);
+    }
+
+    /* The site sets !important backgrounds on the dots. Keep the key
+       in sync without changing native classes, sizes or coordinates. */
+    & .seat-area .draggable.green,
+    & .status_wrapper .free::before {
+      background: var(--lib-free) !important;
+    }
+    & .seat-area .draggable.yellowGreen,
+    & .status_wrapper .half_free::before {
+      background: linear-gradient(
+        125deg,
+        var(--lib-free) 46%,
+        var(--lib-paper) 47% 53%,
+        var(--lib-busy) 54%
+      ) !important;
+    }
+    & .seat-area .draggable.yellow,
+    & .status_wrapper .busy::before {
+      background: radial-gradient(
+        circle closest-side,
+        var(--lib-paper) 56%,
+        var(--lib-busy) 65%
+      ) !important;
+    }
+    & .seat-area .draggable.gray,
+    & .status_wrapper .noopen::before {
+      background: var(--lib-closed) !important;
+    }
+    & .seat-area .draggable.noopenlook,
+    & .status_wrapper .noopenlook::before {
+      background: repeating-linear-gradient(
+        135deg,
+        var(--lib-closed) 0 1.5px,
+        var(--lib-paper) 1.5px 3px
+      ) !important;
+    }
+    &
+      .seat-area
+      .draggable:is(.green, .yellowGreen, .yellow, .gray, .noopenlook) {
+      border-radius: 50%;
+      box-shadow: 0 0 0 1.25px var(--lib-paper);
+    }
+    &
+      .seat-area
+      .grid
+      .draggable:is(:hover, :focus-visible, [data-gesus-located]) {
+      z-index: 2;
+      outline: 2px solid var(--bp-accent);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 3px var(--lib-paper);
+    }
+    & .seat-area .grid [data-gesus-located]::after {
+      content: "";
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      border: 2px solid var(--bp-accent);
+      background: color-mix(in srgb, var(--bp-accent) 14%, transparent);
+      pointer-events: none;
+      box-shadow: 0 0 0 2px var(--lib-paper);
+    }
+  }
+  &
+    :is(
+      .el-input__inner,
+      .el-textarea__inner,
+      .el-button,
+      .el-select-dropdown,
+      .el-picker-panel,
+      .el-table,
+      .el-table td,
+      .el-table th,
+      .el-table tr,
+      .el-dialog
+    ) {
+    border-color: var(--bp-edge);
+    background-color: var(--bp-card);
+    color: var(--bp-ink);
+  }
+  & :is(.el-input__inner, .el-textarea__inner, .el-button) {
+    border-radius: var(--bp-action-radius);
+  }
+  & :is(.el-dialog, .el-select-dropdown, .el-picker-panel) {
+    border-radius: var(--bp-radius);
+  }
+  & .el-dialog {
+    max-width: calc(100vw - 32px);
+  }
+  & .el-dialog__header {
+    background: var(--bp-accent) !important;
+    border-radius: var(--bp-radius) var(--bp-radius) 0 0;
+  }
+  & :is(.el-dialog__title, .el-dialog__headerbtn .el-dialog__close) {
+    color: var(--bp-on);
+  }
+  &
+    :is(
+      .el-select-dropdown__item,
+      .el-dialog__body,
+      .el-form-item__label,
+      .el-picker-panel__icon-btn,
+      .el-date-picker__header-label
+    ) {
+    color: var(--bp-ink);
+  }
+  &
+    :is(
+      .el-select-dropdown__item.hover,
+      .el-select-dropdown__item:hover,
+      .el-table--enable-row-hover tr:hover > td,
+      .el-date-table td.disabled div
+    ) {
+    background: var(--bp-soft);
+  }
+  &
+    :is(
+      .el-select-dropdown__item.selected,
+      .el-date-table td.today span,
+      .el-button--text
+    ) {
+    color: var(--bp-accent);
+  }
+  &
+    :is(
+      .el-select-dropdown__item.is-disabled,
+      .el-input.is-disabled input,
+      .el-button.is-disabled
+    ) {
+    color: var(--bp-muted);
+    opacity: 0.65;
+  }
+  & .el-button--primary:not(.is-disabled) {
+    border-color: var(--bp-accent);
+    background: var(--bp-accent);
+    color: var(--bp-on);
+  }
+  & .el-button:not(.is-disabled):hover {
+    border-color: var(--bp-accent);
+    filter: brightness(0.96);
+  }
+}

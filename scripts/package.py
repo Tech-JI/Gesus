@@ -39,6 +39,10 @@ def check_architecture(binary: Path, system: str, arch: str) -> None:
             )
 
 
+def windows_runtime_file(path: Path) -> bool:
+    return path.suffix.lower() not in {".lib", ".pdb"} and path.name not in {"CMakeLists.txt", "archive.json"}
+
+
 def configure_mac(app: Path, version: str, base: str) -> None:
     trim_locales(app, macos=True)
     # Apple version fields must be numeric. Full SemVer remains in GesusVersion.
@@ -136,12 +140,13 @@ def archive_desktop(staging: Path, version: str, system: str, arch: str, target:
     if archive.exists():
         raise SystemExit(f"Preserving existing archive: {archive}")
     if system == "windows":
-        with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as stream:
+        # This ZIP is only transport to NSIS. Avoid compressing symbols and SDK files.
+        with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as stream:
             for path in sorted(staging.rglob("*")):
-                if path.is_file():
+                if path.is_file() and windows_runtime_file(path):
                     stream.write(path, path.relative_to(output))
     else:
-        with tarfile.open(archive, "x:gz") as stream:
+        with tarfile.open(archive, "x:gz", compresslevel=6) as stream:
             stream.add(staging, arcname=name)
     print(archive)
 
@@ -163,7 +168,9 @@ def main() -> None:
         raise SystemExit(f"Preserving existing bundle: {staging}")
     binaries = args.bin_dir.resolve() if args.bin_dir else ROOT / "target" / args.target / args.profile
     suffix = ".exe" if system == "windows" else ""
-    for executable in ("gesus", "gesus-mcp", "gesus-bundle"):
+    # On Windows the CEF bundler generates gesus.exe from bootstrap.exe.
+    check_architecture(binaries / ("gesus.dll" if system == "windows" else "gesus"), system, arch)
+    for executable in ("gesus-mcp", "gesus-bundle"):
         check_architecture(binaries / (executable + suffix), system, arch)
     if system == "macos":
         check_architecture(binaries / "gesus-helper", system, arch)
@@ -186,6 +193,8 @@ def main() -> None:
         configure_mac(renamed, version.version, version.base)
         archive_mac(staging, version.version)
     else:
+        if system == "windows":
+            check_architecture(staging / "gesus.exe", system, arch)
         trim_locales(staging)
         shutil.copy2(binaries / ("gesus-mcp" + suffix), staging)
         archive_desktop(staging, version.version, system, arch, args.target)

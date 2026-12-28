@@ -1,16 +1,19 @@
+import { readerItem, readerHost } from "./web-reader";
 import { panelSize } from "./popup-layout";
+import { followTheme } from "./theme";
 import { tabTitle } from "./tab-strip";
 import { mountMedia } from "./media";
-import { currentCourse, extensionList, tr } from "./addons";
+import { currentCourse, extensionList } from "./addons";
 import { api, closeTargets } from "./native";
 import { startAddressSurface } from "./address";
 import { icon, escapeHTML as esc } from "./icons";
-import { t, setLanguage, accountStatus, shortcutLabel } from "./i18n";
-import { downloadRows, syncDownloads } from "./browser-pages";
+import { t, setLanguage, accountStatus, shortcutLabel, tr } from "./i18n";
+import { downloadNotice, downloadRows, syncDownloads } from "./browser-pages";
 import type { BrowserState } from "./types";
-export const surfaceKind =
-  new URLSearchParams(location.search).get("surface") || "";
-const targetID = Number(new URLSearchParams(location.search).get("tab"));
+const query = new URLSearchParams(location.search);
+export const surfaceKind = query.get("surface") || "";
+const targetID = Number(query.get("tab"));
+const downloadID = query.get("download_id");
 const item = (
   ico: string,
   label: string,
@@ -84,6 +87,7 @@ function menuView() {
     ),
     group(
       zoom,
+      readerItem(state.prefs, tab.url),
       find,
       `<button class="menu-item" data-cmd="more" aria-controls="menu-tools" aria-expanded="false">${icon("extensions")}<span>${t("更多工具")}</span>${icon("chevron")}</button>`,
     ),
@@ -182,6 +186,7 @@ function showExtensions(app: HTMLElement) {
     <section class="menu-group extension-actions">
       ${item("settings", "管理内置扩展", "addons")}
       ${state.native ? item("extensions", "管理 Chrome 扩展", "extensions") : ""}
+      ${state.native ? item("download", "从本地加载 CRX…", "import-crx") : ""}
       ${state.native && web ? item("external", "在扩展兼容窗口打开", "compatible") : ""}
     </section>`;
   if (state.native) void loadChromeExtensions(app);
@@ -218,14 +223,20 @@ async function loadChromeExtensions(app: HTMLElement) {
 function render() {
   const app = document.querySelector<HTMLElement>("#app")!;
   setLanguage(state.prefs.language);
-  document.documentElement.style.fontSize = state.prefs.font_size + "px";
   document.documentElement.toggleAttribute("data-private", !!state.private);
-  document.documentElement.dataset.theme =
-    state.prefs.theme === "system"
-      ? matchMedia("(prefers-color-scheme:dark)").matches
-        ? "dark"
-        : "light"
-      : state.prefs.theme;
+  followTheme(state.prefs, state.private);
+  if (surfaceKind === "download-notice") {
+    app.innerHTML = downloadNotice(state, downloadID || "");
+    if (!app.childElementCount) return void close();
+    const dismiss = () => window.setTimeout(() => void close(), 5000);
+    let timer = dismiss();
+    app.addEventListener("pointerenter", () => clearTimeout(timer));
+    app.addEventListener("pointerleave", () => {
+      clearTimeout(timer);
+      timer = dismiss();
+    });
+    return;
+  }
   if (surfaceKind === "addons") {
     mountMedia(app, state, target());
     return;
@@ -284,7 +295,10 @@ async function close() {
   }
   if (surfaceKind === "find")
     await api("browser.find", { stop: true, tab_id: target().id });
-  void api("ui.popup.close").catch(() => {});
+  void api("ui.popup.close", {
+    kind: surfaceKind,
+    download_id: downloadID,
+  }).catch(() => {});
 }
 async function open(kind: string) {
   if (!surfaceKind) {
@@ -438,11 +452,19 @@ function bindActions(root: HTMLElement) {
         await close();
         return;
       }
+      if (
+        b.dataset.download === "import-crx" ||
+        b.dataset.cmd === "import-crx"
+      ) {
+        await api("ui.extensions.import", { id: b.dataset.id });
+        return;
+      }
       if (b.dataset.download) {
         await api("browser.downloads", {
           action: b.dataset.download,
           id: b.dataset.id,
         });
+        if (surfaceKind === "download-notice") return void close();
         const next = await api("state");
         syncDownloads(state, next);
         state = next;
@@ -496,22 +518,51 @@ function bindActions(root: HTMLElement) {
         await open(cmd === "media" ? "addons" : "extensions");
         return;
       }
-      if (cmd === "addons" || cmd === "canvas" || cmd === "grades") {
+      if (cmd === "reader-site" && !state.private) {
+        state = await api("state");
+        const host = readerHost(target().url);
+        const reader = state.prefs.web_reader;
+        if (!host || host !== b.dataset.site || reader.mode === "off")
+          return void close();
+        if (
+          !Object.hasOwn(reader.sites, host) &&
+          Object.keys(reader.sites).length >= 256
+        ) {
+          showError(
+            tr(
+              "已达 256 条网站例外，请先删除旧规则。",
+              "Remove a site rule before adding another (256 maximum).",
+            ),
+          );
+          return;
+        }
+        const sites = { ...reader.sites, [host]: b.dataset.enable === "true" };
+        await api("preferences.patch", { web_reader: { ...reader, sites } });
+        await close();
+        return;
+      }
+      if (
+        cmd === "addons" ||
+        cmd === "canvas-plus" ||
+        cmd === "booking-plus" ||
+        cmd === "reader-settings"
+      ) {
         const course = currentCourse(tab.url);
         const url =
-          cmd === "addons"
-            ? "gc://settings/addons"
-            : cmd === "canvas"
-              ? "https://oc.sjtu.edu.cn/"
-              : "https://oc.sjtu.edu.cn/courses" +
-                (course ? "/" + course + "/grades" : "");
+          cmd === "reader-settings"
+            ? "gc://settings/appearance/reader"
+            : cmd === "addons"
+              ? "gc://settings/addons"
+              : cmd === "booking-plus"
+                ? "gc://settings/booking"
+                : "gc://settings/canvas" + (course ? "/" + course : "");
         const existing = state.tabs.find((row) => row.url === url);
         if (existing)
           await api("browser.tabs", {
             action: "activate",
             tab_id: existing.id,
           });
-        else if (cmd === "addons" && tab.url === "gc://home")
+        else if (tab.url === "gc://home")
           await api("browser.navigate", { url });
         else await api("browser.tabs", { action: "create", url });
         await close();
