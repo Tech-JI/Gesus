@@ -41,7 +41,9 @@ def run(test: str) -> None:
         "node",
         f"tests/{test}.mjs",
     ]
-    with TemporaryDirectory(prefix="gc-") as scratch:
+    # The private suite nests Chromium's Unix socket below the test profile.
+    # A long inherited TMPDIR can exceed the socket path limit on Linux.
+    with TemporaryDirectory(prefix="gesus-", dir="/tmp") as scratch:
         env["TMPDIR"] = scratch
         subprocess.run(command, cwd=ROOT / "desktop", env=env, check=True, timeout=240)
     print(f"{test} passed in {time.monotonic() - start:.1f}s", flush=True)
