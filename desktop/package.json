@@ -27,8 +27,8 @@
     "test:tabs-native": "node tests/tabs-native.mjs"
   },
   "devDependencies": {
-    "playwright-core": "1.65.0",
-    "prettier": "^3.6.2",
+    "playwright-core": "1.66.1",
+    "prettier": "^3.10.3",
     "typescript": "7.1.2",
     "vite": "8.4.6"
   },
@@ -36,7 +36,7 @@
     "darkreader": "4.9.135",
     "ical.js": "2.2.1",
     "mediabunny": "1.66.8",
-    "pdfjs-dist": "5.4.624",
+    "pdfjs-dist": "6.5.438",
     "qrcode-generator": "2.0.4"
   }
 }
