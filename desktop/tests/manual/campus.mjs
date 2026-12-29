@@ -518,6 +518,10 @@ async function canvasTeardown({ page, replies, state }, url) {
   state.canvas = { status: "ready", revision: 1 };
   replies.set("canvas.source", reply({ source: canvasFixture(), revision: 1 }));
   await page.addInitScript(() => {
+    // First paint must not depend on receiving the intersection callback.
+    window.IntersectionObserver = class extends IntersectionObserver {
+      observe() {}
+    };
     window.Worker = class {
       postMessage() {
         document.body.dataset.parsing = "yes";
@@ -529,6 +533,7 @@ async function canvasTeardown({ page, replies, state }, url) {
   });
   await page.goto(url);
   await page.locator('body[data-parsing="yes"]').waitFor({ state: "attached" });
+  await page.locator(".hall canvas[width]").waitFor({ timeout: 2500 });
   await page.evaluate(() =>
     window.dispatchEvent(
       new PageTransitionEvent("pagehide", { persisted: true }),

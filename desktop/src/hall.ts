@@ -14,7 +14,8 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const { strokes, leaves, dust } = geometry;
   let paused = manual ?? reduced.matches,
-    visible = false,
+    // The first resize precedes the intersection callback. Paint that frame.
+    visible = true,
     frame = 0,
     tick = 0,
     last = 0;
