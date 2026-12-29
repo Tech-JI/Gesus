@@ -1,15 +1,18 @@
 // Synthetic, offline data. Never passed to production profiles.
 export const fixtureDay = "2026-12-24";
-export function canvasFixture(origin = "https://oc.sjtu.edu.cn") {
-  const planner = Array.from({ length: 8 }, (_, i) => ({
+export function canvasFixture(
+  origin = "https://oc.sjtu.edu.cn",
+  days = Array.from({ length: 8 }, (_, i) => `2026-12-${21 + (i % 5)}`),
+) {
+  const planner = days.map((day, i) => ({
     plannable_type: "assignment",
     plannable_id: i + 1,
     course_id: 12,
-    plannable_date: `2026-12-${21 + (i % 5)}T08:00:00Z`,
+    plannable_date: day + "T08:00:00Z",
     plannable: {
       id: i + 1,
       title: i === 0 ? "Final Exam" : "Practice " + (i + 1),
-      due_at: `2026-12-${21 + (i % 5)}T08:00:00Z`,
+      due_at: day + "T08:00:00Z",
     },
     submissions: { graded: true },
     html_url: origin + "/courses/12/assignments/" + (i + 1),

@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 // Chromium's macOS keychain is shared across profiles.
 export function testBrowserArgs(port) {
   return [
-    "--remote-debugging-port=" + port,
+    ...(port === undefined ? [] : ["--remote-debugging-port=" + port]),
     ...(process.platform === "darwin"
       ? ["--use-mock-keychain", "--gesus-background-test"]
       : []),
