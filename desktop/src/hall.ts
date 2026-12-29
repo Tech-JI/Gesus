@@ -14,8 +14,8 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const { strokes, leaves, dust } = geometry;
   let paused = manual ?? reduced.matches,
-    // The first resize precedes the intersection callback. Paint that frame.
-    visible = true,
+    // Paint a paused canvas on first resize. Start animation only once in view.
+    visible = paused,
     frame = 0,
     tick = 0,
     last = 0;
