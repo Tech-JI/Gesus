@@ -5,8 +5,7 @@ function projectPlus(options, palette, css, siteCSS) {
     document.contentType !== "text/html"
   )
     return;
-  const key = Symbol.for("gesus.project"),
-    store = "gesus:workshop:v1";
+  const key = Symbol.for("gesus.project");
   const original = window[key]?.original;
   window[key]?.stop?.();
   const controller = new AbortController(),
@@ -23,327 +22,77 @@ function projectPlus(options, palette, css, siteCSS) {
   root.append(board);
   const media = matchMedia("(prefers-color-scheme: dark)");
   const tr = (zh, en) => (options.en ? en : zh);
-  const print = "/thdprint/upload",
-    laser = "/laser/upload",
-    lab = "https://labbooking.gc.sjtu.edu.cn/",
-    loan = "https://dev.si.sjtu.edu.cn/";
-  const tasks = [
+  const processes = [
+    {
+      href: "/thdprint/upload",
+      name: tr("3D 打印", "3D printing"),
+      use: tr("立体零件、外壳与支架", "Parts, enclosures and brackets"),
+      formats: "STL · STEP · STP · 3MF",
+      room: tr("学创 C101 / 龙宾楼 B115", "SIC C101 / Longbin B115"),
+    },
+    {
+      href: "/laser/upload",
+      name: tr("激光切割", "Laser cutting"),
+      use: tr("平面轮廓、开孔与板件", "Profiles, holes and flat panels"),
+      formats: "DXF",
+      room: tr("学创 C112", "SIC C112"),
+    },
+  ];
+  const tools = [
     [
-      tr("3D 打印", "3D printing"),
-      print,
-      tr("学创 C101 / 龙宾楼 B115", "SIC C101 / Longbin B115"),
-      [
-        tr("核对模型单位和尺寸", "Check units and dimensions"),
-        tr("确认材料、填充率和数量", "Check material, infill and count"),
-        tr(
-          "核对报价、取件点和排队情况",
-          "Check quote, pickup location and queue",
-        ),
-        tr("在原站提交订单", "Place order on the site"),
-        tr("取件并检查配合尺寸", "Collect and check part fit"),
-      ],
+      "/cad/",
+      tr("在线 CAD", "Online CAD"),
+      "M4 20h16M12 3v4M5 18l6-12h2l6 12M5 11q7 6 14 0",
     ],
     [
-      tr("激光切割", "Laser cutting"),
-      laser,
-      tr("学创 C112", "SIC C112"),
-      [
-        tr("检查 DXF 轮廓闭合和重复线", "Check DXF contours and duplicates"),
-        tr("核对板材厚度和切缝余量", "Check thickness and kerf allowance"),
-        tr("确认报价与预约时段", "Check quote and time slot"),
-        tr("在原站提交订单", "Place order on the site"),
-        tr("取件并核对零件数量", "Collect and count parts"),
-      ],
+      "/format-factory",
+      tr("模型格式转换", "Model converter"),
+      "M3 7h17l-4-4m5 14H4l4 4M4 10v4m16-4v4",
     ],
     [
-      tr("设备借还", "Equipment loan"),
-      loan,
-      tr("设备图书馆", "Equipment library"),
-      [
-        tr("核对借用资格和培训要求", "Check training and eligibility"),
-        tr("确认型号、配件与可借期限", "Confirm model, accessories and dates"),
-        tr("提交借用申请", "Request loan"),
-        tr("领取并清点配件", "Collect and check accessories"),
-        tr("归还并确认登记", "Return and confirm check-in"),
-      ],
+      "https://dev.si.sjtu.edu.cn/",
+      tr("设备借还", "Equipment loans"),
+      "M9 7V4h6v3M3 7h18v13H3zm0 6h18m-9-2v4",
     ],
     [
+      "https://labbooking.gc.sjtu.edu.cn/",
       tr("实验室工位", "Lab booking"),
-      lab,
-      tr("学院实验室", "GC lab"),
-      [
-        tr(
-          "查看准入要求和风险评估材料",
-          "Review access and risk assessment requirements",
-        ),
-        tr("确认设备和成员", "Confirm tools and team"),
-        tr("在学院平台预约工位", "Book on the college site"),
-        tr("确认预约并按时签到", "Confirm reservation and check in"),
-        tr("整理工位并签退", "Clear the station and sign out"),
-      ],
+      "M8 3h8m-6 0v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M7 14h10",
     ],
   ];
-  const icons = [
-    '<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M8 4l9 5"/>',
-    '<path d="M8 3h8v5l-2 3h-4L8 8zm4 8v5M3 21h18M6 15l2 2m10-2-2 2M4 12h2m12 0h2"/>',
-    '<path d="M9 7V4h6v3M3 7h18v13H3zm0 6h18m-9-2v4"/>',
-    '<path d="M8 3h8m-6 0v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M7 14h10"/>',
-  ];
-  const icon = (i) =>
-    `<svg aria-hidden="true" viewBox="0 0 24 24">${icons[i]}</svg>`;
-  const arrow =
-    '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
-  // Exploded assembly, drawn in the same projection for both plates.
-  const art = `<svg class="drawing" aria-hidden="true" viewBox="0 0 400 225">
- <defs><g id="plate"><path class="underside" d="M0 0v11l146 72 107-53V19L146 68Z"/><path class="face" d="M0 0l107-53 146 72-107 53z"/>
- <path d="M146 72v11M0 5l146 72 107-53"/>
- ${[
-   [28, 0],
-   [107, -39],
-   [225, 19],
-   [146, 58],
- ]
-   .map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="8.5" ry="4.5"/>`)
-   .join("")}
- <ellipse cx="126" cy="9" rx="40" ry="20"/><ellipse cx="126" cy="9" rx="27" ry="13.5"/>
- <path d="M69-3l99 49m-75-5 81-41" stroke-dasharray="6 3 1 3"/></g></defs>
- <g transform="translate(67 124)"><use href="#plate"/>
- <path stroke-dasharray="4 3" d="M28 0v-76m79 37v-68m39 165v-77m79 38v-83M126 9V-84"/>
- <g transform="translate(0 -62)"><use href="#plate"/></g>
- <path d="M-22 12l146 72m13 4-22 12M-5 6l-27 13m293 6 26 13m-6-7V-31m-20-6 25 12"/>
- <g class="bolts">${[
-   [28, 0],
-   [225, 19],
-   [146, 58],
- ]
-   .map(
-     ([x, y]) =>
-       `<g transform="translate(${x} ${y - 87})"><path d="M-5 0v15a5 2.5 0 0 0 10 0V0M-9 0v-6l18 0v6a9 4 0 1 1-18 0"/><ellipse cy="-6" rx="9" ry="4"/><path d="M-4-6h8"/></g>`,
-   )
-   .join("")}</g>
- </g></svg>`;
-  let list = [],
-    active = 0,
-    canSave = true,
-    compact = false,
-    restored = !!original,
+  const icon = (d) =>
+    `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  const arrow = icon("M4 12h16m-6-6 6 6-6 6");
+  // Project the same mounting plate into print layers and a sheet cutting path.
+  const plate =
+    "M-64-44H64Q76-44 76-32V32Q76 44 64 44H-64Q-76 44-76 32V-32Q-76-44-64-44Z";
+  const holes = [-55, 55]
+    .flatMap((x) => [-24, 24].map((y) => `<circle cx="${x}" cy="${y}" r="7"/>`))
+    .join("");
+  function drawing(print) {
+    const layers = print ? 6 : 2;
+    return `<svg class="drawing" aria-hidden="true" viewBox="0 0 300 210">
+      <path class="guide" d="M12 70l254 127M288 70 34 197M17 148l94 47m-87-56-14 18m109 29-14 18"/>
+      ${Array.from({ length: layers }, (_, i) => `<g transform="matrix(1 .5 -1 .5 150 ${132 - i * 3})"><path class="solid" d="${print ? plate : "M-86-52H86V52H-86Z"}"/></g>`).join("")}
+      <g transform="matrix(1 .5 -1 .5 150 ${135 - layers * 3})">${holes}
+      ${print ? "" : `<path d="${plate}" stroke-dasharray="5 3"/><circle r="26"/><path class="cut" d="M-76-27V32Q-76 44-64 44H64Q76 44 76 32V-11"/>`}</g>
+      ${
+        print
+          ? `<path class="solid" d="M113 117V77h74v40a37 18.5 0 0 1-74 0Z"/>
+        ${Array.from({ length: 9 }, (_, i) => `<path d="M113 ${81 + i * 4}a37 18.5 0 0 0 74 0"/>`).join("")}
+        <ellipse class="solid" cx="150" cy="77" rx="37" ry="18.5"/><ellipse cx="150" cy="77" rx="22" ry="11"/>
+        <path class="cut" d="M181 77a31 15.5 0 1 1-15-13"/>
+        <g transform="translate(181 77)"><path class="tool" d="M-11-18 0-1l11-17"/>
+        <path class="solid" d="M-22-45 0-56l22 11v22L0-12l-22-11Z"/><path d="m-22-45 22 11 22-11M0-34v22"/></g>`
+          : `<g transform="translate(101 77.5)"><path class="solid" d="M-17-54v20l10 15H7l10-15v-20"/><ellipse class="solid" cy="-54" rx="17" ry="8.5"/>
+        <path d="M-17-42a17 8.5 0 0 0 34 0m-34 7a17 8.5 0 0 0 34 0"/>
+        <path class="cut" d="M0-18V0m-8-6-10-8m25 9 7-6M-7 3l-13 4M7 3l10 4"/><circle class="tool" r="3"/></g>`
+      }
+    </svg>`;
+  }
+  let restored = !!original,
     page = "",
-    mounted,
-    open = false;
-  try {
-    const saved = JSON.parse(localStorage.getItem(store) || "null");
-    if (saved && Array.isArray(saved.list)) {
-      list = saved.list
-        .slice(0, 40)
-        .filter(
-          (item) =>
-            item &&
-            typeof item.name === "string" &&
-            item.name.length <= 52 &&
-            Number.isInteger(item.kind) &&
-            tasks[item.kind] &&
-            Array.isArray(item.done) &&
-            item.done.length === 5 &&
-            item.done.every((b) => typeof b === "boolean") &&
-            typeof item.due === "string" &&
-            /^(?:\d{4}-\d\d-\d\d)?$/.test(item.due),
-        );
-      if (Number.isInteger(saved.active) && list[saved.active])
-        active = saved.active;
-    }
-  } catch {
-    canSave = false;
-  }
-  const blank = (kind) => ({
-    name: "",
-    kind,
-    due: "",
-    done: [false, false, false, false, false],
-  });
-  if (!list.length)
-    list.push(blank(location.pathname.startsWith("/laser") ? 1 : 0));
-  const save = () => {
-    try {
-      localStorage.setItem(store, JSON.stringify({ list, active }));
-      canSave = true;
-    } catch {
-      canSave = false;
-    }
-  };
-  const today = () =>
-    new Date(Date.now() + 28800000).toISOString().slice(0, 10);
-  const find = (id) => root.getElementById(id);
-  function dateLabel(item) {
-    if (item.done.every(Boolean)) return tr("已完成", "Complete");
-    if (!item.due) return "";
-    const days = Math.round(
-      (Date.parse(item.due) - Date.parse(today())) / 86400000,
-    );
-    return days < 0
-      ? tr("逾期 " + -days + " 天", -days + " days overdue")
-      : days === 0
-        ? tr("今天到期", "Due today")
-        : tr("还有 " + days + " 天", days + " days left");
-  }
-  function exportReminder(item) {
-    const label =
-      item.kind === 2
-        ? tr("归还设备", "Return equipment")
-        : item.kind === 3
-          ? tr("实验室预约", "Lab reservation")
-          : tr("取件", "Collect parts");
-    const name = (item.name.trim() || tasks[item.kind][0])
-      .replace(/[\r\n]+/g, " ")
-      .replace(/[\\,;]/g, "\\$&");
-    const event = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//Gesus//Project Plus//EN",
-      "BEGIN:VEVENT",
-      "UID:" + crypto.randomUUID() + "@gesus.localhost",
-      "DTSTAMP:" +
-        new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) +
-        "Z",
-      "DTSTART;VALUE=DATE:" + item.due.replaceAll("-", ""),
-      "SUMMARY:" + label + " · " + name,
-      "BEGIN:VALARM",
-      "TRIGGER:-PT6H",
-      "ACTION:DISPLAY",
-      "DESCRIPTION:" + label,
-      "END:VALARM",
-      "END:VEVENT",
-      "END:VCALENDAR",
-      "",
-    ];
-    const encoder = new TextEncoder();
-    // Fold by octets without splitting a UTF-8 character.
-    const lines = event.map((line) => {
-      let bytes = 0,
-        result = "";
-      for (const ch of line) {
-        const size = encoder.encode(ch).length;
-        if (bytes + size > 75) {
-          result += "\r\n ";
-          bytes = 1;
-        }
-        result += ch;
-        bytes += size;
-      }
-      return result;
-    });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(
-      new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" }),
-    );
-    link.download = "Project-" + item.due + ".ics";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  }
-  function editor() {
-    const item = list[active],
-      [label, url, room, steps] = tasks[item.kind],
-      count = item.done.filter(Boolean).length;
-    const area = find("editor");
-    if (!area) return;
-    area.innerHTML = `<header><h2>${tr("项目清单", "Project checklist")}</h2><span class="meter">${count} / ${steps.length}</span></header>
-   <progress aria-label="${tr("项目进度", "Project progress")}" value="${count}" max="${steps.length}"></progress>
-   <div class="picker"><select id="projects" aria-label="${tr("当前项目", "Current project")}"></select>
-   <button id="new" ${list.length >= 40 ? "disabled" : ""}>＋ ${tr("新建", "New")}</button></div>
-   <label>${tr("项目名称", "Project name")}<input id="name" maxlength="52" placeholder="${tr("例如 机械臂底座", "e.g. Arm base")}"></label>
-   <div class="fields"><label>${tr("任务", "Process")}<select id="process">${tasks.map(([title], i) => `<option value="${i}" ${item.kind === i ? "selected" : ""}>${title}</option>`).join("")}</select></label>
-   <label>${item.kind === 2 ? tr("归还日期", "Return date") : item.kind === 3 ? tr("预约日期", "Visit date") : tr("预计取件", "Pickup date")}<input type="date" id="due" min="2000-01-01" max="2100-12-31"></label></div>
-   <div class="due-row"><span id="deadline" role="status"></span><button id="remind" hidden>${tr("导出日历提醒", "Export reminder")}</button></div>
-   <div class="steps">${steps.map((s, i) => `<label><input type="checkbox" data-step="${i}" ${item.done[i] ? "checked" : ""}><span>${s}</span></label>`).join("")}</div>
-   <div class="tools"><a class="go" href="${url}">${label} ${arrow}</a><button id="remove">${tr("删除", "Delete")}</button></div>
-   <small>${!canSave ? tr("本次更改无法保存", "Storage unavailable") : tr("手动记录，仅存此网站的本机数据。", "Manually tracked in this site’s local storage.")}</small>`;
-    const title = (i) =>
-      list[i].name.trim() || tasks[list[i].kind][0] + " · " + (i + 1);
-    list.forEach((_, i) =>
-      find("projects").add(
-        new Option(title(i), String(i), false, i === active),
-      ),
-    );
-    find("projects").onchange = (e) => {
-      active = +e.target.value;
-      save();
-      editor();
-    };
-    find("new").onclick = () => {
-      if (list.length >= 40) return;
-      active = list.push(blank(0)) - 1;
-      save();
-      editor();
-      find("name").focus();
-    };
-    find("name").value = item.name;
-    find("name").oninput = (e) => {
-      item.name = e.target.value;
-      find("projects").options[active].text = title(active);
-      save();
-    };
-    find("due").value = item.due;
-    const update = () => {
-      find("remind").hidden = !item.due || item.done.every(Boolean);
-      const when = dateLabel(item);
-      find("deadline").textContent = when ? room + "  ·  " + when : room;
-      find("deadline").className =
-        item.due && item.due <= today() && !item.done.every(Boolean)
-          ? "urgent"
-          : "";
-    };
-    update();
-    find("remind").onclick = () => exportReminder(item);
-    find("due").onchange = (e) => {
-      if (e.target.validity.valid) {
-        item.due = e.target.value;
-        save();
-        update();
-      }
-    };
-    find("process").onchange = (e) => {
-      if (
-        item.done.some(Boolean) &&
-        !confirm(
-          tr(
-            "切换任务将清空当前勾选，继续吗？",
-            "Change process and reset the checked steps?",
-          ),
-        )
-      ) {
-        e.target.value = String(item.kind);
-        return;
-      }
-      item.kind = +e.target.value;
-      item.done = blank(0).done;
-      save();
-      editor();
-    };
-    for (const el of area.querySelectorAll("[data-step]"))
-      el.onchange = () => {
-        item.done[Number(el.dataset.step)] = el.checked;
-        const n = item.done.filter(Boolean).length;
-        area.querySelector("progress").value = n;
-        area.querySelector(".meter").textContent = n + " / " + steps.length;
-        save();
-        update();
-      };
-    find("remove").onclick = () => {
-      if (
-        !confirm(
-          tr(
-            "删除此项目及其本地清单？",
-            "Delete this project and its local checklist?",
-          ),
-        )
-      )
-        return;
-      list.splice(active, 1);
-      active = 0;
-      if (!list.length) list.push(blank(0));
-      save();
-      editor();
-    };
-  }
+    mounted;
   function theme() {
     const dark =
       options.theme === "dark" || (options.theme !== "light" && media.matches);
@@ -354,58 +103,193 @@ function projectPlus(options, palette, css, siteCSS) {
       .map(([k, v]) => "--work-" + k + ":" + v)
       .join(";");
     site.replaceSync("html[data-gc-work]{" + vars + "}" + siteCSS);
-    host.style.colorScheme = dark ? "dark" : "light";
+    host.style.colorScheme = materials.style.colorScheme = dark
+      ? "dark"
+      : "light";
     document.documentElement.toggleAttribute(
       "data-gc-work-dark",
       dark && !restored && !!mounted,
     );
   }
   function draw() {
-    board.className = compact || restored ? "compact" : "home";
-    const desk = `<aside id="editor"></aside>`;
-    if (compact || restored) {
-      board.innerHTML = `<div class="line"><strong>Project Plus</strong><button id="toggle">${restored ? tr("恢复项目助手", "Show Project Plus") : open ? tr("收起清单", "Collapse") : tr("项目清单", "Project checklist")}</button></div>${open && !restored ? desk : ""}`;
-      find("toggle").onclick = () => {
-        if (restored) {
-          restored = false;
-          refresh(true);
-        } else {
-          open = !open;
-          draw();
-        }
-      };
-      if (open && !restored) editor();
-      return;
+    const home = page === "/";
+    board.className = home && !restored ? "home" : "compact";
+    const toggle = `<button id="original" type="button">${restored ? tr("恢复 Project Plus", "Show Project Plus") : home ? tr("平台原版与完整公告", "Original page and notices") : tr("平台原版", "Original view")}</button>`;
+    if (restored) board.innerHTML = toggle;
+    else if (!home) {
+      board.innerHTML = `<a href="/">${icon("M20 12H4l6-6m-6 6 6 6")}${tr("切换工艺", "All processes")}</a>${toggle}`;
+    } else {
+      board.innerHTML = `<header><div><span class="brand">PROJECT PLUS</span>
+        <h1>${tr("选择加工工艺", "Choose a process")}</h1></div>${toggle}</header>
+      <div class="processes">${processes
+        .map(
+          ({ href, name, use, formats, room }, i) => `
+        <a class="process" href="${href}">
+          <div class="diagram">${drawing(i === 0)}</div>
+          <div class="info"><h2>${name}</h2><p>${use}</p><span class="format">${formats}</span></div>
+          <div class="action"><span>${icon("M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z")}${room}</span>
+          <strong>${i === 0 ? tr("上传模型", "Upload model") : tr("上传图纸", "Upload drawing")}${arrow}</strong></div>
+        </a>`,
+        )
+        .join("")}</div>
+      <nav aria-label="${tr("工具与预约", "Tools and bookings")}">${tools.map(([href, label, d]) => `<a href="${href}" ${href === "/cad/" ? "data-sveltekit-reload" : ""}>${icon(d)}${label}${href.startsWith("https:") ? " ↗" : ""}</a>`).join("")}</nav>
+      <footer><a href="/help-center">${tr("帮助中心", "Help center")}</a><a href="/campus-map">${tr("取件地图", "Pickup map")}</a>
+        <a href="https://gc.sjtu.edu.cn/cn/lab-files-download/">${tr("风险评估与实验室表格", "Risk assessment and lab forms")} ↗</a>
+        <a href="https://si.sjtu.edu.cn/home">${tr("学创中心", "Innovation Center")} ↗</a></footer>`;
     }
-    board.innerHTML = `<div class="intro"><div><span class="eyebrow">PROJECT PLUS &nbsp; / &nbsp; MINHANG</span>
-     <h1>${tr("工导项目助手", "Project workshop")}</h1>
-     <div class="intro-links"><a href="/cad/">${tr("在线 CAD", "Online CAD")} ↗</a>
-     <a href="/format-factory">${tr("模型格式转换", "Model converter")} ↗</a></div></div>${art}</div>
-     <div class="work"><div class="services"><header><h2>${tr("加工与预约", "Fabrication & bookings")}</h2></header>
-     ${tasks.map(([label, url, detail], i) => `<a class="service" href="${url}">${icon(i)}<span><b>${label}</b><small>${detail}</small></span>${arrow}</a>`).join("")}
-     <div class="resources"><a href="https://gc.sjtu.edu.cn/cn/lab-files-download/">${tr("风险评估与实验室表格", "Lab forms and risk assessment")} ↗</a><a href="https://si.sjtu.edu.cn/home">${tr("学创中心", "Innovation Center")} ↗</a></div>
-     <button id="original">${tr("查看平台原版与完整公告", "Original page and notices")}</button>
-     </div>${desk}</div>`;
-    find("original").onclick = () => {
-      restored = true;
+    root.getElementById("original").onclick = () => {
+      restored = !restored;
       refresh(true);
     };
-    editor();
   }
-  // Only strip decoration in the platform's banner and empty-state labels.
-  // Keep links, controls, user files and their original event listeners intact.
+  // Both responsive layouts share the platform's selection state. Keep its
+  // controls mounted so the site can validate a change and recalculate costs.
+  const materials = document.createElement("div");
+  materials.id = "gesus-materials";
+  const fields = materials.attachShadow({ mode: "open" });
+  fields.adoptedStyleSheets = [sheet];
+  fields.innerHTML =
+    '<div class="choices"><label><span></span><select></select></label><label><span></span><select></select></label><p hidden></p></div>';
+  const selects = [...fields.querySelectorAll("select")];
+  const help = fields.querySelector("p");
+  function syncMaterials() {
+    const controls = mounted.querySelector(
+      "section:has(> #file_upload) + section > div:has(input[name=location])",
+    );
+    const laser = page.startsWith("/laser");
+    if (!controls) {
+      materials.remove();
+      return;
+    }
+    const group = (key) => [
+      ...controls.querySelectorAll(
+        `[role=radiogroup][aria-label="${key}"] button[type=button][role=radio]`,
+      ),
+    ];
+    const first = laser
+      ? group("material")
+      : [
+          ...controls.querySelectorAll(
+            "table tbody button[type=button][aria-pressed]",
+          ),
+        ];
+    const active = (el) =>
+      el.matches('[aria-checked="true"],[aria-pressed="true"],option:checked');
+    const color = first.find(active)?.closest("tr")?.querySelector("select");
+    const second = laser ? group("thickness") : [...(color?.options || [])];
+    // Fall back to the native UI while a location or material is loading.
+    if (!first.some(active) || !second.some(active)) {
+      materials.remove();
+      return;
+    }
+    const notes = [];
+    function bind(select, label, items) {
+      const caption = select.previousElementSibling;
+      if (caption.textContent !== label) caption.textContent = label;
+      const options = items.map((item) => {
+        const text = item.textContent.trim();
+        const note = text.match(/^(自带(?:耗材|材料))（(.+)）$/s);
+        if (active(item) && note) notes.push(note[2]);
+        const instruction = items.length === 1 && text.startsWith("请详细说明");
+        if (instruction) notes.push(text);
+        const title = instruction
+          ? tr("见下方说明", "See note below")
+          : note?.[1] || text;
+        return {
+          title,
+          disabled:
+            item.disabled || item.getAttribute("aria-disabled") === "true",
+        };
+      });
+      if (
+        select.length !== options.length ||
+        options.some(
+          ({ title, disabled }, i) =>
+            select.options[i].text !== title ||
+            select.options[i].disabled !== disabled,
+        )
+      ) {
+        select.replaceChildren(
+          ...options.map(({ title, disabled }) => {
+            const option = new Option(title);
+            option.disabled = disabled;
+            return option;
+          }),
+        );
+      }
+      const index = items.findIndex(active);
+      if (select.selectedIndex !== index) select.selectedIndex = index;
+      select.disabled =
+        items.length === 1 ||
+        items[0].closest("select")?.disabled ||
+        options.every((item) => item.disabled);
+      select.onchange = () => {
+        const target = items[select.selectedIndex];
+        if (
+          target?.isConnected &&
+          !select.disabled &&
+          !options[select.selectedIndex].disabled
+        ) {
+          if (target instanceof HTMLOptionElement) {
+            color.selectedIndex = target.index;
+            color.dispatchEvent(new Event("input", { bubbles: true }));
+            color.dispatchEvent(new Event("change", { bubbles: true }));
+          } else target.click();
+        }
+        // Read back the actual choice, including any site-side correction.
+        queueMicrotask(schedule);
+      };
+    }
+    bind(
+      selects[0],
+      laser ? tr("耗材", "Sheet material") : tr("材料", "Material"),
+      first,
+    );
+    bind(
+      selects[1],
+      laser ? tr("厚度", "Thickness") : tr("颜色", "Color"),
+      second,
+    );
+    const description = notes.join("。");
+    if (help.textContent !== description) help.textContent = description;
+    help.hidden = !description;
+    if (controls.nextElementSibling !== materials) controls.after(materials);
+  }
+  // Adjust only known platform labels, never file names, amounts or user text.
   const replaced = new Map();
+  const drawingLabels = new Map([
+    ["拖拽模型到此或点击上传", "拖入 DXF 图纸或点击上传"],
+    ["上传模型(.dxf)", "上传图纸 (.dxf)"],
+    ["上传模型", "上传图纸"],
+    ["请先上传模型", "请先上传图纸"],
+  ]);
   function tidy() {
+    if (page.startsWith("/laser") || page.startsWith("/thdprint"))
+      syncMaterials();
     const targets = document.querySelectorAll(
-      "main>header button,main main :is(p,span,td,div):not(:has(*))",
+      "main>header button, main main #tooltipEle > td[colspan], main main table:has(tfoot) th p > span:first-child, " +
+        'main main label[for="file_upload"] :is(span,p), main main label[for="file_upload"], main main div:has(> .mobile-next-btn) > div:first-child span',
     );
     for (const el of targets) {
       for (const text of el.childNodes) {
         if (text.nodeType !== Node.TEXT_NODE) continue;
         const before = text.nodeValue;
-        if (!/^\s*(?:📢(?=\s*【通知】)|🤔(?=\s*还没有文件))/.test(before))
-          continue;
-        const after = before.replace(/^\s*(?:📢|🤔)\s*/, "");
+        const label = before.trim();
+        let after = before.replace(
+          /^\s*(?:📢(?=\s*【通知】)|🤔(?=\s*(?:还没有文件|No Files)))\s*/,
+          "",
+        );
+        if (el.closest("th")) {
+          if (label === "表单:") after = "预估费用";
+          if (label === "Form:") after = "Estimated cost";
+        }
+        if (
+          page.startsWith("/laser/") &&
+          drawingLabels.has(label) &&
+          !el.closest("header")
+        )
+          after = drawingLabels.get(label);
+        if (before === after) continue;
         if (el.matches("main > header button"))
           el.setAttribute("data-gc-notice", "");
         replaced.set(text, { before, after });
@@ -417,6 +301,8 @@ function projectPlus(options, palette, css, siteCSS) {
     for (const [text, { before, after }] of replaced)
       if (text.nodeValue === after) text.nodeValue = before;
     replaced.clear();
+    materials.remove();
+    for (const select of selects) select.onchange = null;
     host.remove();
     for (const el of document.querySelectorAll("[data-gc-notice]"))
       el.removeAttribute("data-gc-notice");
@@ -443,11 +329,12 @@ function projectPlus(options, palette, css, siteCSS) {
     }
     clear();
     page = path;
-    compact = !!supported;
     mounted = container;
 
     if (!restored)
-      document.documentElement.dataset.gcWork = compact ? "task" : "start";
+      document.documentElement.dataset.gcWork = home
+        ? "start"
+        : path.split("/")[1];
     container.prepend(host);
     if (!restored) tidy();
     host.toggleAttribute("data-original", restored);
@@ -474,19 +361,11 @@ function projectPlus(options, palette, css, siteCSS) {
     }
   }
   const observer = new MutationObserver(schedule);
-  observer.observe(document, { childList: true, subtree: true });
-  // Recompute deadlines when returning to the page after midnight.
-  let day = today();
-  document.addEventListener(
-    "visibilitychange",
-    () => {
-      if (!document.hidden && day !== today()) {
-        day = today();
-        editor();
-      }
-    },
-    { signal },
-  );
+  observer.observe(document, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["aria-pressed", "aria-checked", "disabled", "selected"],
+  });
   media.addEventListener("change", theme, { signal });
   window.navigation?.addEventListener("navigatesuccess", schedule, { signal });
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, site];

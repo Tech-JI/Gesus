@@ -23,7 +23,7 @@ function firstView(theme) {
     return;
   const region = canvas
     ? ':is(#dashboard,#dashboard_page,#DashboardCard_Container,#dashboard_header_container,.ic-Dashboard):not(body, form, :has(form, dialog, [role="dialog"], #header, #right-side, #right-side-wrapper, #gesus-dashboard))'
-    : 'main main > :is(section, div):has(a[href="/thdprint/upload"], a[href="/laser/upload"], h1.seq):not(:has(form, input, dialog, [role="dialog"]))';
+    : 'main main > :is(section, div):has(a[href="/thdprint/upload"], a[href="/laser/upload"], h1.seq):not(:has(form, input, dialog:not(.announcement-dialog:not([open])), [role="dialog"]))';
   const dark =
     theme === "dark" ||
     (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);

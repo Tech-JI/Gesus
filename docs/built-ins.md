@@ -19,7 +19,7 @@ Open **Canvas Plus** from the puzzle menu or select its name under **Manage buil
 
 ## Project Plus
 
-Open [the workshop](https://make.sjtu.edu.cn/) from the puzzle menu. Pick a checklist for 3D printing, laser cutting, an equipment loan or a lab visit. The workshop origin’s local storage holds names, dates and manually completed steps. Export a calendar reminder after choosing a date. Orders, queues, quotations and submissions remain on the official site.
+Open [the workshop](https://make.sjtu.edu.cn/) from the puzzle menu. Choose **3D printing** for a model or **Laser cutting** for a DXF drawing. Select a location, then choose material and color or sheet material and thickness. The available options, queue, quote and order submission come from the workshop. Use **Original view** to see the original controls. The home page also links to CAD, model conversion, equipment loans and lab booking.
 
 ## Booking Plus
 
