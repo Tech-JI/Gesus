@@ -112,6 +112,7 @@ impl Engine {
                 Some(LoginPage::Checking) => "checking",
                 _ => "waiting",
             },
+            "revision": self.vault.revision,
             "cookie_count": count,
             "saved_at": self.vault.saved_at
         })
@@ -330,6 +331,19 @@ impl Engine {
         self.import_cookies(cookies);
     }
 
+    // A source can be normalized by more than one window. Every published
+    // result, including removal, has its own version independent of the source.
+    pub(super) fn publish_canvas(&mut self, updated_at: u64) {
+        self.campus_revision += 1;
+        if self.canvas.data.is_null() {
+            if let Some(campus) = self.campus.as_object_mut() {
+                campus.remove("canvas");
+            }
+        } else {
+            self.campus["canvas"] = json!({"data":self.canvas.data,"updated_at":updated_at});
+        }
+    }
+
     fn canvas_event(&mut self, event: FetchEvent) {
         if self.canvas_generation != self.vault.revision {
             self.canvas_generation = self.vault.revision;
@@ -350,9 +364,19 @@ impl Engine {
                 } else {
                     self.apply_canvas_cookies(&cookies);
                 }
+                // A portal can change the account behind an unchanged cookie.
+                // Invalidate other dashboard reads without restarting this
+                // already authenticated Canvas request.
+                if self.canvas.source["user_id"]
+                    .as_str()
+                    .is_some_and(|previous| previous != user_id)
+                {
+                    self.vault.revision += 1;
+                    self.canvas_generation = self.vault.revision;
+                }
                 self.canvas.authenticated(&user_id, name);
                 if self.canvas.data.is_null() {
-                    self.campus["canvas"] = Json::Null;
+                    self.publish_canvas(self.canvas.revision);
                 }
                 self.login_requested = None;
                 if self.auth_open {
@@ -379,11 +403,7 @@ impl Engine {
                     self.apply_canvas_cookies(&cookies);
                 }
                 self.canvas.finish(value);
-                self.campus["canvas"] = if self.canvas.data.is_null() {
-                    Json::Null
-                } else {
-                    json!({"data":self.canvas.data,"updated_at":self.canvas.revision})
-                };
+                self.publish_canvas(self.canvas.revision);
                 let requested = self.login_requested.take();
                 if self.auth_open {
                     if let Some(view) = self.auxiliary.last_mut() {

@@ -168,6 +168,7 @@ struct Engine {
     closing: bool,
     overlay: bool,
     campus: Json,
+    campus_revision: u64,
     canvas: CanvasAdapter,
     vault: CredentialVault,
     planner: crate::academics::planner::Session,
@@ -1477,10 +1478,9 @@ impl Engine {
             }
             "campus.query" if !c.external && c.params["service"] == "planner" => {
                 let cookies = self.vault.cookies.clone();
-                let revision = self.vault.revision;
-                let session = self.planner.clone();
+                let session = self.planner.for_revision(self.vault.revision);
                 std::thread::spawn(move || {
-                    let _ = c.reply.send(session.read(cookies, revision, &c.params));
+                    let _ = c.reply.send(session.read(cookies, &c.params));
                 });
                 return;
             }
@@ -1564,20 +1564,19 @@ impl Engine {
                     result = json!({"error":error});
                 } else if allow {
                     if previous != Some(true) {
-                        self.canvas = CanvasAdapter::load(&self.bridge.profile, true);
-                        if !self.canvas.data.is_null() {
-                            self.campus["canvas"] =
-                                json!({"data":self.canvas.data,"updated_at":self.canvas.revision});
-                        }
+                        self.canvas.reload(&self.bridge.profile, true);
+                        self.publish_canvas(self.canvas.revision);
                     }
                     self.capture_dirty = true;
                     self.canvas.attempted = None;
                 } else {
                     self.close_auxiliary();
                     self.capture = None;
-                    self.canvas = CanvasAdapter::load(&self.bridge.profile, false);
-                    self.campus = json!({});
-                    self.vault = CredentialVault::empty(&self.bridge.profile);
+                    self.canvas.reload(&self.bridge.profile, false);
+                    self.publish_canvas(self.canvas.revision);
+                    self.vault.cookies.clear();
+                    self.vault.saved_at = None;
+                    self.vault.revision += 1;
                     self.planner = Default::default();
                     self.dashboard_cache = Default::default();
                     self.services = Default::default();
@@ -1620,13 +1619,10 @@ impl Engine {
             }
             "canvas.store" => {
                 if c.params["revision"].as_u64() == Some(self.canvas.revision)
-                    && c.params["data"]["user_id"].is_string()
-                    && c.params["data"]["events"].is_array()
-                    && c.params["data"]["assignments"].is_array()
-                    && c.params["data"]["user_id"] == self.canvas.source["user_id"]
+                    && self.canvas.accepts(&c.params["data"])
                 {
                     self.canvas.data = c.params["data"].clone();
-                    self.campus["canvas"] = json!({"data":self.canvas.data,"updated_at":now()*1000+self.canvas.revision});
+                    self.publish_canvas(now() * 1000 + self.canvas.revision);
                     if let Err(e) = self.canvas.save() {
                         result = json!({"error":e});
                     }
@@ -2640,6 +2636,7 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             closing: false,
             overlay: false,
             campus,
+            campus_revision: 0,
             canvas,
             vault,
             planner: Default::default(),

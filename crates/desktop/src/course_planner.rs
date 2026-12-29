@@ -317,14 +317,26 @@ fn query(reader: &Reader, p: &Value) -> Result<Value> {
 // Share only the HTTP client within the current Gesus account and window group.
 // Each command still has its own bounded request deadline.
 #[derive(Clone, Default)]
-pub(crate) struct Session(Arc<Mutex<Option<Connection>>>);
-struct Connection {
+pub(crate) struct Session {
     revision: u64,
+    connection: Arc<Mutex<Option<Connection>>>,
+}
+struct Connection {
     since: Instant,
     client: Client,
 }
 impl Session {
-    fn lookup(&self, cookies: Vec<CampusCookie>, revision: u64, params: &Value) -> Result<Value> {
+    // Select the account on the UI thread, before dispatching a blocking
+    // lookup. A stale worker can finish only against its original client.
+    pub(crate) fn for_revision(&mut self, revision: u64) -> Self {
+        if self.revision != revision {
+            self.revision = revision;
+            self.connection = Default::default();
+        }
+        self.clone()
+    }
+
+    fn lookup(&self, cookies: Vec<CampusCookie>, params: &Value) -> Result<Value> {
         ensure!(
             cookies.iter().any(|c| {
                 c.valid()
@@ -334,21 +346,18 @@ impl Session {
             "sign in required"
         );
         let mut lock = self
-            .0
+            .connection
             .lock()
             .map_err(|_| anyhow::anyhow!("planner unavailable"))?;
         let reader = match lock.as_ref() {
-            Some(c) if c.revision == revision && c.since.elapsed() < Duration::from_secs(600) => {
-                Reader {
-                    client: c.client.clone(),
-                    start: Instant::now(),
-                }
-            }
+            Some(c) if c.since.elapsed() < Duration::from_secs(600) => Reader {
+                client: c.client.clone(),
+                start: Instant::now(),
+            },
             _ => {
                 *lock = None;
                 let r = Reader::new(cookies, true)?;
                 *lock = Some(Connection {
-                    revision,
                     since: r.start,
                     client: r.client.clone(),
                 });
@@ -361,8 +370,8 @@ impl Session {
         }
         value
     }
-    pub(crate) fn read(&self, cookies: Vec<CampusCookie>, revision: u64, params: &Value) -> Value {
-        match self.lookup(cookies, revision, params) {
+    pub(crate) fn read(&self, cookies: Vec<CampusCookie>, params: &Value) -> Value {
+        match self.lookup(cookies, params) {
             Ok(result) => json!({"result":result}),
             Err(e) if e.to_string() == "sign in required" => json!({"status":"needs_login"}),
             Err(e)
@@ -445,6 +454,24 @@ mod tests {
         );
         assert_eq!(links, vec![json!({"id":232,"code":"MATH1560J"})]);
     }
+
+    #[test]
+    fn a_new_account_does_not_queue_behind_the_previous_login() {
+        let mut session = Session::default();
+        let old = session.for_revision(7);
+        // Simulate an in-progress portal request without opening a socket.
+        let _request = old.connection.lock().unwrap();
+        assert!(session.for_revision(7).connection.try_lock().is_err());
+        let current = session.for_revision(8);
+        assert!(
+            current.connection.try_lock().is_ok(),
+            "blocked by a previous account"
+        );
+        assert!(Arc::ptr_eq(
+            &current.connection,
+            &session.for_revision(8).connection
+        ));
+    }
     #[test]
     #[ignore = "requires an explicitly selected campus-enabled desktop profile"]
     fn live_planner_reads() {
@@ -456,7 +483,7 @@ mod tests {
         let cookies = crate::credentials::CredentialVault::load(&profile).cookies;
         let session = Session::default();
         let lookup = |p: Value| {
-            let response = session.read(cookies.clone(), 1, &p);
+            let response = session.read(cookies.clone(), &p);
             assert!(
                 response["status"].is_null(),
                 "{}: {}",
@@ -496,7 +523,7 @@ mod tests {
         assert_eq!(q.path(), "/tpm/findAll_LessonCalendar.action");
         assert!(!q.query_pairs().any(|(k, _)| k == "url"));
         assert_eq!(
-            Session::default().read(vec![], 1, &json!({"kind":"rounds"}))["status"],
+            Session::default().read(vec![], &json!({"kind":"rounds"}))["status"],
             "needs_login"
         );
     }
