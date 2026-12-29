@@ -262,7 +262,7 @@ class QualityPolicy(unittest.TestCase):
             checks = classify([f"desktop/tests/fixtures/{name}"])
             self.assertTrue(checks["ui"])
             self.assertFalse(checks["native"])
-        for name in ("shell.mjs", "canvas.mjs", "reader-native.mjs"):
+        for name in ("shell.mjs", "canvas.mjs", "reader-native.mjs", "extension-permissions.mjs"):
             checks = classify([f"desktop/tests/fixtures/{name}"])
             self.assertTrue(checks["native"])
             self.assertFalse(checks["ui"])

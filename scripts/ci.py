@@ -28,6 +28,7 @@ TEST_SUITES = {
     "media-native.mjs": ("addons",),
     "fixtures/browser-checks.mjs": ("native",),
     "fixtures/canvas.mjs": ("native",),
+    "fixtures/extension-permissions.mjs": ("native",),
     "fixtures/mac-editing.mjs": ("native",),
     "fixtures/mac-windows.mjs": ("native",),
     "fixtures/navigation.mjs": ("native",),
