@@ -255,6 +255,19 @@ class QualityPolicy(unittest.TestCase):
             self.assertTrue(checks["frontend"])
             self.assertFalse(checks["native"])
         self.assertFalse(classify(["desktop/tests/model.test.mjs"])["ui"])
+        manual = "desktop/tests/manual/stress-native.mjs"
+        self.assertEqual(classify([manual]), classify(["desktop/tests/model.test.mjs"]))
+        self.assertTrue(classify([manual, "crates/desktop/src/engine.rs"])["native"])
+        for name in ("ui-server.mjs", "sjtu-canvas-mark.png"):
+            checks = classify([f"desktop/tests/fixtures/{name}"])
+            self.assertTrue(checks["ui"])
+            self.assertFalse(checks["native"])
+        for name in ("shell.mjs", "canvas.mjs", "reader-native.mjs"):
+            checks = classify([f"desktop/tests/fixtures/{name}"])
+            self.assertTrue(checks["native"])
+            self.assertFalse(checks["ui"])
+        shared = classify(["desktop/tests/fixtures/shared.mjs"])
+        self.assertTrue(shared["native"] and shared["ui"])
         self.assertTrue(classify(["desktop/tests/downloads-ui.mjs"])["ui"])
         self.assertTrue(classify(["crates/desktop/src/addons/media/frames.js"])["ui"])
         for path in ("desktop/tests/booking-native.mjs", "crates/desktop/src/addons/booking/library.js"):

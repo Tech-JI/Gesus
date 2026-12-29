@@ -33,11 +33,26 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
             selected.add("docs")
         elif name.startswith("desktop/tests/"):
             selected.add("frontend")  # Formatting and Node tests require no browser.
-            if name.endswith(("-ui.mjs", "/ui.mjs")):
+            if name.startswith("desktop/tests/manual/"):
+                continue
+            if name.endswith(
+                ("-ui.mjs", "/ui.mjs", "/fixtures/ui-server.mjs", "/fixtures/sjtu-canvas-mark.png")
+            ):
                 selected.add("ui")
             elif not name.endswith(".test.mjs"):
                 selected.add("native")
-                if "/fixtures/" in name:
+                # Unknown fixtures can be shared by both browser suites.
+                if "/fixtures/" in name and not name.endswith(
+                    (
+                        "-native.mjs",
+                        "/shell.mjs",
+                        "/navigation.mjs",
+                        "/browser-checks.mjs",
+                        "/mac-editing.mjs",
+                        "/mac-windows.mjs",
+                        "/canvas.mjs",
+                    )
+                ):
                     selected.add("ui")
         elif name.startswith("desktop/"):
             selected.update(("ui", "native"))
