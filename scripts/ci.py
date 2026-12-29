@@ -16,6 +16,26 @@ from versioning import ROOT, ReleaseVersion, github_output
 
 CHECKS = ("frontend", "ui", "native", "addons", "scripts", "docs")
 
+# Shared helpers and suites whose entry point cannot be inferred from the suffix.
+TEST_SUITES = {
+    "appearance-ui.mjs": ("ui", "native"),
+    "project-ui.mjs": ("ui", "addons"),
+    "student-services-ui.mjs": ("addons",),
+    "addons-native.mjs": ("addons",),
+    "atlas-login-native.mjs": ("addons",),
+    "booking-native.mjs": ("addons",),
+    "canvas-archive-native.mjs": ("addons",),
+    "media-native.mjs": ("addons",),
+    "fixtures/browser-checks.mjs": ("native",),
+    "fixtures/canvas.mjs": ("native",),
+    "fixtures/mac-editing.mjs": ("native",),
+    "fixtures/mac-windows.mjs": ("native",),
+    "fixtures/navigation.mjs": ("native",),
+    "fixtures/shell.mjs": ("native",),
+    "fixtures/ui-server.mjs": ("ui",),
+    "fixtures/sjtu-canvas-mark.png": ("ui",),
+}
+
 
 def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
     """Select jobs and their expensive optional steps from the complete diff."""
@@ -33,27 +53,18 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
             selected.add("docs")
         elif name.startswith("desktop/tests/"):
             selected.add("frontend")  # Formatting and Node tests require no browser.
-            if name.startswith("desktop/tests/manual/"):
+            test = name.removeprefix("desktop/tests/")
+            if test.startswith("manual/") or test.endswith(".test.mjs"):
                 continue
-            if name.endswith(
-                ("-ui.mjs", "/ui.mjs", "/fixtures/ui-server.mjs", "/fixtures/sjtu-canvas-mark.png")
-            ):
+            if test in TEST_SUITES:
+                selected.update(TEST_SUITES[test])
+            elif test == "ui.mjs" or test.endswith("-ui.mjs"):
                 selected.add("ui")
-            elif not name.endswith(".test.mjs"):
-                selected.add("native")
+            elif test.startswith("fixtures/") and not test.endswith("-native.mjs"):
                 # Unknown fixtures can be shared by both browser suites.
-                if "/fixtures/" in name and not name.endswith(
-                    (
-                        "-native.mjs",
-                        "/shell.mjs",
-                        "/navigation.mjs",
-                        "/browser-checks.mjs",
-                        "/mac-editing.mjs",
-                        "/mac-windows.mjs",
-                        "/canvas.mjs",
-                    )
-                ):
-                    selected.add("ui")
+                selected.update(("ui", "native"))
+            else:
+                selected.add("native")
         elif name.startswith("desktop/"):
             selected.update(("ui", "native"))
         elif name.startswith("crates/") or name in {"Cargo.toml", "Cargo.lock"}:
@@ -75,9 +86,6 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
             "desktop/src/addons.ts",
             "desktop/tools/build-media.mjs",
             "desktop/package-lock.json",
-            "desktop/tests/addons-native.mjs",
-            "desktop/tests/booking-native.mjs",
-            "desktop/tests/media-native.mjs",
             "scripts/native_tests.py",
             "scripts/prepare_cef.py",
         }:
