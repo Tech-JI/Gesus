@@ -1,9 +1,54 @@
 use super::*;
 use std::{
+    collections::VecDeque,
     fs,
     path::{Path, PathBuf},
     process::Command as Process,
 };
+
+pub(super) enum HistoryEdit {
+    Visit,
+    Title(usize),
+}
+
+// Only keep positions, never a second copy of the user's browsing records.
+// One edit corresponds to one preference revision. Any other change (including
+// deletion) resets the log, so a stale reader gets a complete snapshot.
+#[derive(Default)]
+pub(super) struct HistoryEdits(VecDeque<HistoryEdit>);
+
+impl HistoryEdits {
+    const LIMIT: usize = 64;
+
+    pub(super) fn record(&mut self, edit: HistoryEdit) {
+        if self.0.len() == Self::LIMIT {
+            self.0.pop_front();
+        }
+        self.0.push_back(edit);
+    }
+
+    pub(super) fn patch(&self, history: &[Link], count: u64) -> Option<Json> {
+        let count = usize::try_from(count).ok()?;
+        if count == 0 || count > self.0.len() {
+            return None;
+        }
+        let (mut prefix, mut inserted) = (0, 0);
+        for change in self.0.iter().skip(self.0.len() - count) {
+            match change {
+                HistoryEdit::Visit => {
+                    inserted += 1;
+                    prefix += 1;
+                }
+                HistoryEdit::Title(index) => prefix = prefix.max(index + 1),
+            }
+        }
+        // A visit shifts every older title one place to the right. Replace
+        // the affected prefix and reuse the rest up to the current list size.
+        (prefix <= Self::LIMIT && prefix < history.len()).then(|| {
+            json!({"entries": &history[..prefix], "skip": prefix - inserted, "length": history.len()})
+        })
+    }
+}
 
 fn remove_visits(history: &mut Vec<Link>, params: &Json) -> Result<(), String> {
     match strarg(params, "action") {
@@ -657,6 +702,41 @@ wrap_run_file_dialog_callback! {struct DirectoryPicker{reply:Reply}impl RunFileD
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_edits_track_shifting_titles_and_fall_back_for_old_snapshots() {
+        let history = vec![
+            Link {
+                url: "https://example.invalid/".into(),
+                title: "Same address".into(),
+                time: 0,
+                folder: String::new(),
+            };
+            1000
+        ];
+        let mut edits = HistoryEdits::default();
+        edits.record(HistoryEdit::Title(3));
+        edits.record(HistoryEdit::Visit);
+        edits.record(HistoryEdit::Title(0));
+        edits.record(HistoryEdit::Visit);
+        let full = edits.patch(&history, 4).unwrap();
+        assert_eq!(full["entries"].as_array().unwrap().len(), 6);
+        assert_eq!(full["skip"], 4);
+        let recent = edits.patch(&history, 2).unwrap();
+        assert_eq!(recent["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(recent["skip"], 1);
+        assert!(edits.patch(&history[..6], 4).is_none());
+        assert!(edits.patch(&history, 5).is_none());
+        edits.record(HistoryEdit::Title(900));
+        assert!(edits.patch(&history, 1).is_none());
+        for _ in 0..=HistoryEdits::LIMIT {
+            edits.record(HistoryEdit::Visit);
+        }
+        assert!(edits
+            .patch(&history, HistoryEdits::LIMIT as u64 + 1)
+            .is_none());
+        assert!(edits.patch(&history, 1).is_some());
+    }
 
     #[test]
     fn panels_keep_fractional_anchors_and_menu_edges() {

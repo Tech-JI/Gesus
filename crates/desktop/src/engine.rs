@@ -139,6 +139,9 @@ struct DownloadSource {
 struct Engine {
     bridge: Bridge,
     prefs: Preferences,
+    prefs_revision: u64,
+    saved_prefs_revision: u64,
+    history_edits: ui::HistoryEdits,
     photo: crate::appearance::Photo,
     rx: mpsc::Receiver<Command>,
     focused_window: u32,
@@ -252,13 +255,28 @@ impl Engine {
         }
     }
 
-    fn state(&self) -> Json {
+    fn state(&self, known: &Json) -> Json {
+        // The caller may reuse the exact snapshot sent to this shell. A plain
+        // state request always receives all preferences, including history.
+        let previous = known["prefs_revision"].as_u64();
+        let patch = previous
+            .filter(|_| known["history_patch"] == true)
+            .and_then(|rev| self.prefs_revision.checked_sub(rev))
+            .and_then(|count| self.history_edits.patch(&self.prefs.history, count));
+        let prefs =
+            (previous != Some(self.prefs_revision) && patch.is_none()).then_some(&self.prefs);
+        let campus = (known["campus_revision"].as_u64() != Some(self.campus_revision))
+            .then_some(&self.campus);
         let mcp_path = std::env::current_exe()
             .ok()
             .map(|p| p.with_file_name(format!("gesus-mcp{}", std::env::consts::EXE_SUFFIX)))
             .filter(|p| !self.bridge.private && p.is_file());
         let profile_dir = (!self.bridge.private).then_some(&self.bridge.profile);
-        json!({"services":self.services_snapshot(),"photo_id":self.photo.id,"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":self.prefs,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":self.campus,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)})
+        let mut state = json!({"services":self.services_snapshot(),"photo_id":self.photo.id,"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":prefs,"prefs_revision":self.prefs_revision,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":campus,"campus_revision":self.campus_revision,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)});
+        if let Some(patch) = patch {
+            state["history_patch"] = patch;
+        }
+        state
     }
 
     fn update_paint_settings(&self) {
@@ -414,6 +432,8 @@ impl Engine {
     }
 
     fn save_profile(&mut self) -> Result<(), String> {
+        self.prefs_revision += 1;
+        self.history_edits = Default::default();
         if self.restoring || self.bridge.private {
             return Ok(());
         }
@@ -441,9 +461,40 @@ impl Engine {
                 )
             })
             .unzip();
-        self.prefs
+        self.write_profile()
+    }
+
+    fn write_profile(&mut self) -> Result<(), String> {
+        let visits = self.prefs.history.len();
+        let result = self
+            .prefs
             .save(&self.bridge.profile.join("preferences.json"))
-            .map_err(|err| err.to_string())
+            .map_err(|err| err.to_string());
+        if visits != self.prefs.history.len() {
+            // Validation can filter a record. No earlier suffix is reusable.
+            self.prefs_revision += 1;
+            self.history_edits = Default::default();
+        }
+        result?;
+        self.saved_prefs_revision = self.prefs_revision;
+        Ok(())
+    }
+
+    // A tab-strip change has no on-disk representation when restore is off.
+    // Still flush visits and title updates since the last successful save,
+    // and clear any old restore list left by an earlier configuration.
+    fn persist_tabs(&mut self) {
+        if self.restoring || self.bridge.private {
+            return;
+        }
+        if self.prefs.restore_tabs || !self.prefs.saved_tabs.is_empty() {
+            self.persist();
+        } else if self.saved_prefs_revision != self.prefs_revision {
+            // Visits already have their own revision, shared by every window.
+            if let Err(e) = self.write_profile() {
+                eprintln!("Failed to save preferences: {e}");
+            }
+        }
     }
 
     fn persist(&mut self) {
@@ -627,7 +678,7 @@ impl Engine {
             }
         }
         self.visibility();
-        self.persist();
+        self.persist_tabs();
         Ok(id)
     }
 
@@ -673,7 +724,7 @@ impl Engine {
             self.active = self.tab_order[next.min(self.tab_order.len() - 1)];
         }
         self.visibility();
-        self.persist();
+        self.persist_tabs();
     }
 
     fn has_download(&self, source: i32) -> bool {
@@ -1087,7 +1138,7 @@ impl Engine {
             return;
         }
         match c.method.as_str() {
-            "state" => result = self.state(),
+            "state" => result = self.state(&c.params),
             "ui.services.refresh" if !c.external && self.campus_enabled() => {
                 if let Some(refresh) = student_sync::Refresh::manual(&c.params) {
                     self.poll_services(refresh);
@@ -1321,7 +1372,7 @@ impl Engine {
                         tab.pinned = !tab.pinned;
                         self.tab_order.sort_by_key(|id| !self.tabs[id].pinned);
                     }
-                    self.persist();
+                    self.persist_tabs();
                 }
                 "mute" => {
                     if let Some(tab) = self.tabs.get_mut(&id) {
@@ -1330,7 +1381,7 @@ impl Engine {
                             host.set_audio_muted(tab.muted as i32);
                         }
                     }
-                    self.persist();
+                    self.persist_tabs();
                 }
                 "duplicate" => {
                     if let Some(url) = self.tabs.get(&id).map(|t| t.reopen_url().to_owned()) {
@@ -1370,7 +1421,7 @@ impl Engine {
                     {
                         self.tab_order = order;
                         self.tab_order.sort_by_key(|id| !self.tabs[id].pinned);
-                        self.persist();
+                        self.persist_tabs();
                     } else {
                         result = json!({"error":"标签顺序无效"})
                     }
@@ -1471,7 +1522,7 @@ impl Engine {
                         Err(e) => result = json!({"error":e.to_string()}),
                     }
                 }
-                self.persist();
+                self.persist_tabs();
             }
             "browser.source" => {
                 let offset = c.params["offset"].as_u64().unwrap_or(0).min(50_000_000);
@@ -2345,7 +2396,12 @@ wrap_client! {
         }
     }
 }
-fn tab_event(browser: Option<&mut Browser>, f: impl FnOnce(&mut Tab, &mut Preferences, bool)) {
+// Record history mutations. CEF can commit a visit or update a
+// document title long after save_profile has returned.
+fn tab_event(
+    browser: Option<&mut Browser>,
+    f: impl FnOnce(&mut Tab, &mut Preferences, bool) -> Option<ui::HistoryEdit>,
+) {
     if let Some(b) = browser {
         let bid = b.identifier();
         with_engine(|e| {
@@ -2355,7 +2411,10 @@ fn tab_event(browser: Option<&mut Browser>, f: impl FnOnce(&mut Tab, &mut Prefer
                 .find(|t| t.browser().is_some_and(|b| b.identifier() == bid))
             {
                 if !t.url.starts_with("gc://") {
-                    f(t, &mut e.prefs, e.bridge.private)
+                    if let Some(edit) = f(t, &mut e.prefs, e.bridge.private) {
+                        e.prefs_revision += 1;
+                        e.history_edits.record(edit);
+                    }
                 }
             }
         });
@@ -2369,11 +2428,15 @@ wrap_display_handler! {
             tab_event(browser, |t, p, private| {
                 t.title = title.map(tab_text).unwrap_or_default();
                 if private {
-                    return;
+                    return None;
                 }
-                if let Some(entry) = p.history.iter_mut().find(|entry| entry.url == t.url) {
-                    entry.title = t.title.clone();
+                if let Some((index, entry)) = p.history.iter_mut().enumerate().find(|(_, entry)| entry.url == t.url) {
+                    if entry.title != t.title {
+                        entry.title = t.title.clone();
+                        return Some(ui::HistoryEdit::Title(index));
+                    }
                 }
+                None
             });
         }
 
@@ -2385,7 +2448,7 @@ wrap_display_handler! {
             tab_event(browser, |t, _, private| {
                 // Never cause the shell to fetch a private site's icon.
                 if private {
-                    return;
+                    return None;
                 }
                 t.favicon = urls
                     .and_then(|list| {
@@ -2394,6 +2457,7 @@ wrap_display_handler! {
                             .find(|s| s.starts_with("https://") || s.starts_with("http://"))
                     })
                     .unwrap_or_default();
+                None
             });
         }
 
@@ -2426,7 +2490,9 @@ wrap_display_handler! {
                         },
                     );
                     p.history.truncate(1000);
+                    return Some(ui::HistoryEdit::Visit);
                 }
+                None
             });
         }
     }
@@ -2495,6 +2561,7 @@ wrap_load_handler! {
                 t.loading = loading != 0;
                 t.back = back != 0;
                 t.forward = forward != 0;
+                None
             });
             if loading != 0 {
                 return;
@@ -2737,7 +2804,7 @@ impl Engine {
             self.visibility();
             let tab = self.tabs.remove(&id).unwrap();
             self.close_tab_content(tab);
-            self.persist();
+            self.persist_tabs();
             self.notify_downloads(None);
         }
         self.select_window(previous);
@@ -2846,6 +2913,9 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
         *s.borrow_mut() = Some(Engine {
             bridge: bridge.clone(),
             prefs,
+            prefs_revision: 0,
+            saved_prefs_revision: 0,
+            history_edits: Default::default(),
             photo: crate::appearance::Photo::load(&bridge.profile),
             rx,
             focused_window: 1,

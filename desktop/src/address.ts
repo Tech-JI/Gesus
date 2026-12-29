@@ -1,7 +1,7 @@
 import { campusOnly, campusRows } from "./campus-search";
 import { icon, escapeHTML as esc } from "./icons";
 import { locale } from "./i18n";
-import { api } from "./native";
+import { api, pageSignal } from "./native";
 import { shortcuts, shortcutIcon } from "./shortcuts";
 import { applyTheme, appearance } from "./theme";
 import { suggest, onlineCandidate, type Suggestion } from "./suggestions";
@@ -97,6 +97,7 @@ function addressChannel() {
 
 export function startAddressSurface() {
   const channel = addressChannel();
+  pageSignal.addEventListener("abort", () => channel.close(), { once: true });
   const list = document.createElement("div");
   list.id = "address-results";
   document.body.append(list);
@@ -390,7 +391,17 @@ export function installAddress(
     e.preventDefault();
     if (!composing) choose(selected);
   });
-  window.addEventListener("blur", close);
+  window.addEventListener("blur", close, { signal: pageSignal });
+  pageSignal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(debounce);
+      revision++;
+      channel?.close();
+      channel = undefined;
+    },
+    { once: true },
+  );
   return {
     close,
     resize() {

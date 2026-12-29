@@ -4,7 +4,7 @@ import { followTheme } from "./theme";
 import { tabTitle } from "./tab-strip";
 import { mountMedia } from "./media";
 import { currentCourse, extensionList } from "./addons";
-import { api, closeTargets } from "./native";
+import { api, closeTargets, pageSignal, pollState, readState } from "./native";
 import { startAddressSurface } from "./address";
 import { icon, escapeHTML as esc } from "./icons";
 import { t, setLanguage, accountStatus, shortcutLabel, tr } from "./i18n";
@@ -230,6 +230,9 @@ function render() {
     if (!app.childElementCount) return void close();
     const dismiss = () => window.setTimeout(() => void close(), 5000);
     let timer = dismiss();
+    pageSignal.addEventListener("abort", () => clearTimeout(timer), {
+      once: true,
+    });
     app.addEventListener("pointerenter", () => clearTimeout(timer));
     app.addEventListener("pointerleave", () => {
       clearTimeout(timer);
@@ -325,6 +328,7 @@ export async function startSurface() {
   if (surfaceKind === "address") return startAddressSurface();
   document.body.dataset.surface = surfaceKind;
   state = await api("state");
+  if (pageSignal.aborted) return;
   if (surfaceKind === "tab" && !state.tabs.some((t) => t.id === targetID)) {
     await close();
     return;
@@ -360,18 +364,24 @@ export async function startSurface() {
         row.hidden = !row.dataset.search?.includes(el.value.toLowerCase());
   });
   bindActions(document.body);
-  if (!["find", "downloads"].includes(surfaceKind)) return;
-  setInterval(async () => {
-    try {
-      const next = await api("state");
-      if (surfaceKind === "downloads") syncDownloads(state, next);
-      state = next;
-      if (surfaceKind === "find") {
-        document.querySelector("#find-count")!.textContent =
-          `${state.find?.active || 0}/${state.find?.count || 0}`;
-      }
-    } catch {}
-  }, 500);
+  if (surfaceKind !== "find" && surfaceKind !== "downloads") return;
+  pollState(refreshSurface, () => 500);
+}
+
+// A user action can finish while a background read is still in flight.
+let requested = 0,
+  applied = 0;
+async function refreshSurface() {
+  const ticket = ++requested;
+  const next = await readState(state);
+  if (pageSignal.aborted || ticket < applied) return;
+  applied = ticket;
+  if (surfaceKind === "downloads") syncDownloads(state, next);
+  state = next;
+  if (surfaceKind === "find") {
+    document.querySelector("#find-count")!.textContent =
+      `${state.find?.active || 0}/${state.find?.count || 0}`;
+  }
 }
 
 function bindActions(root: HTMLElement) {
@@ -465,9 +475,7 @@ function bindActions(root: HTMLElement) {
           id: b.dataset.id,
         });
         if (surfaceKind === "download-notice") return void close();
-        const next = await api("state");
-        syncDownloads(state, next);
-        state = next;
+        await refreshSurface();
         return;
       }
       const cmd = b.dataset.cmd;

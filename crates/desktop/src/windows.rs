@@ -238,7 +238,7 @@ impl Engine {
             self.tab_order.sort_by_key(|id| !self.tabs[id].pinned);
             self.active = tab_id;
             self.visibility();
-            self.persist();
+            self.persist_tabs();
             return Ok(());
         }
         let chrome = self.tabs[&tab_id]
@@ -305,7 +305,7 @@ impl Engine {
         self.select_window(target);
         self.visibility();
         self.notify_tab_transfer();
-        self.persist();
+        self.persist_tabs();
         if let Some(window) = &self.window {
             window.show();
             window.activate();

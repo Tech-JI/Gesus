@@ -129,6 +129,8 @@ export interface BrowserState {
   drag_session?: string;
   recently_closed?: string[];
   version: string;
+  prefs_revision?: number;
+  campus_revision?: number;
   prefs: Preferences;
   tabs: Tab[];
   active: number;

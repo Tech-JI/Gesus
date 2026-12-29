@@ -14,6 +14,7 @@ import {
 import { syncAddonSettings } from "./addons";
 import {
   askCampusConsent,
+  campusSession,
   displayLogin,
   publishLoginBounds,
 } from "./campus-account";
@@ -41,7 +42,7 @@ import {
   syncDownloads,
 } from "./browser-pages";
 import { surfaceKind, startSurface, showMainMenu } from "./surface";
-import { api } from "./native";
+import { api, readState, pageSignal, pollState } from "./native";
 import {
   availableWidget,
   catalog,
@@ -62,7 +63,7 @@ let todoState: TodoViewState = {
   adding: false,
 };
 let canvasSourceRevision = -1,
-  canvasProcessing = false,
+  canvasJob: { revision: number; controller: AbortController } | undefined,
   campusSignature = "",
   servicesSignature = "",
   campusRenderPending = false;
@@ -161,11 +162,17 @@ let renderedURL = "",
 let basePrefs: Preferences,
   dirtyPrefs = new Set<keyof Preferences>();
 let saveQueue: Promise<unknown> = Promise.resolve();
+let toastTimer: number | undefined;
 const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
 function toast(s: string) {
+  if (pageSignal.aborted) return;
+  clearTimeout(toastTimer);
   $("#toast").textContent = t(s);
   $("#toast").classList.add("show");
-  setTimeout(() => $("#toast").classList.remove("show"), 3500);
+  toastTimer = window.setTimeout(
+    () => $("#toast").classList.remove("show"),
+    3500,
+  );
 }
 async function command(method: string, params: unknown = {}) {
   try {
@@ -229,11 +236,23 @@ function flush() {
   });
   return saveQueue;
 }
-const themeChannel = new BroadcastChannel("gesus-appearance");
+const themeChannel = surfaceKind
+  ? undefined
+  : new BroadcastChannel("gesus-appearance");
+pageSignal.addEventListener(
+  "abort",
+  () => {
+    themeChannel?.close();
+    disposeHall?.();
+    cancelAnimationFrame(geometryFrame);
+    clearTimeout(toastTimer);
+  },
+  { once: true },
+);
 function theme() {
   setLanguage(prefs.language);
   if (applyTheme(prefs, state.private) && !state.private)
-    themeChannel.postMessage(appearance(prefs));
+    themeChannel?.postMessage(appearance(prefs));
   if (!state.private) {
     applyPhoto(
       prefs.background === "photo" || route === "settings"
@@ -626,12 +645,19 @@ function widgetInputs(id: string) {
     case "calendar":
       return [day, calendarRevision];
     case "upcoming":
-      return [day, calendarRevision, canvas?.normalized_at, canvas?.user_id];
+      return [
+        day,
+        calendarRevision,
+        state.campus_revision,
+        canvas?.normalized_at,
+        canvas?.user_id,
+      ];
     case "assignments":
       return [
         day,
         todoState,
         state.canvas,
+        state.campus_revision,
         canvas?.normalized_at,
         canvas?.user_id,
         prefs.todos,
@@ -640,6 +666,7 @@ function widgetInputs(id: string) {
     case "notices":
       return [
         prefs.campus_consent,
+        state.campus_revision,
         canvas?.normalized_at,
         canvas?.user_id,
         canvas?.announcements_updated_at,
@@ -846,13 +873,22 @@ function showDialog(title: string, body: string) {
   dialog.scrollTop = $("#dialog-body").scrollTop = 0;
 }
 let requestSequence = 0,
-  appliedSequence = 0;
+  appliedSequence = 0,
+  appliedPrefs: Preferences | undefined;
 async function refresh() {
   const sequence = ++requestSequence;
   try {
-    const next = (await api("state")) as BrowserState;
-    if (sequence < appliedSequence) return;
+    const next = await readState(state);
+    if (
+      pageSignal.aborted ||
+      sequence < appliedSequence ||
+      (next.prefs_revision ?? 0) < (state.prefs_revision ?? 0) ||
+      (next.campus_revision ?? 0) < (state.campus_revision ?? 0)
+    )
+      return;
     appliedSequence = sequence;
+    const samePrefs = next.prefs === appliedPrefs;
+    const sessionChanged = campusSession(next) !== campusSession(state);
     if (
       state.active !== next.active &&
       document.activeElement?.id === "address"
@@ -863,13 +899,15 @@ async function refresh() {
     displayLogin(next.auth);
     void processCanvasSource();
     const campusNext = JSON.stringify([
+      next.campus_revision,
       next.canvas?.revision,
       next.canvas?.status,
       next.auth?.status,
+      next.auth?.revision,
       next.auth?.login_open,
       next.prefs.campus_consent,
-      next.campus?.canvas?.data.normalized_at,
-      next.campus?.canvas?.data.user_id,
+      next.campus?.canvas?.data?.normalized_at,
+      next.campus?.canvas?.data?.user_id,
       !!next.auth?.cookie_count,
       next.prefs.bookmarks,
       next.prefs.bookmark_folders,
@@ -886,20 +924,24 @@ async function refresh() {
     });
     campusRenderPending ||= campusChanged;
     campusSignature = campusNext;
-    const layoutChanged = (
-      [
-        "tabs",
-        "toolbar",
-        "toolbar_buttons",
-        "sidebar",
-        "show_bookmarks_bar",
-      ] as const
-    ).some(
-      (k) =>
-        !dirtyPrefs.has(k) &&
-        JSON.stringify(prefs[k]) !== JSON.stringify(next.prefs[k]),
-    );
-    for (const key of Object.keys(next.prefs) as (keyof Preferences)[]) {
+    const layoutChanged =
+      !samePrefs &&
+      (
+        [
+          "tabs",
+          "toolbar",
+          "toolbar_buttons",
+          "sidebar",
+          "show_bookmarks_bar",
+        ] as const
+      ).some(
+        (k) =>
+          !dirtyPrefs.has(k) &&
+          JSON.stringify(prefs[k]) !== JSON.stringify(next.prefs[k]),
+      );
+    for (const key of (samePrefs
+      ? []
+      : Object.keys(next.prefs)) as (keyof Preferences)[]) {
       if (!dirtyPrefs.has(key)) {
         if (key === "history") {
           prefs.history = basePrefs.history = next.prefs.history;
@@ -929,6 +971,15 @@ async function refresh() {
         (prefs as any)[key] = structuredClone(next.prefs[key]);
         (basePrefs as any)[key] = structuredClone(next.prefs[key]);
       }
+    }
+    // A snapshot received during a local save can include a later edit by
+    // another window. Revisit the keys we skipped after the save completes.
+    if (!samePrefs) appliedPrefs = dirtyPrefs.size ? undefined : next.prefs;
+    // An editor can defer a dashboard redraw. Retire the old account and
+    // its pending reads immediately, without replacing the focused editor.
+    if (sessionChanged) {
+      syncStudy();
+      syncActivity();
     }
     if (route === "settings" && settingsSection === "addons")
       syncAddonSettings(prefs);
@@ -1038,50 +1089,71 @@ async function refresh() {
   }
 }
 async function processCanvasSource() {
+  if (canvasJob) {
+    if (
+      !state.prefs.campus_consent ||
+      state.canvas?.revision !== canvasJob.revision
+    )
+      canvasJob.controller.abort();
+    return;
+  }
   if (
+    pageSignal.aborted ||
     !state.native ||
     !state.canvas ||
     !state.prefs.campus_consent ||
-    canvasProcessing ||
     canvasSourceRevision === state.canvas.revision ||
     !["ready", "cached"].includes(state.canvas.status)
   )
     return;
-  canvasProcessing = true;
-  let worker: Worker | undefined;
+  const requested = state.canvas.revision;
+  const controller = new AbortController();
+  canvasJob = { revision: requested, controller };
+  const signal = AbortSignal.any([pageSignal, controller.signal]);
+  const current = () =>
+    !signal.aborted &&
+    state.prefs.campus_consent &&
+    state.canvas?.revision === requested;
   try {
-    const { source, revision } = await api("canvas.source");
-    if (!source?.user_id) return;
-    worker = new Worker(new URL("./canvas-worker.ts", import.meta.url), {
+    const { source, revision } = await api("canvas.source", {}, signal);
+    if (!current() || revision !== requested || !source?.user_id) return;
+    const worker = new Worker(new URL("./canvas-worker.ts", import.meta.url), {
       type: "module",
     });
+    let timer: number | undefined;
+    let onAbort: () => void;
     const data = await new Promise<CanvasData>((resolve, reject) => {
-      const timer = setTimeout(
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      timer = window.setTimeout(
         () => reject(Error("Canvas 数据解析超时")),
         12000,
       );
-      worker!.onmessage = (e) => {
-        clearTimeout(timer);
+      worker.onmessage = (e) => {
         e.data.error ? reject(Error(e.data.error)) : resolve(e.data.data);
       };
-      worker!.onerror = () => {
-        clearTimeout(timer);
-        reject(Error("Canvas 解析器未能启动"));
-      };
-      worker!.postMessage({
+      worker.onerror = () => reject(Error("Canvas 解析器未能启动"));
+      worker.postMessage({
         source,
         today: shanghaiDay(localNow),
         origin: source.origin || "https://oc.sjtu.edu.cn",
       });
+    }).finally(() => {
+      signal.removeEventListener("abort", onAbort);
+      clearTimeout(timer);
+      worker.terminate();
     });
+    if (!current()) return;
     const saved = await api("canvas.store", { revision, data });
-    if (!saved.stale) canvasSourceRevision = revision;
+    if (!saved.stale && current()) canvasSourceRevision = revision;
   } catch (e) {
-    toast(String(e));
-    canvasSourceRevision = state.canvas.revision;
+    if (current()) {
+      toast(String(e));
+      canvasSourceRevision = requested;
+    }
   } finally {
-    worker?.terminate();
-    canvasProcessing = false;
+    canvasJob = undefined;
+    if (!current()) void processCanvasSource();
   }
 }
 function timeText() {
@@ -1167,8 +1239,13 @@ function editBookmark(url = "") {
 }
 async function start() {
   state = await api("state");
-  prefs = state.prefs;
-  basePrefs = structuredClone(prefs);
+  if (pageSignal.aborted) return;
+  appliedPrefs = state.prefs;
+  // History is edited through browser.history. Only editable preferences
+  // need a separate working copy, just as in subsequent state refreshes.
+  const { history, ...editable } = state.prefs;
+  prefs = { ...structuredClone(editable), history };
+  basePrefs = { ...state.prefs };
   theme();
   const action = (name: string, ico: string, label: string, id = "") =>
     `<button type="button" ${id ? `id="${id}"` : ""} class="iconbutton" data-action="${name}" aria-label="${t(label)}" title="${t(label)}">${icon(ico)}</button>`;
@@ -1255,11 +1332,7 @@ async function start() {
     },
     toast,
   );
-  const poll = async () => {
-    await refresh();
-    window.setTimeout(poll, document.hidden ? 2500 : 700);
-  };
-  window.setTimeout(poll, 700);
+  pollState(refresh, () => (document.hidden ? 2500 : 700));
   if (state.private) return;
   // Campus reads have individual deadlines. Only a running focus timer
   // writes to the DOM every second.
@@ -1288,14 +1361,18 @@ async function start() {
         minute: "2-digit",
       });
   }
-  setInterval(updateCampus, 30_000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) {
-      tickClock();
-      updateCampus();
-    }
-  });
-  setInterval(() => {
+  const campusTimer = setInterval(updateCampus, 30_000);
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) {
+        tickClock();
+        updateCampus();
+      }
+    },
+    { signal: pageSignal },
+  );
+  const clockTimer = setInterval(() => {
     if (!document.hidden) tickClock();
     if (!focusRunning) return;
     focusSeconds = Math.max(0, Math.ceil((focusEnd - Date.now()) / 1000));
@@ -1308,8 +1385,18 @@ async function start() {
     const f = document.getElementById("focus-time");
     if (f && f.textContent !== timeText()) f.textContent = timeText();
   }, 1000);
+  let updateTimer: number | undefined;
+  pageSignal.addEventListener(
+    "abort",
+    () => {
+      clearInterval(campusTimer);
+      clearInterval(clockTimer);
+      clearTimeout(updateTimer);
+    },
+    { once: true },
+  );
   if (prefs.auto_update_check && prefs.release_repository && state.native)
-    setTimeout(
+    updateTimer = window.setTimeout(
       () =>
         void api("updates.check", { repository: prefs.release_repository })
           .then((v) => {
@@ -1538,8 +1625,8 @@ function bind() {
     placeDocks();
     if (!suggestions.resize()) dismissPanels();
   });
-  matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => {
-    theme();
+  matchMedia("(prefers-color-scheme:dark)").addEventListener("change", theme, {
+    signal: pageSignal,
   });
   isPointerTabDrag = installPointerTabs(
     () => state,
