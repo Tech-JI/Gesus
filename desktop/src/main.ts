@@ -155,6 +155,7 @@ let settingsSection = "appearance",
   bookmarkFolder = "*";
 let renderedRevision = 0;
 let renderedTab = 0;
+let renderedCrash = false;
 let renderedURL = "",
   chromeSignature = "";
 let basePrefs: Preferences,
@@ -716,6 +717,7 @@ function render() {
   const tab = current();
   const switched = renderedTab !== tab.id;
   renderedTab = tab.id;
+  renderedCrash = !!tab.crashed;
   renderedRevision = tab?.revision;
   renderedURL = tab?.url || "";
   const next = tab?.url.startsWith("gc://")
@@ -740,6 +742,8 @@ function render() {
   if (state.private && route !== "web" && route !== "downloads") {
     content.replaceChildren();
     if (changed) $("#address").focus();
+  } else if (route === "web" && tab.crashed) {
+    content.innerHTML = `<div class="empty-large" role="alert"><h1>${tr("此页面已崩溃", "This page crashed")}</h1><button class="filled" data-action="reload">${t("刷新")}</button></div>`;
   } else if (route === "web") {
     content.innerHTML = state.native
       ? ""
@@ -991,6 +995,7 @@ async function refresh() {
       if (
         newRoute !== oldRoute ||
         current().id !== renderedTab ||
+        !!current().crashed !== renderedCrash ||
         (!next.native && current().url !== renderedURL) ||
         (current()?.url.startsWith("gc://") &&
           (current().url !== renderedURL ||

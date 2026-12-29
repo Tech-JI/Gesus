@@ -106,6 +106,7 @@ export interface Tab {
   url: string;
   title: string;
   loading: boolean;
+  crashed?: boolean;
   back: boolean;
   forward: boolean;
   revision: number;

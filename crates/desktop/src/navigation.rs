@@ -135,6 +135,18 @@ wrap_request_handler! {
         ) -> Option<ResourceRequestHandler> {
             canvas_redirect::for_request(request)
         }
+
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            _status: TerminationStatus,
+            _error_code: i32,
+            _error_string: Option<&CefString>,
+        ) {
+            if let Some(browser) = browser {
+                with_engine(|e| e.renderer_state(browser.identifier(), true));
+            }
+        }
         fn on_before_browse(
             &self,
             browser: Option<&mut Browser>,

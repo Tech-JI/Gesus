@@ -516,11 +516,19 @@ impl Engine {
                 let key = strarg(&c.params, "id");
                 let action = strarg(&c.params, "action");
                 if ["pause", "resume", "cancel"].contains(&action) {
-                    if let Some(callback) = self.download_callbacks.get(key) {
+                    if let Some(DownloadControl {
+                        callback: Some(callback),
+                        cancel_requested,
+                        ..
+                    }) = self.download_callbacks.get_mut(key)
+                    {
                         match action {
                             "pause" => callback.pause(),
                             "resume" => callback.resume(),
-                            _ => callback.cancel(),
+                            _ => {
+                                *cancel_requested = true;
+                                callback.cancel();
+                            }
                         }
                     } else {
                         result = json!({"error":"此下载已结束或浏览器已重启"});
@@ -761,7 +769,7 @@ wrap_focus_handler! {
                 });
             });
             if close {
-                let mut task = DismissPopup::new(self_current_window());
+                let mut task = DismissPopup::new(self_current_window(), None);
                 post_task(ThreadId::UI, Some(&mut task));
             }
         }
@@ -770,12 +778,18 @@ wrap_focus_handler! {
 wrap_task! {
     pub(super) struct DismissPopup {
         id: u32,
+        browser: Option<i32>,
     }
     impl Task {
         fn execute(&self) {
             with_engine(|e| {
+                let previous = e.current_window;
                 if e.select_window(self.id) {
-                    e.close_popup();
+                    // The user may already have opened a replacement panel.
+                    if self.browser.is_none_or(|id| e.popup.as_ref().and_then(|p|p.view.browser()).is_some_and(|b| b.identifier() == id)) {
+                        e.close_popup();
+                    }
+                    e.select_window(previous);
                 }
             });
         }

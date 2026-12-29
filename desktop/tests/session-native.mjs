@@ -440,6 +440,19 @@ try {
   await shell.locator("#campus-consent").waitFor({ state: "detached" });
 
   let cancelled = await loginView();
+  // A renderer exit must leave a usable retry action without replacing the
+  // account or replaying a login request.
+  const session = await cancelled.context().newCDPSession(cancelled);
+  const crashed = cancelled.waitForEvent("crash", { timeout: 5000 });
+  void session.send("Page.crash").catch(() => {});
+  await crashed;
+  await shell
+    .locator('#campus-login [role="alert"]')
+    .waitFor({ timeout: 5000 });
+  assert.equal((await api("debug.window")).auxiliary.at(-1).visible, false);
+  await physicalClick(shell, '[data-action="restart-login"]');
+  await until(() => cancelled.isClosed(), "discard crashed login");
+  cancelled = await loginView();
   if (process.platform === "darwin") {
     await cancelled.evaluate(() => {
       document.cookie = "old_attempt=1; path=/";

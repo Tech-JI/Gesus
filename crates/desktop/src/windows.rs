@@ -45,6 +45,20 @@ impl WindowState {
     }
 }
 impl Engine {
+    pub(super) fn shell_owner(&self, browser: i32) -> Option<u32> {
+        if self
+            .shell
+            .as_ref()
+            .and_then(|v| v.browser())
+            .is_some_and(|b| b.identifier() == browser)
+        {
+            return Some(self.current_window);
+        }
+        self.other_windows
+            .iter()
+            .find_map(|(&id, w)| (w.shell_browser_id() == Some(browser)).then_some(id))
+    }
+
     pub(super) fn dismiss_addon_panels(&mut self) {
         let media_off = !self.prefs.media_tools;
         for panel in std::iter::once(&mut self.popup)
@@ -384,6 +398,13 @@ impl Engine {
         let mut ids = vec![self.current_window];
         if all {
             ids.extend(self.other_windows.keys().copied());
+        } else if let Some(target) = self
+            .other_windows
+            .keys()
+            .copied()
+            .find(|id| !self.closing_windows.contains(id))
+        {
+            self.transfer_downloads(target);
         }
         for id in ids {
             if !self.select_window(id) || !self.closing_windows.insert(id) {
@@ -512,7 +533,8 @@ impl Engine {
         self.closing_windows.remove(&id);
         self.pending_closes.remove(&id);
         self.tabs.retain(|_, tab| tab.window_id != id);
-        self.download_tabs.retain(|_, tab| tab.window_id != id);
+        self.download_sources
+            .retain(|_, source| source.window_id != id);
         self.crx_reviews.clear(id);
         self.window = None;
         self.shell = None;
@@ -685,6 +707,35 @@ wrap_task! {
         }
     }
 }
+// Restore only the trusted shell from its local URL. Never replay a website
+// navigation (which may have submitted a form) in response to a crash.
+wrap_task! {
+    pub(super) struct RestartShell { id: u32, browser: i32 }
+    impl Task {
+        fn execute(&self) {
+            let mut target = None;
+            with_engine(|e| {
+                if e.closing || e.closing_windows.contains(&self.id)
+                    || e.shell_owner(self.browser) != Some(self.id) {
+                    return;
+                }
+                let previous = e.current_window;
+                e.select_window(self.id);
+                e.close_popup();
+                e.overlay = false;
+                e.visibility();
+                if let Some(frame) = e.shell.as_ref().and_then(|v| v.browser()).and_then(|b| b.main_frame()) {
+                    target = Some((frame, format!("{}?window={}", e.bridge.shell_url, self.id)));
+                }
+                e.select_window(previous);
+            });
+            if let Some((frame, url)) = target {
+                frame.load_url(Some(&CefString::from(url.as_str())));
+            }
+        }
+    }
+}
+
 wrap_task! {
     pub(super) struct RepairBounds {
         id: u32,
