@@ -491,7 +491,7 @@ mod tests {
             "http://mail.sjtu.edu.cn/zimbra/",
             "https://mail.sjtu.edu.cn:445/",
             "https://mail.sjtu.edu.cn.example.org/",
-            "https://foo@mail.sjtu.edu.cn/",
+            &format!("https://foo@{MAIL}/"),
             "https://www.sjtu.edu.cn/",
         ] {
             assert!(secure_mail_url(url).is_none());

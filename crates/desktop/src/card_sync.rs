@@ -333,7 +333,7 @@ mod tests {
             "https://jaccount.sjtu.edu.cn/logout",
             "https://jaccount.sjtu.edu.cn:4433/oauth2/authorize",
             "http://jaccount.sjtu.edu.cn/oauth2/authorize",
-            "https://name@jaccount.sjtu.edu.cn/oauth2/authorize",
+            &format!("https://name@{LOGIN}/oauth2/authorize"),
         ] {
             assert!(!ok(url));
         }
