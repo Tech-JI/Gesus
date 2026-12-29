@@ -1,7 +1,7 @@
 import { aggregate, type Notice, type Source } from "./notices";
 import { tr, locale } from "./i18n";
 import { escapeHTML as esc, icon } from "./icons";
-import { WidgetData, minute } from "./widget-data";
+import { WidgetData, minute, objectRows } from "./widget-data";
 import { api } from "./native";
 import type { BrowserState, Preferences } from "./types";
 import "./notices.css";
@@ -39,11 +39,25 @@ export function syncNotices() {
   for (const key of sources) {
     const resource = publicFeeds[key];
     if (!host.prefs().notice_filters[key]) continue;
-    const request = resource.load(
-      async () =>
-        (await api("campus.query", { service: key + "_notices" })).result,
-      15 * minute,
-    );
+    const request = resource.load(async () => {
+      const { result }: { result: Feed } = await api("campus.query", {
+        service: key + "_notices",
+      });
+      if (
+        !objectRows(result?.items) ||
+        !result.items.every(
+          (n) =>
+            typeof n.id === "string" &&
+            n.id &&
+            typeof n.title === "string" &&
+            n.title.trim() &&
+            typeof n.text === "string" &&
+            typeof n.url === "string",
+        )
+      )
+        throw Error("Invalid notice feed");
+      return result;
+    }, 15 * minute);
     void request?.then(() => {
       if (publicFeeds[key] === resource) host.paint();
     });

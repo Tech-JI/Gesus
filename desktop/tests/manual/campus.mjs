@@ -398,7 +398,12 @@ async function calendarSnapshots({ page, prefs, replies, state }, url) {
   prefs.widgets = ["assignments", "notices"].map((id) =>
     sizeWidget({ id, width: 2 }),
   );
-  prefs.notice_filters.jwc = prefs.notice_filters.gc = false;
+  // A malformed public channel must not prevent Canvas notices from updating.
+  replies.set("gc_notices", reply({ result: {} }));
+  replies.set(
+    "jwc_notices",
+    reply({ result: { items: [{ id: "7", title: "Incomplete" }] } }),
+  );
   prefs.todos = [];
   const data = normalizeCanvas(canvasFixture(), fixtureDay);
   state.campus_revision = 1;
@@ -406,6 +411,11 @@ async function calendarSnapshots({ page, prefs, replies, state }, url) {
   await page.goto(url);
   const count = page.locator(".todo-rings > div > span");
   await count.filter({ hasText: "8/8" }).waitFor();
+  await page
+    .locator(".notice-info")
+    .filter({ hasText: "Registrar · Unavailable" })
+    .filter({ hasText: "GC News · Unavailable" })
+    .waitFor();
   const observed = [];
   replies.set("state", (route, params) => {
     observed.push(params.campus_revision);
