@@ -13,45 +13,44 @@ import { canvasSiteUI } from "./canvas-site-ui.mjs";
 import { plannerUI } from "./planner-ui.mjs";
 import { campusUI } from "./campus-ui.mjs";
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
+import { withUiServer } from "./fixtures/ui-server.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-const url = process.env.GC_UI_URL || "http://127.0.0.1:4318";
-let server;
-if (!process.env.GC_UI_URL) {
-  server = spawn(
-    process.execPath,
-    [
-      "node_modules/vite/bin/vite.js",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      "4318",
-      "--strictPort",
-    ],
-    { cwd: new URL("..", import.meta.url), stdio: "pipe" },
-  );
-  for (let i = 0; i < 80; i++) {
-    try {
-      if ((await fetch(url)).ok) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 100));
+
+await withUiServer(process.env.GC_UI_URL, async (url, scratch) => {
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROME_PATH ||
+      (!process.env.GC_USE_BUNDLED_CHROMIUM && process.platform === "linux"
+        ? "/usr/bin/google-chrome"
+        : undefined),
+    headless: true,
+  });
+  try {
+    await run(browser, url, process.env.GC_SCREENSHOT_DIR || scratch);
+  } finally {
+    await browser.close();
   }
-}
-const browser = await chromium.launch({
-  executablePath:
-    process.env.CHROME_PATH ||
-    (!process.env.GC_USE_BUNDLED_CHROMIUM && process.platform === "linux"
-      ? "/usr/bin/google-chrome"
-      : undefined),
-  headless: true,
 });
-const dir =
-  process.env.GC_SCREENSHOT_DIR || (await mkdtemp(join(tmpdir(), "gesus-ui-")));
-const errors = [];
-try {
+
+async function run(browser, url, dir) {
+  if (process.argv.includes("--offline")) {
+    const { surfaceUI } = await import("./manual/surface.mjs");
+    const { campusFailuresUI } = await import("./manual/campus.mjs");
+    await surfaceUI(browser, url);
+    // Cross Shanghai midnight while the browser is ahead, behind or local.
+    for (const timezoneId of [
+      "Asia/Shanghai",
+      "America/Los_Angeles",
+      "Europe/London",
+      "Pacific/Kiritimati",
+    ]) {
+      console.log("Running offline campus checks in", timezoneId);
+      await campusFailuresUI(browser, url, timezoneId);
+    }
+    return;
+  }
+  const errors = [];
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
     reducedMotion: "reduce",
@@ -654,7 +653,4 @@ try {
     await downloadsUI(browser, url, dir);
     await layoutUI(browser, url);
   }
-} finally {
-  await browser.close();
-  server?.kill();
 }

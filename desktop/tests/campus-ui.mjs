@@ -2,10 +2,11 @@
 import { defaults, sizeWidget } from "../src/model.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-export async function campusUI(browser, url, dir) {
+export async function campusPage(browser, url, timezoneId) {
   const page = await browser.newPage({
     viewport: { width: 1360, height: 1170 },
     reducedMotion: "reduce",
+    timezoneId,
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -44,8 +45,8 @@ export async function campusUI(browser, url, dir) {
     downloads: [],
   };
   const calls = {};
-  let offline = false;
-  let dining = false;
+  const replies = new Map();
+  const settings = { dining: false };
   const halls = [17, 34, 26, 43, 22, 16, 27, 18].map((rate, i) => ({
     rate,
     id: (i + 1) * 100,
@@ -65,14 +66,19 @@ export async function campusUI(browser, url, dir) {
   await page.addInitScript(() => {
     window.__GC_BOOT__ = { endpoint: location.origin, token: "fixture" };
   });
-  await page.route("**/api", async (route) => {
+  const origin = new URL(url).origin;
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.route(origin + "/api", async (route) => {
+    const { dining } = settings;
     const { method, params: p } = route.request().postDataJSON();
     let json = { ok: true };
     if (method === "campus.query" || method === "dining.query") {
       const service = p.service || "dining-" + (p.id || "all");
       calls[service] = (calls[service] || 0) + 1;
-      if (offline && service === "schedule")
-        return route.fulfill({ json: { error: "offline" } });
     }
     if (method === "state") json = state;
     if (method === "preferences.patch") {
@@ -208,8 +214,22 @@ export async function campusUI(browser, url, dir) {
         }[p.service],
       };
     }
+    const reply = replies.get(
+      method === "dining.query"
+        ? "dining-" + (p.id || "all")
+        : p.service || method,
+    );
+    if (reply) return reply(route, p, json);
     await route.fulfill({ json });
   });
+  return { page, prefs, state, calls, replies, settings, errors };
+}
+
+export async function campusUI(browser, url, dir) {
+  const { page, prefs, calls, replies, settings, errors } = await campusPage(
+    browser,
+    url,
+  );
   try {
     await page.goto(url);
     await page.locator(".meal-plot").waitFor();
@@ -227,7 +247,7 @@ export async function campusUI(browser, url, dir) {
     await page.locator('[data-meal="200"]').click();
     assert.equal(calls["dining-100"], 1);
     assert.equal(calls["dining-200"], 1);
-    dining = true;
+    settings.dining = true;
     await page.locator("[data-meal=refresh]").click();
     await page.locator(".meal-halls b").first().waitFor();
     await page.locator(".meal-caption button").click();
@@ -487,13 +507,15 @@ export async function campusUI(browser, url, dir) {
     for (const k of ["degree", "mydegree", "second_class"])
       assert.equal(calls[k], before[k]);
     assert.equal(calls.schedule, before.schedule + 1);
-    offline = true;
+    replies.set("schedule", (route) =>
+      route.fulfill({ json: { error: "offline" } }),
+    );
     await page
       .locator("[data-widget=schedule] [data-study=retry-schedule]")
       .click();
     await page.locator(".study").filter({ hasText: "刷新失败" }).waitFor();
     assert((await page.locator(".study-list .tt-row").count()) > 0);
-    offline = false;
+    replies.delete("schedule");
     const midday = { ...calls };
     await page.clock.fastForward(12 * 60 * 60_000);
     await page.waitForTimeout(550);
