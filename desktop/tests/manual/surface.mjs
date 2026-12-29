@@ -30,7 +30,7 @@ export async function surfaceUI(browser, url) {
         downloads: [transfer],
         find: { active: 1, count: 3 },
       };
-      const probe = (window.probe = { reads: [], channels: 0 });
+      const probe = (window.probe = { reads: [], channels: 0, checks: 0 });
       window.BroadcastChannel = class extends BroadcastChannel {
         constructor(name) {
           super(name);
@@ -45,6 +45,13 @@ export async function surfaceUI(browser, url) {
       window.fetch = async (url, options) => {
         if (url !== location.origin + "/api") return fetch(url, options);
         const { method, params } = JSON.parse(options.body);
+        if (
+          method === "ui.extensions.permissions" ||
+          method === "ui.addons.status"
+        ) {
+          probe.checks++;
+          return Response.json({ items: [], result: {} });
+        }
         if (method === "browser.downloads")
           transfer.paused = params.action === "pause";
         if (method !== "state") return Response.json({ ok: true });
@@ -142,6 +149,18 @@ export async function surfaceUI(browser, url) {
     assert.equal(await page.locator("#toast.show").textContent(), "second");
     await page.clock.runFor(3000);
     assert.equal(await page.locator("#toast.show").count(), 0);
+    async function stopChecks() {
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent("pagehide"));
+        window.dispatchEvent(new Event("gesus:extensions-changed"));
+      });
+      await page.clock.runFor(61_000);
+      return page.evaluate(() => window.probe.checks);
+    }
+    const shell = await stopChecks();
+    await page.goto(url + "/?surface=extensions");
+    await page.locator(".extension-list [data-addon]").first().waitFor();
+    assert.deepEqual([shell, await stopChecks()], [1, 1]);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

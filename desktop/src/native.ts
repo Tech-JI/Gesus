@@ -26,6 +26,7 @@ window.addEventListener(
 export function pollState(
   refresh: () => Promise<void>,
   interval: () => number,
+  initialDelay = interval(),
 ) {
   if (pageSignal.aborted) return;
   const poll = async () => {
@@ -36,7 +37,7 @@ export function pollState(
     }
     if (!pageSignal.aborted) timer = window.setTimeout(poll, interval());
   };
-  let timer = window.setTimeout(poll, interval());
+  let timer = window.setTimeout(poll, initialDelay);
   pageSignal.addEventListener("abort", () => clearTimeout(timer), {
     once: true,
   });

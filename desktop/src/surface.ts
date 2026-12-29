@@ -208,18 +208,27 @@ function showExtensions(app: HTMLElement) {
     );
     // Read only while this popup is open. A same-document navigation or
     // an asynchronous mount can change the result without changing the tab.
+    let timer: number | undefined;
+    pageSignal.addEventListener("abort", () => clearTimeout(timer), {
+      once: true,
+    });
     const check = async () => {
-      if (!list.isConnected) return;
+      if (!list.isConnected || pageSignal.aborted) return;
       if (document.hidden) {
-        document.addEventListener("visibilitychange", check, { once: true });
+        document.addEventListener("visibilitychange", check, {
+          once: true,
+          signal: pageSignal,
+        });
         return;
       }
-      const response = await api("ui.addons.status", { tab_id: tab.id }).catch(
-        () => null,
-      );
-      if (!list.isConnected) return;
+      const response = await api(
+        "ui.addons.status",
+        { tab_id: tab.id },
+        pageSignal,
+      ).catch(() => null);
+      if (!list.isConnected || pageSignal.aborted) return;
       showAddonStatus(list, response?.result);
-      window.setTimeout(check, 1200);
+      timer = window.setTimeout(check, 1200);
     };
     void check();
   }
@@ -228,7 +237,7 @@ function showExtensions(app: HTMLElement) {
 async function loadChromeExtensions(app: HTMLElement) {
   const list = app.querySelector<HTMLElement>("#chrome-extensions")!;
   try {
-    const { result } = await api("ui.extensions.list");
+    const { result } = await api("ui.extensions.list", {}, pageSignal);
     if (!Array.isArray(result)) throw Error();
     for (const entry of result) {
       if (typeof entry?.name !== "string" || !/^[a-p]{32}$/.test(entry.id))
@@ -241,6 +250,7 @@ async function loadChromeExtensions(app: HTMLElement) {
       list.append(button);
     }
   } catch {
+    if (pageSignal.aborted) return;
     list.className = "extension-empty";
     list.textContent = tr(
       "Chrome 扩展列表暂时不可用",

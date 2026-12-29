@@ -1,5 +1,5 @@
 import { tr } from "./i18n";
-import { api } from "./native";
+import { api, pageSignal, pollState } from "./native";
 import { escapeHTML as esc } from "./icons";
 
 export type Access = Record<string, string[]>;
@@ -99,7 +99,9 @@ export function bindPermissionChecks(
       }: { items: ExtensionReview[]; confirmed: boolean } = await api(
         "ui.extensions.permissions",
         params,
+        pageSignal,
       );
+      if (pageSignal.aborted) return;
       const pending = items.filter((item) => Object.keys(item.added).length);
       for (const stamp of warned)
         if (!pending.some((item) => item.stamp === stamp)) warned.delete(stamp);
@@ -145,6 +147,7 @@ export function bindPermissionChecks(
         );
       }
     } catch {
+      if (pageSignal.aborted) return;
       const panel = document.querySelector("#extension-check");
       if (panel) {
         rendered.delete(panel);
@@ -161,7 +164,7 @@ export function bindPermissionChecks(
     }
   }
 
-  document.addEventListener("click", (event) => {
+  function handleClick(event: MouseEvent) {
     const button = (event.target as Element).closest("button");
     if (!button) return;
     if (button.hasAttribute("data-check-extensions")) void check();
@@ -175,12 +178,21 @@ export function bindPermissionChecks(
           button.textContent = tr("打开失败，重试", "Open failed. Retry");
         });
     }
-  });
-  window.addEventListener("gesus:extensions-changed", () => void check());
-  window.setTimeout(() => void check(), 2000);
-  window.setInterval(() => {
-    if (!document.hidden) void check();
-  }, 60000);
+  }
+  const options = { signal: pageSignal };
+  document.addEventListener("click", handleClick, options);
+  window.addEventListener(
+    "gesus:extensions-changed",
+    () => void check(),
+    options,
+  );
+  pollState(
+    async () => {
+      if (!document.hidden) await check();
+    },
+    () => 60_000,
+    2000,
+  );
   return (next: string) => {
     const left = manager() && !next.startsWith("chrome://extensions");
     url = next;
