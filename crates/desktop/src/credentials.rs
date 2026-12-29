@@ -268,8 +268,42 @@ impl CredentialVault {
     }
 }
 
+// Only the two sync stores and their interrupted writes belong to this action.
+// Chromium's website data and the user's local plans have separate lifetimes.
+pub(crate) fn clear_sync_files(profile: &Path) -> bool {
+    let mut cleared = true;
+    for name in ["campus-credentials.json", "canvas-cache.json"] {
+        for path in [profile.join(name), profile.join(format!("{name}.tmp"))] {
+            if let Err(error) = std::fs::remove_file(path) {
+                cleared &= error.kind() == std::io::ErrorKind::NotFound;
+            }
+        }
+    }
+    cleared
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clearing_sync_keeps_unrelated_profile_data() {
+        let dir = std::env::temp_dir().join(format!("gesus-sync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        for name in [
+            "campus-credentials.json",
+            "canvas-cache.json.tmp",
+            "preferences.json",
+            "Cookies",
+        ] {
+            std::fs::write(dir.join(name), b"fixture").unwrap();
+        }
+        assert!(super::clear_sync_files(&dir));
+        assert!(super::clear_sync_files(&dir));
+        assert!(!dir.join("campus-credentials.json").exists());
+        assert!(!dir.join("canvas-cache.json.tmp").exists());
+        assert!(dir.join("preferences.json").exists() && dir.join("Cookies").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     use super::*;
     use reqwest::cookie::{CookieStore, Jar};
 

@@ -109,6 +109,69 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     "https://libseat.sjtu.edu.cn/#/ic/home",
   ];
   const current = library ? 2 : Number(lab);
+  const now = () => {
+    const d = new Date(Date.now() + 8 * 3600000);
+    return {
+      date: d.toISOString().slice(0, 10),
+      time: d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600,
+    };
+  };
+  // Only the rendered page is observable. Keep its original read time across
+  // local sorting, theme changes and unrelated DOM mutations.
+  let samplePage,
+    sampleKey,
+    sampledAt,
+    loading = false;
+  function sample(key, busy = false) {
+    if (samplePage !== location.href) {
+      samplePage = location.href;
+      sampleKey = sampledAt = undefined;
+    }
+    loading = busy;
+    if (!busy && key !== undefined && sampleKey !== key) {
+      sampleKey = key;
+      sampledAt = Date.now();
+    }
+    showSample();
+  }
+  function showSample() {
+    const el = $("snapshot");
+    if (!el) return;
+    const age = sampledAt
+      ? Math.max(0, Math.floor((Date.now() - sampledAt) / 60000))
+      : 0;
+    const stamp =
+      sampledAt &&
+      new Date(sampledAt + 8 * 3600000)
+        .toISOString()
+        .slice(0, 16)
+        .replace("T", " ");
+    const state = !navigator.onLine
+      ? t("离线，请联网后刷新", "Offline. Reconnect and refresh.")
+      : loading
+        ? t("正在读取原站…", "Reading site…")
+        : age >= 5
+          ? t(
+              "排期可能已变化，请刷新",
+              "Availability may have changed. Refresh to check.",
+            )
+          : "";
+    el.classList.toggle("warning", !navigator.onLine || age >= 5);
+    const message = [
+      location.hostname,
+      stamp &&
+        `${t("页面快照", "Page snapshot")} ${stamp} UTC+8 · ${age} ${t("分钟前", "min ago")}`,
+      state,
+      !sampledAt && !loading && t("尚无有效快照", "No verified snapshot yet"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    if (el.textContent !== message) el.textContent = message;
+  }
+  const ageTimer = setInterval(showSample, 60000);
+  signal.addEventListener("abort", () => clearInterval(ageTimer));
+  for (const event of ["online", "offline"])
+    window.addEventListener(event, showSample, { signal });
   function header() {
     const names = [
       t("会议室", "Rooms"),
@@ -120,7 +183,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       <nav>${urls.map((url, i) => `<button data-url="${i}" aria-pressed="${i === current}">${icon(["door", "flask", "library"][i])}${names[i]}</button>`).join("")}</nav>
       <div class="actions"><button id="refresh" title="${t("刷新页面", "Refresh")}">${icon("reload")}</button>
       <button class="outline" id="original">${icon("book")}${t("原版与菜单", "Original site")}</button></div>
-    </div></header>`;
+    </div><div class="wrap" id="snapshot" role="status"></div></header>`;
   }
   if (library) {
     theme();
@@ -135,6 +198,8 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       icon,
       esc,
       appearance,
+      sample,
+      now,
       signal,
     });
     window[key] = {
@@ -229,13 +294,6 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       app.inert = true;
     }
   }
-  const now = () => {
-    const d = new Date(Date.now() + 8 * 3600000);
-    return {
-      date: d.toISOString().slice(0, 10),
-      time: d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600,
-    };
-  };
   function elapsed() {
     const time = now();
     return data.date < time.date
@@ -249,13 +307,32 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     a < elapsed()
       ? [data.open, Math.min(data.close, Math.ceil(elapsed() * 4) / 4), "past"]
       : r.events.find(([start, end]) => start < b && end > a);
-  const firstFree = (r, after) => {
-    const length = s.end - s.start;
+  const firstFree = (r, after, length = s.end - s.start) => {
     for (let a = after; a + length <= data.close; a += 0.25)
       if (!hit(r, a, a + length)) return a;
   };
+  const nextStart = () => Math.max(data.open, Math.ceil(elapsed() * 4) / 4);
+  const span = () => s.end - s.start || options.minutes / 60;
+  function defaultSlot(entries) {
+    // Never move backwards from closing time to make a duration fit.
+    const length = options.minutes / 60;
+    const after = nextStart();
+    s.start = s.end = 0;
+    for (const r of entries) {
+      const first = firstFree(r, after, length);
+      if (first && (!s.start || first < s.start)) {
+        s.start = first;
+        s.end = first + length;
+        if (first === after) break;
+      }
+    }
+    const selected = lookup();
+    if (!s.start || !selected || hit(selected)) s.key = "";
+  }
+  const isFree = (r) => !!s.start && !hit(r);
   const labels = () => ({
-    selected: t("已选", "Selected"),
+    selected: t("预览", "Preview"),
+    view: t("查看", "View"),
     free: t("空闲", "Free"),
     closed: t("不可用", "Closed"),
     past: t("已过", "Past"),
@@ -303,7 +380,8 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
  </section>
  <div class="workspace"><section class="panel" aria-label="${heading}">
  <div class="filters">
- <label class="search">${icon("search")}<input type="search" id="query" placeholder="${lab ? t("搜索实验室或工位", "Search labs") : t("搜索房号或名称", "Search rooms")}" value="${esc(s.query)}"></label>
+ <label class="search">${icon("search")}<input type="search" id="query" aria-label="${lab ? t("搜索实验室或工位", "Search labs or stations") : t("搜索房号或名称", "Search rooms")}" placeholder="${lab ? t("搜索实验室或工位", "Search labs") : t("搜索房号或名称", "Search rooms")}" value="${esc(s.query)}"></label>
+ <span id="matches" role="status"></span>
  ${
    lab
      ? `<button class="outline" id="expand">${icon("expand")}${t("全部展开 / 收起", "Expand / collapse")}</button>`
@@ -313,6 +391,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
  <button id="stars" class="outline" aria-pressed="${s.stars}">${icon("star")}${t("收藏", "Saved")}</button>
  <label class="availability"><input id="free" type="checkbox" ${s.free ? "checked" : ""}><span></span>${t("只看空闲", "Free only")}<b id="count"></b></label>
  </div>
+ <div id="noSlot" role="status" hidden></div>
  <div class="scroll"><div id="axis" class="row"></div><div id="rows"></div></div>
  <footer><div id="key"></div><span class="tip">${icon("pointer")}${t("点击或拖动选时", "Click or drag to select")}</span></footer>
  </section>
@@ -324,15 +403,11 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
  <section id="roomFields">
  <label class="topic">${lab ? t("标题", "Title") : t("会议主题", "Meeting subject")}<input id="topic" placeholder="${t("可在下一步填写", "Or enter on the next page")}" ${lab ? 'maxlength="50"' : ""} value="${esc(s.topic)}"></label>
  ${lab ? `<div id="labInfo"></div>` : `<button class="link" id="frequent">${icon("users")}${t("选择常用参会人", "Frequent participants")}${icon("forward")}</button>`}</section>
- <div id="notice">${icon("info")}${t("排期来自学院网页。请在原表单核对资格、人员和审批要求后提交。", "Check eligibility, participants and approvals on the college form before submitting.")}</div>
+ <div id="notice">${icon("info")}${t("当前仅为预览。请在原站核对时间、资格与审批要求，手动提交并查看结果。", "Preview only. Check time, eligibility and approvals on the original site, then submit there and verify the result.")}</div>
  <button class="primary" id="review"></button><div id="error" role="alert"></div></div></aside></div>
  <button class="primary" id="float"></button><div id="bubble" hidden></div></main></div>`;
     const weekStart = data.index - (data.index % 7);
     const dt = new Date(data.date + "T12:00:00Z");
-    const today =
-      data.index + (Date.parse(now().date) - Date.parse(data.date)) / 86400000;
-    $("today").dataset.day = today;
-    $("today").disabled = !data.days[today];
     $("month").textContent = dt.toLocaleDateString(
       options.en ? "en-US" : "zh-CN",
       { year: "numeric", month: "long", timeZone: "UTC" },
@@ -356,6 +431,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     ]
       .map((v) => `<span><i class="${v}"></i>${labels()[v]}</span>`)
       .join("");
+    sample(signature);
     update();
   }
 
@@ -379,8 +455,8 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
           (!s.device || r.devices.includes(s.device)),
       ),
     );
-    $("count").textContent = entries.filter((r) => !hit(r)).length;
-    const show = entries.filter((r) => !s.free || !hit(r));
+    $("count").textContent = entries.filter(isFree).length;
+    const show = entries.filter((r) => !s.free || !s.start || isFree(r));
     if (!lab) return show;
     const list = [];
     const groups = data.resources.filter((r) => !r.parent);
@@ -402,7 +478,9 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
         children.length ||
         (!s.stars &&
           matches(r) &&
-          (!s.free || r.group.classList.contains("fc-icon-plus-square")))
+          (!s.free ||
+            !s.start ||
+            r.group.classList.contains("fc-icon-plus-square")))
       )
         list.push(r, ...children);
     }
@@ -412,42 +490,73 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     const id = data.resources.indexOf(r);
     if (r.group) {
       const children = data.resources.filter((c) => c.parent === r.key);
-      const count = children.filter((c) => !hit(c)).length;
+      const count = children.filter(isFree).length;
       return `<button class="group row" data-group="${id}" aria-expanded="${!!children.length}"><span>${icon(children.length ? "down" : "forward")}${esc(r.name)}</span>
   <small>${children.length ? `${count} / ${children.length} ${labels().free}` : t("展开工位", "Show stations")}</small></button>`;
     }
     const active = s.key === r.key,
-      conflict = hit(r);
-    const status = conflict ? conflict[2] : active ? "selected" : "free";
+      conflict = s.start && hit(r);
+    const status = !s.start
+      ? "view"
+      : conflict
+        ? conflict[2]
+        : active
+          ? "selected"
+          : "free";
     const info = lab
       ? parentOf(r)?.name || range(data.open, data.close)
       : meta(r);
     const label = labels();
     const block = ([a, b, type]) =>
-      `<span class="block ${type}" style="${geometry(a, b)}"><span>${type === "selected" ? range(a, b) : label[type]}</span></span>`;
+      `<span class="block ${type}" data-label="${label[type]}" style="${geometry(a, b)}"><span>${type === "selected" ? range(a, b) : label[type]}</span></span>`;
+    const description = `${esc(r.name)} · ${esc(info)} · ${label[status]}${s.start ? " " + range(s.start, s.end) : ""}`;
     return `<div class="row resource ${active ? "active" : ""} ${r.parent ? "child" : ""}">
   <div class="identity">
   <button class="star square" data-star="${id}" aria-label="${t("收藏", "Save")} ${esc(r.name)}" aria-pressed="${stars.has(r.key)}">${icon("star")}</button>
-  <button class="name" data-id="${id}" aria-pressed="${active}" title="${esc(r.name)} · ${esc(info)} · ${label[status]}">
+  <button class="name" data-id="${id}" aria-pressed="${active}" title="${description}" aria-label="${description}${r.approve ? " · " + t("需审批", "Approval required") : ""}">
   <span><strong>${esc(r.name)}</strong>${r.approve ? `<em>${t("需审批", "Approval")}</em>` : ""}</span>
   <small>${esc(info || t("容量未标明", "Capacity unknown"))}</small></button></div>
-  <div class="track" data-track="${id}" aria-label="${label[status]}">
+  <div class="track" data-track="${id}" role="img" aria-label="${[description, ...r.events.map(([a, b, type]) => range(a, b) + " " + label[type])].join(" · ")}">
   ${elapsed() > 8 ? `<span class="past-time" style="${geometry(8, elapsed())}"></span>` : ""}
-  <div class="window ${conflict ? "occupied" : ""}" style="${geometry(s.start, s.end)}">${!active && !conflict ? icon("check") + `<span>${label.free}</span>` : ""}</div>
-  ${r.events.map(block).join("")}${active && !conflict ? block([s.start, s.end, "selected"]) : ""}</div>
+  <div class="window ${conflict ? "occupied" : ""}" ${s.start ? "" : "hidden"} style="${geometry(s.start, s.end)}">${!active && !conflict ? icon("check") + `<span>${label.free}</span>` : ""}</div>
+  ${r.events.map(block).join("")}${active && isFree(r) ? block([s.start, s.end, "selected"]) : ""}</div>
   <button class="mobile ${status}" data-id="${id}">${label[status]}${icon("forward")}</button>
  </div>`;
   }
   function update() {
+    const today = todayIndex();
+    $("today").dataset.day = today;
+    $("today").disabled = !data.days[today];
     const r = lookup(),
       list = visibleRows();
+    const selection = s.start
+      ? range(s.start, s.end)
+      : t("未选时段", "No time selected");
+    const closed = nextStart() >= data.close;
+    $("matches").textContent = s.query.trim()
+      ? list.length + t(" 项结果", " results")
+      : "";
+    $("free").disabled = !s.start;
+    $("free").checked = !!s.start && s.free;
+    $("noSlot").hidden = !!s.start;
+    $("noSlot").textContent = closed
+      ? t(
+          "当天已无可选时段，请选择下一开放日。",
+          "No time left on this date. Choose the next open day.",
+        )
+      : data.resources.every((r) => r.group)
+        ? t("展开实验室查看工位空闲时段。", "Expand a lab to check free times.")
+        : t(
+            `当前资源没有连续 ${duration(span())} 的空闲时段，请调整起止时间或选择其他日期。`,
+            `No ${duration(span())} opening for the displayed resources. Adjust the times or select another day.`,
+          );
     $("hiddenSelection").hidden = !r || list.includes(r);
     const hours = Array.from(
       { length: 15 },
       (_, i) => `<b style="left:${(i * 100) / 14}%">${pad(8 + i)}</b>`,
     ).join("");
     $("axis").innerHTML =
-      `<div class="identity">${lab ? t("实验室 / 工位", "Labs") : t("会议室", "Rooms")} <span>${range(s.start, s.end)}</span></div><div class="hours">${hours}<div style="${geometry(s.start, s.end)}"></div></div>`;
+      `<div class="identity">${lab ? t("实验室 / 工位", "Labs") : t("会议室", "Rooms")} <span>${selection}</span></div><div class="hours">${hours}<div style="${geometry(s.start, s.end)}"></div></div>`;
     $("rows").innerHTML =
       list.map(rowHTML).join("") ||
       `<div class="empty">${t("未找到匹配的资源", "No matching resources")}<button class="link" id="clear">${t("清空筛选", "Clear filters")}</button></div>`;
@@ -458,25 +567,30 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       "";
     const desc = code && !r?.parent ? title.slice(code.length) : title;
     $("summary").innerHTML =
-      `<div><span>${lab ? t("实验室预约", "Lab booking") : t("会议室预约", "Room booking")}</span><h2>${esc(code)}${r?.approve ? `<em>${t("需审批", "Approval")}</em>` : ""}</h2><strong>${esc(desc)}</strong><small>${esc(r ? meta(r) : "")}</small></div>${art()}`;
+      `<div><span>${lab ? t("实验室预览", "Lab preview") : t("会议室预览", "Room preview")}</span><h2>${esc(code)}${r?.approve ? `<em>${t("需审批", "Approval")}</em>` : ""}</h2><strong>${esc(desc)}</strong><small>${esc(r ? meta(r) : "")}</small></div>${art()}`;
     $("date").innerHTML =
-      `${icon("calendar")}<b>${data.date}</b><span>${duration(s.end - s.start)}</span>`;
+      `${icon("calendar")}<b>${data.date}</b><span>${s.start ? duration(span()) : selection}</span>`;
     const times = (a, b) =>
       Array.from(
         { length: (b - a) * 4 + 1 },
         (_, i) => `<option value="${a + i / 4}">${clock(a + i / 4)}</option>`,
       ).join("");
-    $("start").innerHTML = times(data.open, data.close - 0.25);
-    $("end").innerHTML = times(s.start + 0.25, data.close);
+    const none = '<option value="0" disabled>—</option>';
+    $("start").innerHTML = s.start
+      ? times(data.open, data.close - 0.25)
+      : none + times(nextStart(), data.close - 0.25);
+    $("start").disabled = !s.start && closed;
+    $("end").innerHTML = s.start ? times(s.start + 0.25, data.close) : none;
+    $("end").disabled = !s.start;
     $("start").value = s.start;
     $("end").value = s.end;
     $("quick").innerHTML = [0.5, 1, 1.5, 2]
       .map(
         (n) =>
-          `<button data-length="${n}" ${s.start + n > data.close ? "disabled" : ""} aria-pressed="${s.end - s.start === n}">${n < 1 ? duration(n) : n + t(" 小时", " h")}</button>`,
+          `<button data-length="${n}" ${!s.start || s.start + n > data.close ? "disabled" : ""} aria-pressed="${s.end - s.start === n}">${n < 1 ? duration(n) : n + t(" 小时", " h")}</button>`,
       )
       .join("");
-    const conflict = r && hit(r),
+    const conflict = s.start && r && hit(r),
       next = conflict && firstFree(r, s.start + 0.25);
     $("conflict").hidden = !conflict;
     $("conflict").innerHTML = conflict
@@ -485,11 +599,13 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     if (lab)
       $("labInfo").textContent =
         t("开放时间 ", "Hours ") + range(data.open, data.close);
-    $("review").disabled = !r || !!conflict || !list.includes(r) || !!waiting;
-    $("review").innerHTML = t("填写预约", "Continue") + icon("right");
+    $("review").disabled =
+      !s.start || !r || !!conflict || !list.includes(r) || waiting != null;
+    $("review").innerHTML =
+      t("前往原站填写预约", "Open original form") + icon("right");
     if ($("frequent")) $("frequent").disabled = $("review").disabled;
     $("float").innerHTML =
-      `${esc(code || title.slice(0, 10))}　${range(s.start, s.end)}<span>${t("预约详情", "Details")}${icon("right")}</span>`;
+      `${esc(code || title.slice(0, 10))}　${selection}<span>${t("预约详情", "Details")}${icon("right")}</span>`;
     $("error").textContent = "";
   }
   function selectTime(a, b, clipped = false) {
@@ -519,11 +635,19 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     if (!day || i === data.index || waiting != null) return;
     waiting = i;
     host.setAttribute("aria-busy", "true");
+    sample(undefined, true);
     day.click();
     schedule();
   }
   function book(people) {
-    if (waiting != null || pending || $("review").disabled) return;
+    if (waiting != null || pending || !s.start || $("review").disabled) return;
+    if (!navigator.onLine) {
+      $("error").textContent = t(
+        "离线，请联网后刷新。",
+        "Offline. Reconnect and refresh.",
+      );
+      return;
+    }
     let fresh;
     try {
       fresh = site.read();
@@ -596,8 +720,8 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     if (el.id === "start")
       return selectTime(
         +el.value,
-        Math.min(data.close, +el.value + s.end - s.start),
-        +el.value + s.end - s.start > data.close,
+        Math.min(data.close, +el.value + span()),
+        +el.value + span() > data.close,
       );
     if (el.id === "end") return selectTime(s.start, +el.value);
     if (["query", "capacity", "device", "free"].includes(el.id)) {
@@ -734,7 +858,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       return [Math.min(pos, drag.from), Math.max(pos, drag.from)];
     if (!drag && edge(track, x)) return [s.start, s.end];
     const a = Math.min(pos, data.close - 0.25);
-    return [a, Math.min(a + s.end - s.start, data.close)];
+    return [a, Math.min(a + span(), data.close)];
   }
   root.addEventListener("pointerdown", (e) => {
     const track = e.target.closest(".track");
@@ -785,8 +909,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     const { track, from, edge } = drag,
       [a, b] = interval(track, e.clientX);
     s.key = resourceAt(track.dataset.track).key;
-    const clipped =
-      !edge && from === at(track, e.clientX) && b - a < s.end - s.start;
+    const clipped = !edge && from === at(track, e.clientX) && b - a < span();
     clearPointer();
     selectTime(a, b, clipped);
   });
@@ -1043,14 +1166,19 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     if (!next || (waiting != null && next.index !== waiting)) {
       failSince ||= Date.now();
       if (Date.now() - failSince < 2200) {
-        if (mode === "board") host.setAttribute("aria-busy", "true");
+        if (mode === "board") {
+          host.setAttribute("aria-busy", "true");
+          sample(undefined, true);
+        }
         timer = setTimeout(schedule, 160);
       } else if (mode === "board") openOriginal();
       return;
     }
     failSince = 0;
+    const refreshing = host.hasAttribute("aria-busy");
     host.removeAttribute("aria-busy");
     waiting = null;
+    const changedDay = data?.date !== next.date;
     data = next;
     const sig = JSON.stringify([
       data.date,
@@ -1069,19 +1197,16 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
         r.events,
       ]),
     ]);
-    if (mode === "board" && signature === sig) return;
-    signature = sig;
-    if (!s.start || s.start < data.open || s.end > data.close) {
-      const d = options.minutes / 60;
-      s.start = Math.max(
-        data.open,
-        Math.min(data.close - d, Math.ceil(elapsed() * 4) / 4),
-      );
-      s.end = Math.min(s.start + d, data.close);
+    if (mode === "board" && signature === sig) {
+      if (refreshing) sample(sig);
+      return;
     }
+    signature = sig;
     const entries = data.resources.filter((r) => !r.group);
-    if (!lookup()) {
-      const free = entries.filter((r) => !hit(r));
+    if (changedDay || !s.start || s.start < data.open || s.end > data.close)
+      defaultSlot(entries);
+    if (s.start && !lookup()) {
+      const free = entries.filter(isFree);
       s.key =
         (
           free.find((r) => stars.has(r.key)) ||
@@ -1136,16 +1261,31 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     signal,
   });
   document.addEventListener("change", schedule, { signal });
-  document.addEventListener("visibilitychange", schedule, { signal });
-  const tick = setInterval(() => {
+  function todayIndex() {
+    return (
+      data.index + (Date.parse(now().date) - Date.parse(data.date)) / 86400000
+    );
+  }
+  function refreshClock() {
+    if (document.hidden) return;
+    showSample();
     if (
       mode === "board" &&
-      !document.hidden &&
       !drag &&
-      data.date <= now().date
+      (data.date <= now().date ||
+        Number($("today").dataset.day) !== todayIndex())
     )
       update();
-  }, 60000);
+  }
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      refreshClock();
+      schedule();
+    },
+    { signal },
+  );
+  const tick = setInterval(refreshClock, 60000);
   window[key] = {
     update(next) {
       if (options.free !== next.free) s.free = next.free;

@@ -38,6 +38,19 @@
   padding: 16px 0;
   flex-wrap: wrap;
 }
+#hours {
+  padding: 10px 14px;
+  border-radius: var(--action-radius);
+  margin-bottom: 14px;
+  background: var(--card);
+}
+#hours.warning {
+  border: 1px solid;
+}
+#seat-count {
+  font-size: 13px;
+  color: var(--muted);
+}
 .lib-links {
   margin-left: auto;
   gap: 4px;
@@ -107,7 +120,7 @@
 .lib-tip,
 #seat-choice small,
 .lib-empty {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   font-weight: 450;
 }
@@ -333,6 +346,10 @@
   overflow-wrap: anywhere;
   line-height: 1.4;
 }
+#seat-choice:empty,
+#states:empty {
+  display: none;
+}
 #seat-choice .primary {
   width: auto;
   flex: none;
@@ -422,5 +439,24 @@
   }
   .lib-zone-head {
     flex-wrap: wrap;
+  }
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  #seat-list {
+    grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  }
+  #seat-list [data-kind] {
+    flex-direction: column;
+    padding: 5px;
+    gap: 2px;
+    min-height: 48px;
+    font-size: 14px;
+  }
+  #seat-list [data-kind]::after {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    font-weight: normal;
   }
 }

@@ -73,6 +73,12 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
     });
     if (!r.ok) throw Error("本机浏览器连接失败");
     const v = await r.json();
+    if (
+      v.error &&
+      ["campus.query", "dining.query"].includes(method) &&
+      ["timeout", "offline", "needs_login"].includes(v.status)
+    )
+      throw Error(v.status);
     if (v.error)
       throw Error(
         typeof v.error === "string" ? v.error : JSON.stringify(v.error),

@@ -112,6 +112,7 @@ impl Engine {
                 Some(LoginPage::Checking) => "checking",
                 _ => "waiting",
             },
+            "revision": self.vault.revision,
             "cookie_count": count,
             "saved_at": self.vault.saved_at
         })
@@ -349,6 +350,15 @@ impl Engine {
                     self.apply_canvas_cookies(&verified);
                 } else {
                     self.apply_canvas_cookies(&cookies);
+                }
+                // A different Canvas owner also invalidates the other
+                // dashboard reads even if the cookies have not rotated.
+                if self.canvas.source["user_id"]
+                    .as_str()
+                    .is_some_and(|previous| previous != user_id)
+                {
+                    self.vault.revision += 1;
+                    self.canvas_generation = self.vault.revision;
                 }
                 self.canvas.authenticated(&user_id, name);
                 if self.canvas.data.is_null() {

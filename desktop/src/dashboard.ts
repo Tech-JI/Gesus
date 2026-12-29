@@ -46,7 +46,7 @@ export function upcomingView(day: string, personal: CanvasEvent[]) {
         const days = Math.round(
           (Date.parse(e.day) - Date.parse(day)) / 86400000,
         );
-        return `<button ${e.url ? `data-open="${esc(e.url)}"` : `data-event-day="${esc(e.day < day ? day : e.day)}"`}><time>${e.day.slice(5).replace("-", "/")}</time><span data-user-content>${esc(e.title)}<small>${e.source}</small></span><b>${days > 0 ? days + " 天后" : days === 0 ? "今天" : "进行中"}</b></button>`;
+        return `<button title="${esc(e.title)}" ${e.url ? `data-open="${esc(e.url)}"` : `data-event-day="${esc(e.day < day ? day : e.day)}"`}><time>${e.day.slice(5).replace("-", "/")}</time><span data-user-content>${esc(e.title)}<small>${e.source}</small></span><b>${days > 0 ? days + " 天后" : days === 0 ? "今天" : "进行中"}</b></button>`;
       })
       .join("") || '<p class="micro">暂时没有近期安排</p>'
   }</div><button class="textbutton section-link" data-route="calendar">全部日程 →</button>`;

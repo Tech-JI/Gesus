@@ -14,6 +14,7 @@ async function injection(name, globals = {}) {
 test("Injected page functions remain valid expressions after formatting", async () => {
   for (const file of [
     "canvas/canvas",
+    "canvas/first-view",
     "canvas/dashboard",
     "canvas/grades",
     "reader",
@@ -23,6 +24,7 @@ test("Injected page functions remain valid expressions after formatting", async 
     "media/media",
     "media/frames",
     "quick-login",
+    "status",
   ]) {
     assert.equal(
       typeof (await injection("addons/" + file + ".js")),

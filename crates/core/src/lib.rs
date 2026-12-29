@@ -179,6 +179,15 @@ impl CanvasDesign {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum McpBrowserAccess {
+    #[default]
+    Tabs,
+    Read,
+    Control,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -210,6 +219,8 @@ pub struct Preferences {
     pub quick_links: Vec<String>,
     pub restore_tabs: bool,
     pub mcp_enabled: bool,
+    pub mcp_browser_access: McpBrowserAccess,
+    pub mcp_campus_access: bool,
     pub auto_update_check: bool,
     pub campus_consent: Option<bool>,
     pub canvas_auto_sync: bool,
@@ -381,6 +392,8 @@ impl Default for Preferences {
             .collect(),
             restore_tabs: false,
             mcp_enabled: false,
+            mcp_browser_access: McpBrowserAccess::Tabs,
+            mcp_campus_access: false,
             auto_update_check: true,
             campus_consent: None,
             canvas_auto_sync: true,
@@ -484,7 +497,12 @@ impl Preferences {
             ) && buttons.insert(v.clone())
         });
         if !matches!(self.search_engine.as_str(), "bing" | "google" | "baidu") {
-            self.search_engine = "bing".into();
+            self.search_suggestions = false;
+            // An invalid saved template must not redirect searches to a
+            // different provider or prevent the user from opening settings.
+            if custom_search(&self.search_engine).is_none() {
+                self.search_engine.clear();
+            }
         }
         if !["zh-CN", "en-US"].contains(&self.language.as_str()) {
             self.language = "zh-CN".into();
@@ -758,16 +776,44 @@ pub fn normalize_url(value: &str, search: &str) -> Result<String> {
     search_url(s, search)
 }
 
+// Keep this grammar in sync with customSearch in desktop/src/suggestions.ts.
+// Accept one query key and a literal %s. No credentials, fixed parameters,
+// fragments, escapes or placeholders in the authority or path.
+fn custom_search(template: &str) -> Option<(Url, &str)> {
+    if template.len() > 2048 {
+        return None;
+    }
+    let (base, key) = template.strip_suffix("=%s")?.split_once('?')?;
+    let endpoint = base.strip_prefix("https://")?;
+    if endpoint.starts_with('/')
+        || !endpoint
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".:~/_-[]".contains(&b))
+        || key.is_empty()
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+        || !allowed_url(base)
+    {
+        return None;
+    }
+    Some((Url::parse(base).ok()?, key))
+}
+
+pub fn valid_search_engine(engine: &str) -> bool {
+    matches!(engine, "bing" | "google" | "baidu") || custom_search(engine).is_some()
+}
+
 /// Selections and suggested terms must always be searched, even if they look like URLs.
 pub fn search_url(s: &str, search: &str) -> Result<String> {
-    let base = match search {
-        "google" => "https://www.google.com/search",
-        "baidu" => "https://www.baidu.com/s",
-        _ => "https://www.bing.com/search",
+    let (mut u, key) = match search {
+        "google" => (Url::parse("https://www.google.com/search")?, "q"),
+        "baidu" => (Url::parse("https://www.baidu.com/s")?, "wd"),
+        "bing" => (Url::parse("https://www.bing.com/search")?, "q"),
+        _ => custom_search(search)
+            .context("请先在设置中选择有效的搜索引擎 / Choose a valid search engine in Settings")?,
     };
-    let mut u = Url::parse(base)?;
-    u.query_pairs_mut()
-        .append_pair(if search == "baidu" { "wd" } else { "q" }, s);
+    u.query_pairs_mut().append_pair(key, s);
     Ok(u.into())
 }
 pub fn is_campus_url(s: &str) -> bool {
@@ -904,6 +950,48 @@ mod tests {
             .starts_with("https://www.bing.com/search?q="));
     }
     #[test]
+    fn custom_search_is_explicit_and_never_uses_builtin_suggestions() {
+        let template = "https://search.example.org/lookup?term=%s";
+        let mut prefs = Preferences {
+            search_engine: template.into(),
+            search_suggestions: true,
+            ..Default::default()
+        };
+        prefs.validate().unwrap();
+        assert!(!prefs.search_suggestions);
+        assert_eq!(prefs.search_engine, template);
+        assert_eq!(
+            normalize_url("课程 & x=1#2", template).unwrap(),
+            "https://search.example.org/lookup?term=%E8%AF%BE%E7%A8%8B+%26+x%3D1%232"
+        );
+        // Text selected in a context menu is always a query, even a URL.
+        assert_eq!(
+            search_url("https://example.org/", "https://search.test?q=%s").unwrap(),
+            "https://search.test/?q=https%3A%2F%2Fexample.org%2F"
+        );
+        for invalid in [
+            "custom",
+            "http://example.org/?q=%s",
+            "https://me@example.org/?q=%s",
+            "https://example.org/?x=fixed&q=%s",
+            "https://example.org/?q=%s&x=%s",
+            "https://example.org/?q=%s#ref",
+            "https://example.org/%s?q=%s",
+            "https://example.org/?=%s",
+            "https://example.org/?q=prefix%s",
+            "https:///example.org/?q=%s",
+            "https://tab:1/?q=%s",
+        ] {
+            assert!(!valid_search_engine(invalid), "{invalid}");
+            assert!(search_url("private", invalid).is_err());
+            prefs.search_engine = invalid.into();
+            prefs.search_suggestions = true;
+            prefs.validate().unwrap();
+            assert!(!prefs.search_suggestions);
+            assert!(normalize_url("private", &prefs.search_engine).is_err());
+        }
+    }
+    #[test]
     fn domain_matching_is_not_a_substring() {
         assert!(is_campus_url("https://oc.sjtu.edu.cn/"));
         assert!(!is_campus_url("https://sjtu.edu.cn.attacker.test/"));
@@ -973,6 +1061,8 @@ mod tests {
         assert_eq!(p.widgets[0].width, 3);
         assert_eq!(p.widgets[0].height, 5);
         assert!(!p.mcp_enabled);
+        assert_eq!(p.mcp_browser_access, McpBrowserAccess::Tabs);
+        assert!(!p.mcp_campus_access);
     }
     #[test]
     fn session_flags_follow_valid_urls_and_support_legacy_profiles() {

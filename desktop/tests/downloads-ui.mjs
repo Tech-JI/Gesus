@@ -89,6 +89,21 @@ export async function downloadsUI(browser, url, dir) {
     assert.deepEqual(await page.locator("#address").boundingBox(), idleAddress);
     assert.equal(await button.innerText(), "37%");
     await shot("download-active");
+    file.received = file.total;
+    await update();
+    await button.locator("strong").filter({ hasText: "100%" }).waitFor();
+    assert.match(await button.getAttribute("title"), /正在保存文件/);
+    assert.match(
+      await page.locator(".download-card p").first().innerText(),
+      /正在保存文件/,
+    );
+    assert.equal(
+      await page.locator('[data-id="a"][data-download="open"]').count(),
+      0,
+    );
+    file.received = 3 * 1048576;
+    await update();
+    await button.locator("strong").filter({ hasText: "37%" }).waitFor();
     await button.click();
     const panel = page.frameLocator("#preview-popup");
     await panel.locator(".file-title strong").waitFor();
@@ -137,6 +152,7 @@ export async function downloadsUI(browser, url, dir) {
       in_progress: false,
       complete: true,
       received: second.total,
+      path: "/tmp/gesus-fixture/video.mp4",
     });
     file.paused = true;
     await update();
@@ -146,10 +162,50 @@ export async function downloadsUI(browser, url, dir) {
       paused: false,
       in_progress: false,
       interrupted: true,
+      reason: 21,
+      retryable: true,
     });
     await update();
     await mode("error");
     assert(await button.locator(".download-error").isVisible());
+    assert.equal(await page.locator(".download-path").innerText(), second.path);
+    assert.match(
+      await page
+        .locator(".download-card[data-file-state=info] p")
+        .first()
+        .innerText(),
+      /网络超时/,
+    );
+    const retry = page.locator('[data-download="retry"][data-id="a"]');
+    const hint = page.getByText("请在此窗口打开原网站后重试。");
+    await hint.waitFor();
+    assert.equal(await retry.count(), 0);
+    state.tabs.push({ id: 2, url: "https://example.org/", title: "Example" });
+    await update();
+    await retry.waitFor();
+    assert.equal(await hint.count(), 0);
+    state.tabs.pop();
+    await update();
+    await hint.waitFor();
+    assert.equal(await retry.count(), 0);
+    file.reason = 11;
+    file.retryable = false;
+    await update();
+    await hint.waitFor({ state: "detached" });
+    assert.equal(await retry.count(), 0);
+    assert.match(
+      await page
+        .locator(".download-card[data-file-state=info] p")
+        .first()
+        .innerText(),
+      /勿打开/,
+    );
+    second.missing = true;
+    await update();
+    await page
+      .locator(".download-card p")
+      .filter({ hasText: "文件不存在" })
+      .waitFor();
     const fast = { ...old, id: "instant", name: "meeting-notes.pdf" };
     state.downloads.push(fast);
     await update();

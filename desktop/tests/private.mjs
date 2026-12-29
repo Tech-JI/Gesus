@@ -84,6 +84,7 @@ async function start(privateMode, link) {
         ...process.env,
         TMPDIR: dir,
         GESUS_PRIVATE_LANGUAGE: "en-US",
+        GESUS_PRIVATE_SEARCH: "https://search.example.org/find?term=%s",
         LD_LIBRARY_PATH: dirname(bin),
         GESUS_PROFILE: profile,
       },
@@ -202,7 +203,11 @@ try {
   assert.equal(state.prefs.notes, "");
   assert.equal(state.prefs.mcp_enabled, false);
   assert.equal(state.auth.cookie_count, 0);
-  assert.equal(await shell.locator("#content").innerHTML(), "");
+  assert.match(
+    await shell.locator(".private-start").innerText(),
+    /Files you download remain on disk/,
+  );
+  assert.equal(await shell.locator("#content [data-widget]").count(), 0);
   assert.equal(await shell.locator("#address").inputValue(), "");
   assert.equal(await shell.locator("#bookmark-button").isVisible(), false);
   assert.equal(await shell.locator("#addons-button").isVisible(), false);
@@ -212,6 +217,10 @@ try {
   assert.equal(state.prefs.booking_library, false);
   assert.equal(state.prefs.web_reader.mode, "off");
   assert.equal(state.prefs.search_suggestions, false);
+  assert.equal(
+    state.prefs.search_engine,
+    "https://search.example.org/find?term=%s",
+  );
   assert.equal((await api("ui.suggest", { query: "test" })).status, 403);
   assert.equal((await api("appearance.photo")).status, 403);
   await shell.locator("#address").fill("bin");
@@ -221,7 +230,7 @@ try {
   assert.equal((await api("ui.popup.open", { kind: "addons" })).status, 403);
   await shell.screenshot({ path: join(shots, "private-window.png") });
   await shell.locator("[data-action=privacy-info]").click();
-  await shell.locator(".private-info").waitFor();
+  await shell.locator("dialog .private-info").waitFor();
   await shell.screenshot({ path: join(shots, "private-info.png") });
   await shell.keyboard.press("Escape");
   const panel = await menu(first);
@@ -238,7 +247,11 @@ try {
   assert.equal(await shell.locator("[data-settings-open]").count(), 0);
   await shell.locator("#toolbar [data-route=home]").click();
   await shell.locator('#content[data-route="home"]').waitFor();
-  assert.equal(await shell.locator("#content").innerHTML(), "");
+  assert.match(
+    await shell.locator(".private-start").innerText(),
+    /Files you download remain on disk/,
+  );
+  assert.equal(await shell.locator("#content [data-widget]").count(), 0);
   for (const method of [
     "auth.open",
     "canvas.source",
@@ -296,7 +309,11 @@ try {
     "new blank tab",
   );
   await shell.locator('#content[data-route="home"]').waitFor();
-  assert.equal(await shell.locator("#content").innerHTML(), "");
+  assert.match(
+    await shell.locator(".private-start").innerText(),
+    /Files you download remain on disk/,
+  );
+  assert.equal(await shell.locator("#content [data-widget]").count(), 0);
   const snapshot = await api("state");
   assert.deepEqual(snapshot.recently_closed, []);
   for (const k of ["history", "saved_tabs", "bookmarks"])

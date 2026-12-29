@@ -257,6 +257,23 @@ try {
   prefs.toolbar.edge = "bottom";
   prefs.mcp_enabled = true;
   assert((await api("preferences.save", prefs)).ok);
+  assert.equal(prefs.mcp_browser_access, "tabs");
+  assert((await api("browser.tabs", { action: "list" }, true)).tabs.length > 0);
+  assert((await api("browser.snapshot", { tab_id: tab }, true)).error);
+  assert((await api("campus.services", {}, true)).error);
+  assert(
+    (await api("preferences.patch", { mcp_browser_access: "read" })).prefs,
+  );
+  assert(
+    (await api("browser.navigate", { action: "stop", tab_id: tab }, true))
+      .error,
+  );
+  assert((await api("browser.tabs", { action: "create" }, true)).error);
+  assert(
+    (await api("state")).events.some(
+      (e) => e.denied && e.method === "browser.navigate",
+    ),
+  );
   const localState = await api("state");
   assert.equal(localState.prefs.release_repository, "Tech-JI/Gesus");
   assert.equal(await realpath(localState.profile_dir), await realpath(profile));
@@ -350,6 +367,10 @@ try {
     JSON.parse(mcpSnapResponse.result.content[0].text)
   ).result;
   assert.equal(mcpSnap.title, "Native browser test");
+  assert(
+    (await api("preferences.patch", { mcp_browser_access: "control" })).prefs,
+  );
+  assert((await api("campus.services", {}, true)).error);
   const mcpInput = mcpSnap.elements.find((e) => e.tag === "input");
   const typed = await rpc("tools/call", {
     name: "browser.act",

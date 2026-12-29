@@ -66,9 +66,12 @@ impl Slot {
                 return value.clone();
             }
         }
-        let result = fetch();
+        let mut result = fetch();
         if result["result"].is_object() && result.get("error").is_none() {
-            *previous = Some((day(now()), result.clone()));
+            // Keep the original read time when another window reuses this response.
+            let checked = now();
+            result["checked"] = Value::from(checked * 1000);
+            *previous = Some((day(checked), result.clone()));
         }
         result
     }
@@ -84,7 +87,8 @@ mod tests {
         let mut args = json!({"service":"schedule","year":2026,"term":3});
         let first = cache.slot(1, &args).unwrap();
         let saved = json!({"result":{"classes":[]}});
-        first.read(false, || saved.clone());
+        let saved = first.read(false, || saved);
+        assert!(saved["checked"].as_u64().unwrap() > 0);
         assert_eq!(
             cache.slot(1, &args).unwrap().read(false, || panic!()),
             saved

@@ -190,7 +190,10 @@ try {
   await api("preferences.save", prefs);
   const denied = await api("canvas.source", {}, true);
   assert(denied.error);
+  assert((await api("campus.query", { service: "canvas" }, true)).error);
+  await api("preferences.patch", { mcp_campus_access: true });
   const query = await api("campus.query", { service: "canvas" }, true);
+  assert(!query.error);
   assert(!JSON.stringify(query).includes("OFFLINE_SECRET"));
   const cached = await readFile(join(profile, "canvas-cache.json"), "utf8");
   assert(cached.includes("OFFLINE_SECRET"));
@@ -274,6 +277,48 @@ try {
       value.campus.canvas.data.assignments.length === 2
     );
   }, "account switch clears previous personal cache");
+  // Inspect the first script in a real CEF document, before any load event.
+  // The test origin handles sync and this page serves all site requests locally.
+  const overview = await until(
+    () => ctx.pages().find((p) => p.url() === origin + "/"),
+    "second Canvas tab",
+  );
+  await overview.route("https://oc.sjtu.edu.cn/**", (route) =>
+    route.request().isNavigationRequest()
+      ? route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><script>
+            window.initialScheme = getComputedStyle(document.documentElement).colorScheme;
+          </script><main id="dashboard">Original</main>`,
+        })
+      : route.fulfill({ status: 200, json: [] }),
+  );
+  for (const theme of ["dark", "light"]) {
+    const changed = await api("preferences.patch", {
+      theme,
+      canvas_plus: true,
+      canvas_theme: true,
+      canvas_dashboard: true,
+    });
+    assert(changed.ok, changed.error);
+    await overview.goto("https://oc.sjtu.edu.cn/dashboard");
+    assert.equal(await overview.evaluate(() => window.initialScheme), theme);
+    await overview.waitForFunction(
+      () =>
+        !window[Symbol.for("gesus.canvas.first-view")] &&
+        !!window[Symbol.for("gesus.canvas.theme")],
+      undefined,
+      { timeout: 5000 },
+    );
+  }
+  await api("preferences.patch", { canvas_plus: false });
+  await overview.goto("https://oc.sjtu.edu.cn/dashboard");
+  assert.equal(await overview.evaluate(() => window.initialScheme), "normal");
+  await overview.locator("#dashboard").waitFor({ timeout: 1000 });
+  await api("preferences.patch", { canvas_plus: true, theme: "light" });
+  await api("preferences.patch", { theme: "dark" });
+  await overview.goto("https://oc.sjtu.edu.cn/");
+  assert.equal(await overview.evaluate(() => window.initialScheme), "dark");
   await api("browser.tabs", { action: "close", tab_id: switched });
   await stop();
   await launch();

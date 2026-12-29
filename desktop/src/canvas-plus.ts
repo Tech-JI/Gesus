@@ -37,11 +37,12 @@ export function canvasPlus(p: Preferences, url: string) {
       ["compact", "紧凑色条", "Compact"],
     ])}
     ${toggle("search", tr("课程搜索", "Course search"))}
-    ${select("grades", tr("卡片成绩", "Card grades"), [
+    ${select("grades", tr("总览成绩与反馈", "Dashboard grades and feedback"), [
       ["always", "有成绩时显示", "When available"],
       ["hover", "悬停或聚焦时", "On hover or focus"],
       ["hidden", "隐藏", "Hidden"],
     ])}
+    <p class="micro">${tr("隐藏时也收起总览的最近反馈。原版 Canvas 仍显示原站内容。", "Hidden also conceals recent feedback on the dashboard. Original Canvas follows the site’s own display settings.")}</p>
     ${toggle("card_tasks", tr("卡片下方显示待交作业", "Upcoming work on cards"))}
     <h2>${tr("待办计划", "Planner")}</h2>
     ${toggle("course_plan", tr("显示本课待办", "Show course tasks"), tr("仅在课程首页、作业、测验和成绩页显示，点击展开。", "Expand the task list on Home, Assignments, Quizzes and Grades."))}

@@ -555,6 +555,14 @@ export async function addonsUI(browser, url, dir) {
   await school.reload();
   await school.locator(".notice").filter({ hasText: "无法读取课程" }).waitFor();
   assert(await school.locator("#dashboard").isVisible());
+  assert.match(
+    await school.locator(".course-read.warning").innerText(),
+    /登录状态与访问权限/,
+  );
+  unavailable = false;
+  await school.locator(".refresh").click();
+  await school.locator(".grid article").first().waitFor();
+  assert.equal(await school.locator(".course-read.warning").count(), 0);
   await school.close();
 
   const check = async (site, path, html, expected = 1) => {

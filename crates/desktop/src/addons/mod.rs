@@ -1,6 +1,8 @@
 use super::*;
 use reqwest::Url;
+pub(super) mod prepaint;
 mod reader;
+mod status;
 
 fn login_site(url: &Url) -> Option<&'static str> {
     if url.scheme() != "https"
@@ -146,6 +148,7 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
         booking(frame, &url, p, None);
         reader::apply(frame, &url, p, None);
         let Some(site) = login_site(&url) else { return };
+        prepaint::release_if_disabled(frame, &url, p);
         if p.quick_login && p.quick_login_sites.iter().any(|s| s == site) {
             run(
                 frame,
@@ -162,9 +165,12 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
 }
 
 impl Engine {
-    pub(super) fn refresh_canvas_addons(&self) {
+    pub(super) fn refresh_canvas_addons(&mut self) {
         if self.bridge.private {
             return;
+        }
+        for id in self.tabs.keys().copied().collect::<Vec<_>>() {
+            self.sync_canvas_style(id);
         }
         for frame in self
             .tabs
@@ -181,7 +187,7 @@ impl Engine {
         }
     }
 
-    pub(super) fn update_addons(&self, previous: &Preferences) {
+    pub(super) fn update_addons(&mut self, previous: &Preferences) {
         if self.bridge.private {
             return;
         }
@@ -208,6 +214,7 @@ impl Engine {
         {
             self.refresh_canvas_addons();
         }
+        let p = &self.prefs;
         let refresh_booking = p.booking_plus != previous.booking_plus
             || p.booking_rooms != previous.booking_rooms
             || p.booking_labs != previous.booking_labs

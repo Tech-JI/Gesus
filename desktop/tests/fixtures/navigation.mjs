@@ -240,7 +240,7 @@ export async function onlineSuggestions({ api, until, shell }) {
     action: "create",
     url: "gc://settings/startup",
   });
-  const option = shell.locator("[data-pref=search_suggestions]");
+  const option = shell.locator("#content [data-pref=search_suggestions]");
   const address = shell.locator("#address");
   const menu = shell.locator("#address-results");
   await option.waitFor({ timeout: 5000 });
@@ -290,6 +290,31 @@ export async function onlineSuggestions({ api, until, shell }) {
       async () => !(await api("state")).prefs.search_suggestions,
       "online disabled",
     );
+    await option.check();
+    const provider = "https://search.example.org/find?term=%s";
+    const selector = shell.locator("#search-engine");
+    const previous = await selector.inputValue();
+    await selector.selectOption("custom");
+    await shell.locator("#search-template").fill(provider);
+    await shell.locator("#custom-search button").click();
+    await until(async () => {
+      const { prefs } = await api("state");
+      return prefs.search_engine === provider && !prefs.search_suggestions;
+    }, "custom search disables online suggestions");
+    await shell
+      .locator("#custom-search bdi")
+      .filter({ hasText: "search.example.org" })
+      .waitFor({ timeout: 3000 });
+    await address.fill("study schedule");
+    await shell.waitForTimeout(270);
+    assert.deepEqual(calls, ["campus", "library"]);
+    assert.match(await menu.innerText(), /search\.example\.org/);
+    await address.press("Escape");
+    await selector.selectOption(previous);
+    await until(async () => {
+      const { prefs } = await api("state");
+      return prefs.search_engine === previous && !prefs.search_suggestions;
+    }, "switching back keeps suggestions disabled");
   } finally {
     delayed.resolve();
     await shell.unroute("**/api", intercept);

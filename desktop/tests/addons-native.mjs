@@ -198,6 +198,12 @@ try {
       "extension list",
     );
     await list.locator('[data-cmd="media"]').waitFor({ timeout: 5000 });
+    await list
+      .locator('[data-addon="media_tools"][data-status="loaded"]')
+      .waitFor({ timeout: 4000 });
+    await list
+      .locator('[data-addon="canvas_plus"][data-status="outside"]')
+      .waitFor({ timeout: 4000 });
     assert.equal((await api("state")).active, tab);
     assert.equal(await list.locator('[data-cmd="extensions"]').count(), 1);
     await list.locator(".extension-list").evaluate((el) => {
@@ -418,6 +424,21 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   );
   await api("preferences.patch", { media_tools: true });
   await page.waitForFunction(() => !!window[Symbol.for("gesus.resources")]);
+  const addonStatus = async (key, value) =>
+    wait(
+      async () =>
+        (await api("ui.addons.status", { tab_id: tab })).result?.[key] ===
+        value,
+      key + " " + value,
+    );
+  await addonStatus("media_tools", "loaded");
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("gesus:stop-media")),
+  );
+  await addonStatus("media_tools", "missing");
+  await api("preferences.patch", { media_tools: false });
+  await api("preferences.patch", { media_tools: true });
+  await addonStatus("media_tools", "loaded");
   const scanned = await api("ui.media", {
     tab_id: tab,
     revision: rev,
@@ -484,10 +505,13 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await page
       .getByRole("button", { name: "selected" })
       .waitFor({ timeout: 5000 });
+    await addonStatus("quick_login", "selected");
   }
   await page.goto("https://oc.sjtu.edu.cn/courses/42/grades");
   await page.locator("#gesus-grades summary").click({ timeout: 5000 });
   await page.locator("#gesus-grades .bands").waitFor({ timeout: 5000 });
+  await addonStatus("canvas_plus", "loaded");
+  await addonStatus("quick_login", "off");
   assert((await page.locator(".bands").innerText()).includes("89.06%"));
   await api("preferences.patch", { theme: "dark" });
   await page.waitForFunction(

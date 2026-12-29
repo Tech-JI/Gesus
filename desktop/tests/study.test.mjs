@@ -1,3 +1,4 @@
+import { lessonLabel } from "../src/lesson-time.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { audit, offHours, overlaps, semester, weekSet } from "../src/study.ts";
@@ -36,4 +37,11 @@ test("dining period takes precedence over old rates; no row of midnight zeros", 
   assert(offHours([{ rate: 16, isOpen: 1 }], { scheduleStatus: 0 }));
   assert(!offHours(halls, { scheduleStatus: 1 }));
   assert(!offHours([{ rate: 12, isOpen: 1 }]));
+});
+test("timetable clock labels use supported SJTU periods only", () => {
+  assert.equal(lessonLabel("1-2"), "08:00–09:40");
+  assert.equal(lessonLabel("3-4"), "10:00–11:40");
+  assert.equal(lessonLabel("11-13"), "18:00–20:20");
+  for (const period of ["13", "14", "0", "4-2", "TBA"])
+    assert.equal(lessonLabel(period), "");
 });

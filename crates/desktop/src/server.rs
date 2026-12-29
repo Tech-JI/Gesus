@@ -296,12 +296,12 @@ pub(crate) fn read_dining(id: Option<u64>) -> Value {
     if id.is_some_and(|id| !(100..=800).contains(&id) || id % 100 != 0) {
         return json!({"error":"食堂编号无效"});
     }
-    let result = (|| -> Result<Value, ()> {
+    let result = (|| -> Result<Value, &'static str> {
         let client = reqwest::blocking::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(8))
             .build()
-            .map_err(|_| ())?;
+            .map_err(|_| "unavailable")?;
         let endpoint = id
             .map(|id| format!("sub?id={id}"))
             .unwrap_or_else(|| "main".into());
@@ -310,30 +310,40 @@ pub(crate) fn read_dining(id: Option<u64>) -> Value {
                 "https://campuslife.sjtu.edu.cn/api/jczs/{endpoint}"
             ))
             .send()
-            .map_err(|_| ())?;
+            .map_err(|e| {
+                if e.is_timeout() {
+                    "timeout"
+                } else if e.is_connect() {
+                    "offline"
+                } else {
+                    "unavailable"
+                }
+            })?;
         if !r.status().is_success() {
-            return Err(());
+            return Err("unavailable");
         }
         let mut text = String::new();
         r.take(2_097_153)
             .read_to_string(&mut text)
-            .map_err(|_| ())?;
+            .map_err(|_| "unavailable")?;
         if text.len() > 2_097_152 {
-            return Err(());
+            return Err("unavailable");
         }
-        let data: Value = serde_json::from_str(&text).map_err(|_| ())?;
+        let data: Value = serde_json::from_str(&text).map_err(|_| "unavailable")?;
         if data["code"] != 0 {
-            return Err(());
+            return Err("unavailable");
         }
         let result = if id.is_none() {
-            json!(data["data"].as_array().ok_or(())?.iter().filter(|h|h["campus"]=="Minhang").map(|h|json!({"id":h["id"],"name":h["name"],"isOpen":h["isOpen"],"rate":h["rate"],"note":h["note"]})).collect::<Vec<_>>())
+            json!(data["data"].as_array().ok_or("unavailable")?.iter().filter(|h|h["campus"]=="Minhang").map(|h|json!({"id":h["id"],"name":h["name"],"isOpen":h["isOpen"],"rate":h["rate"],"note":h["note"]})).collect::<Vec<_>>())
         } else {
             let d = &data["data"];
-            json!({"scheduleStatus":d["scheduleStatus"],"scheduleDesc":d["scheduleDesc"],"subs":d["subs"].as_array().ok_or(())?.iter().map(|s|json!({"name":s["name"],"isOpen":s["isOpen"],"closeDesc":s["closeDesc"],"yesterday":s["ydaRates"].as_array().map(|rates|rates.iter().take(360).map(|p|json!({"time":p["time"],"rate":p["rate"]})).collect::<Vec<_>>()),"latest":s["curRates"].as_array().and_then(|rates|rates.last())})).collect::<Vec<_>>()})
+            json!({"scheduleStatus":d["scheduleStatus"],"scheduleDesc":d["scheduleDesc"],"subs":d["subs"].as_array().ok_or("unavailable")?.iter().map(|s|json!({"name":s["name"],"isOpen":s["isOpen"],"closeDesc":s["closeDesc"],"yesterday":s["ydaRates"].as_array().map(|rates|rates.iter().take(360).map(|p|json!({"time":p["time"],"rate":p["rate"]})).collect::<Vec<_>>()),"latest":s["curRates"].as_array().and_then(|rates|rates.last())})).collect::<Vec<_>>()})
         };
         Ok(
             json!({"result":result,"checked":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64}),
         )
     })();
-    result.unwrap_or_else(|_| json!({"error":"当前无法获取食堂数据，请稍后重试。"}))
+    result.unwrap_or_else(
+        |status| json!({"error":"当前无法获取食堂数据，请稍后重试。","status":status}),
+    )
 }

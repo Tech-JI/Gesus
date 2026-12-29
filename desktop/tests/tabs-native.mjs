@@ -571,6 +571,35 @@ try {
       (await api("state", { window_id: last.window_id })).windows.length === 1,
     "surviving second window",
   );
+  const stripWindow = await waitForShell(browser, { windowId: last.window_id });
+  for (let i = 0; i < 8; i++) {
+    await api("browser.tabs", {
+      window_id: last.window_id,
+      action: "create",
+      url: "gc://home",
+    });
+  }
+  await waitForTabStrip(stripWindow, last.window_id);
+  const rows = stripWindow.locator("#tabs [data-tab]");
+  const width = (await rows.nth(2).boundingBox()).width;
+  assert(width < 224);
+  await rows.nth(2).hover();
+  const close = await rows.nth(2).locator("[data-close]").boundingBox();
+  for (let count = 8; count >= 6; count--) {
+    await stripWindow.mouse.click(
+      close.x + close.width / 2,
+      close.y + close.height / 2,
+    );
+    await rows.nth(count).waitFor({ state: "detached", timeout: 3000 });
+    assert.equal((await rows.nth(2).boundingBox()).width, width);
+  }
+  await stripWindow
+    .locator("#tabs[data-closing]")
+    .waitFor({ state: "detached", timeout: 3000 });
+  assert.equal(
+    (await api("state", { window_id: last.window_id })).tabs.length,
+    6,
+  );
   await api("window.close", { window_id: last.window_id });
   await until(() => proc.exitCode !== null, "last window exit");
   assert.equal(proc.exitCode, 0);

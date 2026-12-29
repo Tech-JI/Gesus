@@ -28,6 +28,7 @@ type Status =
   | "busy"
   | "ready";
 interface PlannerSource {
+  sourceLabel(): string;
   rounds(): Promise<Round[]>;
   preview(round: string): Promise<Preview | null>;
   section(id: string, term: string): Promise<Scheduled["meetings"]>;
@@ -142,7 +143,7 @@ export class PlannerView {
       ? `<select data-round aria-label="${t("选课轮次", "Round")}">${this.rounds.map((r) => `<option value="${esc(r.id)}" ${r.id === round.id ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select>
     <span>${!showWindow ? "" : isPreview(round) ? t("预览期", "Preview") : t("开放中", "Open")}${showWindow ? " · " : ""}${esc(round.start.slice(0, 16))} – ${esc(round.end.slice(0, 16))}</span>`
       : "";
-    return `<div class="cp-toolbar">${title}${button("retry", t("刷新", "Refresh"))}</div>`;
+    return `<div class="cp-toolbar">${title}${button("retry", t("刷新", "Refresh"))}</div>${showWindow ? `<div class="cp-boundary"><span>GC · <span data-planner-status>${esc(this.source.sourceLabel())}</span> · UTC+8</span><span>${t("预览和本机方案不会提交选课。录取、资格和候补以原站为准。", "Previews and local plans never register you. Check eligibility, waitlists and results on GC.")} <button data-open="https://coursesel.gc.sjtu.edu.cn/">${t("GC 选课", "GC registration")} ↗</button></span></div>` : ""}`;
   }
   private state(kind: Status) {
     const t = this.t;
@@ -239,7 +240,7 @@ export class PlannerView {
       const t = this.t;
       this.panel.innerHTML = `${this.toolbar()}<div class="cp-main"><section class="cp-week"></section><section class="cp-browser">
       <div class="cp-tabs">${button("catalog", t("本轮课程", "Courses"))}${button("plan", "")}</div>
-      <input type="search" data-search maxlength="100" autocomplete="off" placeholder="${t("搜索课号、课名、教师或班次", "Code, course, teacher or section")}" aria-label="${t("搜索课程", "Search courses")}">
+      <div class="cp-search"><input type="search" data-search maxlength="100" autocomplete="off" placeholder="${t("搜索课号、课名、教师或班次", "Code, course, teacher or section")}" aria-label="${t("搜索课程", "Search courses")}">${button("clear", t("清除", "Clear"))}</div>
       <div class="cp-list"></div></section></div>
       <div class="cp-mobile"></div><div class="cp-footer" aria-live="polite"></div>`;
       this.paint();
@@ -387,8 +388,10 @@ export class PlannerView {
     const list = this.panel.querySelector<HTMLElement>(".cp-list")!;
     const old = reset ? 0 : list.scrollTop;
     const showPlan = this.tab === "plan";
-    this.panel.querySelector<HTMLInputElement>("[data-search]")!.hidden =
-      showPlan;
+    const groups = showPlan ? null : this.groups();
+    this.panel.querySelector<HTMLElement>(".cp-search")!.hidden = showPlan;
+    this.panel.querySelector<HTMLButtonElement>('[data-plan="clear"]')!.hidden =
+      !this.query;
     for (const b of this.panel.querySelectorAll<HTMLButtonElement>(
       ".cp-tabs button",
     )) {
@@ -397,6 +400,7 @@ export class PlannerView {
         b.textContent =
           t("本轮课程", "Courses") +
           " · " +
+          (groups && this.query.trim() ? groups.size + "/" : "") +
           new Set(data.classes.map((x) => x.course)).size;
       if (b.dataset.plan === "plan")
         b.textContent = t("本机方案", "My plan") + " · " + this.plan.length;
@@ -422,7 +426,7 @@ export class PlannerView {
         ${other.length ? `<h3>${t("其他已有安排（含待定）", "Other GC classes, including pending")}</h3>${entries(other, false)}` : ""}`;
     } else {
       list.innerHTML =
-        [...this.groups()]
+        [...groups!]
           .map(([key, sections]) => {
             const s = sections[0]!,
               open = key === this.code;
@@ -433,7 +437,7 @@ export class PlannerView {
             return `<article class="cp-group ${open ? "cp-expanded" : ""}"><div class="cp-head">
           ${button("expand", header, `data-id="${esc(s.course)}" aria-expanded="${open}"`)}
           ${button("atlas", "Atlas " + icon("external"), `data-id="${esc(s.code)}" title="${t("Atlas 课程评价", "Atlas reviews")}" aria-label="${esc(s.code)} · ${t("Atlas 课程评价", "Atlas reviews")}"`)}
-          </div>${open ? `<div class="cp-sections">${this.compareButton(sections)}${sections.map((row) => this.sectionRow(row)).join("")}</div>` : ""}</article>`;
+          </div>${open ? `<div class="cp-sections"><small class="cp-hint">${t("人数 / 上限为读取时的记录，不代表选课资格或候补状态。", "Counts show the recorded headcount and limit. They cannot confirm eligibility or waitlist status.")}</small>${this.compareButton(sections)}${sections.map((row) => this.sectionRow(row)).join("")}</div>` : ""}</article>`;
           })
           .join("") || `<p>${t("没有匹配的课程", "No matching courses")}</p>`;
     }
@@ -522,7 +526,7 @@ export class PlannerView {
             : t("预览", "Preview");
     const capacity =
       s.limit && s.used != null
-        ? `<span class="cp-capacity">${t("人数 ", "Enrolled ")}${s.used}/${s.limit}</span>`
+        ? `<span class="cp-capacity ${s.used > s.limit ? "cp-warning" : ""}">${t("人数 ", "Count ")}${s.used}/${s.limit}${s.used > s.limit ? t(" · 超容量", " · Over capacity") : ""}</span>`
         : "";
     const overlap = row
       ? collisions(row, [
@@ -579,6 +583,8 @@ export class PlannerView {
       (_, i) =>
         `<span>${t("周" + "一二三四五六日"[i], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]!)}<small>${short(day(date, i))}</small></span>`,
     ).join("");
+    // Keep concurrent course codes legible without shrinking adjacent days.
+    const widths = Array<number>(days).fill(96);
     const body = Array.from({ length: days }, (_, i) => {
       const meetings = blocks.filter((b) => dayIndex(b.date) === i);
       return `<div class="cp-column">${meetings
@@ -586,18 +592,26 @@ export class PlannerView {
           const overlaps = meetings.filter(
             (other) => other.start < b.end && other.end > b.start,
           );
+          widths[i] = Math.max(widths[i], overlaps.length * 86);
           const type = this.already(b.section)
             ? "existing"
             : this.plan.some((x) => x.id === b.section.id)
               ? "planned"
               : "preview";
           const caption = this.caption(b.section);
-          const multi = minutes(b.end) - minutes(b.start) > 60;
+          const multi =
+            overlaps.length === 1 && minutes(b.end) - minutes(b.start) > 60;
           const courseTitle = multi
             ? esc(b.section.title)
             : esc(b.section.code);
           const desc = esc(
             [
+              type === "existing"
+                ? t("GC 已有安排", "GC calendar")
+                : type === "planned"
+                  ? t("本机方案", "Local plan")
+                  : t("预览", "Preview"),
+              b.date,
               b.section.title,
               caption,
               hm(b.start) + "–" + hm(b.end),
@@ -607,16 +621,17 @@ export class PlannerView {
               .filter(Boolean)
               .join(" · "),
           );
-          return `<div class="cp-block ${type} ${multi ? "long" : ""} ${b.conflict ? "overlap" : ""}" data-id="${esc(b.section.id)}" title="${desc}" aria-label="${desc}" style="top:${pos(b.start)}%;height:${pos(b.end) - pos(b.start)}%;left:${(100 * overlaps.indexOf(b)) / overlaps.length}%;width:${100 / overlaps.length}%">
+          return `<div role="group" tabindex="0" class="cp-block ${type} ${multi ? "long" : ""} ${b.conflict ? "overlap" : ""}" data-id="${esc(b.section.id)}" title="${desc}" aria-label="${desc}" style="top:${pos(b.start)}%;height:${pos(b.end) - pos(b.start)}%;left:${(100 * overlaps.indexOf(b)) / overlaps.length}%;width:${100 / overlaps.length}%">
         <b>${b.conflict ? "! " : ""}${courseTitle}</b><small>${multi ? esc(caption) : esc(this.title(b.section))}</small>${multi && b.room ? `<small>${esc(b.room)}</small>` : ""}</div>`;
         })
         .join("")}</div>`;
     }).join("");
+    const minWidth = widths.reduce((sum, width) => sum + width, 48);
     const scrollY = week.querySelector(".cp-scroll")?.scrollTop || 0;
     week.innerHTML = `<div class="cp-weekhead"><strong>${esc(data.term)} · ${short(date)} – ${short(day(date, days - 1))}</strong>
       <div>${button("prev", "‹", `aria-label="${t("上一周", "Previous week")}" ${date === from ? "disabled" : ""}`)}${button("next", "›", `aria-label="${t("下一周", "Next week")}" ${date === to ? "disabled" : ""}`)}</div></div>
       <div class="cp-legend"><span>${t("已有安排", "GC calendar")}</span><span>${t("本机方案", "My plan")}</span><span>${t("预览", "Preview")}</span><span>${t("冲突", "Overlap")}</span></div>
-      <div class="cp-scroll"><div class="cp-grid" style="--count:${days};--periods:${periods.length}">
+      <div class="cp-scroll"><div class="cp-grid" style="min-width:${minWidth}px;--days:${widths.map((w) => `minmax(${w}px, 1fr)`).join(" ")};--periods:${periods.length}">
        <div class="cp-dates"><span></span>${head}</div>
        <div class="cp-times"><div>${periods.map((p) => `<time style="top:${pos(p.start)}%">${hm(p.start)}</time>`).join("")}</div>${body}</div>
       </div></div>`;
@@ -647,6 +662,12 @@ export class PlannerView {
       if (candidate) {
         const inPlan = this.plan.some((x) => x.id === item.id);
         const hasOther = this.plan.some((x) => x.course === item.course);
+        const kind = this.already(item)
+          ? t("GC 已有安排", "GC calendar")
+          : inPlan
+            ? t("本机方案", "Local plan")
+            : t("预览", "Preview");
+        caption = kind + " · " + caption;
         const hits = collisions(candidate, this.selection());
         const first = hits[0];
         if (first) {
@@ -663,6 +684,20 @@ export class PlannerView {
                   "已有安排不完整，冲突待核对",
                   "Incomplete calendar, check for overlaps",
                 );
+        const dates = [
+          ...new Set(candidate.meetings.map((meeting) => meeting.date)),
+        ].sort();
+        const range =
+          dates.length > 1 ? dates[0] + " – " + dates.at(-1) : dates[0];
+        detail +=
+          " · " +
+          t(
+            `核对 GC 日历与本机方案，共 ${dates.length} 个上课日`,
+            `Checked GC and local plan across ${dates.length} class days`,
+          ) +
+          " (" +
+          esc(range) +
+          ")";
         if (
           !this.already(item) &&
           data.existing.some((x) => x.course === item.course)
@@ -677,7 +712,7 @@ export class PlannerView {
               ? t("从方案移除", "Remove")
               : hasOther
                 ? t("替换方案中的班次", "Replace in plan")
-                : t("加入方案", "Add to plan"),
+                : t("加入本机方案", "Add to local plan"),
             `class="cp-primary" data-id="${esc(item.id)}"`,
           );
       } else
@@ -750,6 +785,14 @@ export class PlannerView {
     if (["plan", "catalog", "expand", "section"].includes(action))
       this.cancelComparison();
     switch (action) {
+      case "clear": {
+        const input =
+          this.panel.querySelector<HTMLInputElement>("[data-search]")!;
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+        return;
+      }
       case "toggle":
         this.showingWeek = !this.showingWeek;
         break;

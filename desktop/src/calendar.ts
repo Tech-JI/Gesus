@@ -132,3 +132,96 @@ export function weekLabel(school: keyof typeof terms, day: string) {
       ? `${termNames[t.name]} · 第 ${t.week} 周`
       : termNames[t.name];
 }
+
+export function calendarMove(day: string, key: string) {
+  const weekday = (new Date(day + "T00:00:00Z").getUTCDay() + 6) % 7;
+  switch (key) {
+    case "ArrowLeft":
+      return addDays(day, -1);
+    case "ArrowRight":
+      return addDays(day, 1);
+    case "ArrowUp":
+      return addDays(day, -7);
+    case "ArrowDown":
+      return addDays(day, 7);
+    case "Home":
+      return addDays(day, -weekday);
+    case "End":
+      return addDays(day, 6 - weekday);
+    case "PageUp":
+    case "PageDown":
+      return shiftMonth(day.slice(0, 7), key === "PageUp" ? -1 : 1) + "-01";
+  }
+}
+
+// The installed calendar only covers this academic year. Avoid projecting
+// these dates onto unverified terms selected in the registrar's timetable.
+export function teachingWeekStart(year: number, term: number, week: number) {
+  const school = term === 16 ? "GC" : "SJTU";
+  const name = term === 3 ? "fall" : term === 12 ? "spring" : "summer";
+  const first = terms[school].find(([, t]) => t === name)?.[0];
+  if (!first || !terms[school][0][0].startsWith(year + "-") || week < 1) return;
+  const start = addDays(first, 7 * (week - 1));
+  if (termAt(school, start)?.name === name) return start;
+}
+
+// Notices are scoped to the main campus. Keep the registrar's rows intact
+// because the timetable response does not identify the teaching unit.
+export function mainCampusRule(day: string):
+  | {
+      source: string;
+      published: string;
+      week: number;
+      weekday: number;
+      resume?: string;
+    }
+  | undefined {
+  const year = day.slice(0, 4);
+  if (day >= "2027-01-18" && day <= "2027-02-16")
+    return {
+      source: "https://www.sjtu.edu.cn/tg/20261228/228852.html",
+      published: "2026-12-28",
+      week: 0,
+      weekday: 0,
+      resume: "2027-02-17",
+    };
+  if (year === "2026") {
+    const base = {
+      source: "https://www.sjtu.edu.cn/tg/20251126/217243.html",
+      published: "2025-11-26",
+    };
+    if (day === "2026-09-20") return { ...base, week: 3, weekday: 5 };
+    if (day === "2026-10-10") return { ...base, week: 4, weekday: 2 };
+    if (
+      (day >= "2026-09-25" && day <= "2026-09-27") ||
+      (day >= "2026-10-01" && day <= "2026-10-07")
+    )
+      return { ...base, week: 0, weekday: 0 };
+  }
+  if (year !== "2027") return;
+  const published = "2026-12-10";
+  const source = "https://www.sjtu.edu.cn/tg/20261210/228451.html";
+  const shifts: Record<string, number> = {
+    "2027-05-08": 1,
+    "2027-09-26": 2,
+    "2027-10-09": 3,
+  };
+  if (shifts[day])
+    return {
+      source,
+      published,
+      weekday: shifts[day],
+      week: day === "2027-05-08" ? 12 : 5,
+    };
+  if (
+    [
+      ["01-01", "01-03"],
+      ["04-03", "04-05"],
+      ["05-01", "05-05"],
+      ["06-09", "06-09"],
+      ["09-15", "09-15"],
+      ["10-01", "10-07"],
+    ].some(([a, b]) => day >= "2027-" + a && day <= "2027-" + b)
+  )
+    return { source, published, weekday: 0, week: 0 };
+}

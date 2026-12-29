@@ -1,5 +1,6 @@
 function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
   if (window !== top || location.origin !== "https://oc.sjtu.edu.cn") return;
+  window[Symbol.for("gesus.canvas.first-view")]?.();
   const design = {
     search: true,
     card_tasks: true,
@@ -90,11 +91,17 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
         },
         { capture: true, signal },
       );
-    if (!document.documentElement)
-      document.addEventListener("DOMContentLoaded", paint, {
-        once: true,
-        signal,
+    if (!document.documentElement) {
+      // Apply the palette as soon as the root appears, before the rest of
+      // the document and any slow dashboard scripts finish loading.
+      const root = new MutationObserver(() => {
+        if (!document.documentElement) return;
+        root.disconnect();
+        paint();
       });
+      root.observe(document, { childList: true });
+      signal.addEventListener("abort", () => root.disconnect());
+    }
     if (options.theme === "system")
       media.addEventListener("change", paint, { signal });
     signal.addEventListener(
@@ -190,6 +197,35 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
     mounted.push(host);
     return { el, host };
   }
+  // Keep the dashboard's own skeleton out of the handoff, including when
+  // Canvas replaces its cards after mount. Do not touch native inline styles.
+  const homeRoute = /^\/(?:dashboard\/?)?$/;
+  const safeRegion =
+    ':not(body, form, :has(form, dialog, [role="dialog"], #header, #right-side, #right-side-wrapper, #gesus-dashboard))';
+  const regions =
+    "#dashboard,#dashboard_page,#DashboardCard_Container,.ic-Dashboard";
+  const mountTimeout = 8000;
+  const curtain = new CSSStyleSheet();
+  let fallback;
+  function cover(on, timeout = 0) {
+    clearTimeout(fallback);
+    curtain.replaceSync(
+      on
+        ? `@media screen { html:not(:has(input[type=password])) :is(${regions},#dashboard_header_container)${safeRegion} {display:none!important} }`
+        : "",
+    );
+    if (on && timeout) fallback = setTimeout(() => cover(false), timeout);
+  }
+  if (options.dashboard) {
+    document.adoptedStyleSheets.push(curtain);
+    if (homeRoute.test(location.pathname)) cover(true, mountTimeout);
+    signal.addEventListener("abort", () => {
+      clearTimeout(fallback);
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== curtain,
+      );
+    });
+  }
   function mount() {
     if (signal.aborted || !document.body) return;
     const current = location.pathname;
@@ -206,7 +242,8 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
     mounted = [];
     const grades =
       options.grades && /^\/courses\/\d+\/grades(?:\/\d+)?\/?$/.test(route);
-    const home = options.dashboard && /^\/(?:dashboard\/?)?$/.test(route);
+    const home = options.dashboard && homeRoute.test(route);
+    if (options.dashboard) cover(home, mountTimeout);
     const courseId =
       options.dashboard &&
       design.course_plan &&
@@ -218,16 +255,19 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
     const life = active.signal;
     const common = { say, icon, esc, signal: life, en: options.en };
     // Some Canvas views mount after DOMContentLoaded. Wait only for missing
-    // mount points, and keep the native page visible until data is ready.
+    // mount points. The dashboard handles fallback if the API isn't ready.
     let timer, frame;
-    const until = Date.now() + 8000;
+    const until = Date.now() + mountTimeout;
     function attach() {
       if (life.aborted) return;
+      if (home && document.querySelector("input[type=password]")) {
+        cover(false);
+        return;
+      }
       const findTarget = () =>
         home
-          ? document.querySelector(
-              "#dashboard,#dashboard_page,#DashboardCard_Container,.ic-Dashboard",
-            ) || document.querySelector("#content")
+          ? document.querySelector(`:is(${regions})${safeRegion}`) ||
+            document.querySelector("#content")
           : document.querySelector(
               "#content, #grades_summary, #grade-summary-content, main",
             );
@@ -268,6 +308,7 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
       if (board) insert(board.host);
       const plan = make("plan", life);
       const dock = () => {
+        watchSidebar?.();
         const side =
           document.querySelector("#right-side") ||
           document.querySelector("#right-side-wrapper");
@@ -289,9 +330,10 @@ function canvasTools(options, gradeScale, dashboard, css, palette, siteCss) {
         else if (parent) parent.append(plan.host);
         else insert(plan.host);
       };
-      dashboard({
+      const watchSidebar = dashboard({
         ...common,
         ...board,
+        cover,
         plan,
         design,
         watch: (fn) => {

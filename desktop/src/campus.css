@@ -508,39 +508,144 @@
     user-select: none;
   }
 }
+dialog:has(.week-detail) {
+  width: min(1000px, 96vw);
+}
+.week-scroll {
+  overflow: auto;
+  max-height: 52vh;
+  margin: 12px 0 18px;
+  scroll-padding-block-start: 56px;
+  scroll-padding-inline-start: 120px;
+}
 .week-matrix {
-  display: grid;
-  grid-template-columns: 2em repeat(7, minmax(0, 1fr));
-  gap: 2px;
-  margin: 10px 0 18px;
-  font-size: 11px;
+  width: 100%;
+  min-width: 770px;
+  table-layout: fixed;
+  border-spacing: 3px;
+  line-height: 1.3;
+  font-size: 13px;
 }
-.week-matrix > * {
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 22px;
-  padding: 4px 2px;
-  line-height: 1.25;
-  border-radius: 4px;
+.week-matrix th {
+  background: var(--bg);
+  padding: 4px;
+  font-weight: 600;
+  position: sticky;
 }
-.week-matrix time,
-.week-matrix b {
+.week-matrix th:first-child {
+  width: 110px;
+  left: 0;
+  z-index: 1;
+}
+.week-matrix thead th {
+  top: 0;
+  z-index: 2;
+}
+.week-matrix thead th:first-child {
+  z-index: 3;
+}
+.week-matrix small {
+  display: block;
   color: var(--muted);
+  font-size: 12px;
 }
-.week-matrix .free {
+.week-matrix td {
+  text-align: center;
+  border-radius: 5px;
+  border: 1px solid var(--edge);
   background: var(--card);
 }
 .week-matrix .registered {
   background: var(--soft);
-  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--edge));
+}
+.week-matrix .registered .textbutton {
+  width: 100%;
+  min-height: 36px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .week-detail .study-line:first-child {
   position: sticky;
-  top: -25px;
+  top: -22px;
   background: var(--bg);
-  z-index: 2;
+  z-index: 4;
+}
+.week-detail .study-line .textbutton,
+.week-detail .slot,
+.week-detail .slot .textbutton {
+  min-height: 36px;
+  font-size: 14px;
+}
+.week-detail .study-line [aria-pressed="true"] {
+  background: var(--soft);
+  border-bottom: 2px solid currentColor;
+}
+.week-detail :is(.micro, .slot time, .slot small),
+.week-notice {
+  font-size: 12px;
+}
+.week-detail .slot {
+  scroll-margin-block: 95px;
+}
+.week-detail .slot:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--soft);
+}
+.week-strip button[aria-pressed="true"] small {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.week-strip button:focus-visible,
+.week-matrix .registered button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+@media (prefers-contrast: more) {
+  .week-detail :is(.micro, small, .slot time),
+  .study .slot :is(time, small) {
+    color: var(--ink);
+  }
+}
+@media (forced-colors: active) {
+  .week-strip button[aria-pressed="true"],
+  .week-detail button[aria-pressed="true"],
+  .week-matrix td.registered {
+    border: 2px solid Highlight;
+  }
+  .week-strip i {
+    border-bottom: 3px solid ButtonText;
+  }
+  .week-strip button:focus-visible,
+  .week-matrix .registered button:focus-visible,
+  .week-detail .slot:focus {
+    outline-offset: -4px;
+  }
+}
+.week-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 8px;
+}
+.week-notice .textbutton,
+.study-list .calendar-source .textbutton {
+  font-size: 12px;
+  min-height: 30px;
+  text-align: left;
+}
+@media (max-width: 560px) {
+  .week-detail .slot {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .week-detail .slot div {
+    min-width: min(100%, 140px);
+  }
 }
 .credit-rules {
   font-size: 12px;
@@ -572,12 +677,21 @@
   padding: 7px 12px;
 }
 @media (max-width: 670px) {
-  .week-matrix {
-    font-size: 10px;
-  }
   .credit-report summary span {
     float: none;
     display: block;
     margin-top: 3px;
   }
+}
+
+.credit-report .course-line span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.credit-widget .study-line,
+.credit-report .study-line {
+  flex-wrap: wrap;
+}
+.credit-widget .study-line button {
+  min-height: 24px;
 }

@@ -317,3 +317,17 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+.canvas-preview[data-cover="course"] .cp-card .cp-cover {
+  background:
+    linear-gradient(142deg, transparent 48%, #184758 49% 69%, transparent 70%) 0
+      100% / 100% 60% no-repeat,
+    linear-gradient(32deg, #41767c 40%, transparent 41%) 0 100% / 100% 70%
+      no-repeat,
+    radial-gradient(circle at 62% 35%, #fee09d 0 9%, transparent 10%),
+    linear-gradient(170deg, #7eafd3, #cfe5ed);
+}
+.canvas-preview[data-cover="course"] .cp-card:last-child .cp-cover {
+  background:
+    repeating-linear-gradient(122deg, #18284c55 0 8%, transparent 9% 13%),
+    linear-gradient(55deg, #485889, #ae97bc);
+}

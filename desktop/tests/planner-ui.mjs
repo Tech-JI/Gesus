@@ -56,7 +56,7 @@ export async function plannerUI(browser, url, dir) {
     teacherName: i === 3 ? "晏老师" : "黄老师",
     professionLimit: 0,
     maxNum: "90",
-    studentNum: 90,
+    studentNum: i === 2 ? 91 : 90,
     totalCredit: 3,
     token: String(i).repeat(64),
   }));
@@ -209,6 +209,9 @@ export async function plannerUI(browser, url, dir) {
     const receipt = await start.innerText();
     assert(receipt.includes("中国的周边外交") && receipt.includes("HIS1020J"));
     assert(!receipt.includes("ECE2800J"));
+    assert.match(receipt, /GC.*录取/s);
+    assert.match(receipt, /不含本机方案/);
+    assert.match(receipt, /14:00/);
     await page.screenshot({ path: join(dir, "planner-enrolled.png") });
     const cached = lookups.length;
     await page.locator("[data-planner-open]").click();
@@ -217,10 +220,25 @@ export async function plannerUI(browser, url, dir) {
     assert((await single.innerText()).includes("单班"));
     assert(!(await single.innerText()).includes("PhilosophySP2027"));
     await page.screenshot({ path: join(dir, "planner-sections.png") });
+    assert.match(
+      await page.locator(".cp-boundary").innerText(),
+      /不会提交选课/,
+    );
+    await page.locator("[data-search]").fill("nonexistent");
+    assert.match(await page.locator(".cp-tabs").innerText(), /0\/2/);
+    assert.match(await page.locator(".cp-list").innerText(), /没有匹配/);
+    await act("clear");
+    assert.equal(await page.locator("[data-search]").inputValue(), "");
     await page.locator("[data-search]").fill("AI1201");
+    assert.match(await page.locator(".cp-tabs").innerText(), /1\/2/);
     assert.equal(lookups.length, cached);
     await act("expand", "a");
     assert.equal(lookups.includes("calendar"), false);
+    assert.match(
+      await page.locator(".cp-capacity.cp-warning").innerText(),
+      /91\/90.*超容量/,
+    );
+    assert.match(await page.locator(".cp-hint").innerText(), /选课资格或候补/);
     await act("compare");
     await page
       .locator('[data-plan="section"][data-id="class3"]')
@@ -230,7 +248,11 @@ export async function plannerUI(browser, url, dir) {
     await page.locator("[data-search]").fill("");
     await act("section", "class2");
     await page.locator(".cp-block.overlap").first().waitFor();
-    assert((await page.locator(".cp-footer").innerText()).includes("2/4"));
+    const preview = await page.locator(".cp-footer").innerText();
+    assert.match(preview, /2\/4/);
+    assert.match(preview, /预览/);
+    assert.match(preview, /2 个上课日.*2027-02-17.*2027-02-24/);
+    assert.equal(prefs.course_plans?.[scope], undefined);
     await page.screenshot({ path: join(dir, "planner-week.png") });
     mode = "busy";
     await act("retry");
@@ -245,6 +267,7 @@ export async function plannerUI(browser, url, dir) {
     await act("next");
     await act("jump");
     await act("add");
+    assert.match(await page.locator(".cp-footer").innerText(), /本机方案/);
     assert.equal(lookups.length, before);
     await act("section", "class3");
     await page

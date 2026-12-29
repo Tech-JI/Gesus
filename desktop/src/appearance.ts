@@ -98,7 +98,7 @@ export function themeEditor() {
       <label class="upload-photo">${icon("image")}<span>${tr("选择图片", "Choose image")}</span><input id="theme-photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
       <button class="iconbutton" data-remove-photo title="${tr("移除图片", "Remove image")}" aria-label="${tr("移除图片", "Remove image")}">${icon("trash")}</button>
     </div>
-    <label class="share-photo"><input type="checkbox" id="canvas-photo"><span>${tr("允许 Canvas 网页读取并显示这张图片", "Allow Canvas pages to read and display this image")}</span></label>
+    <label class="share-photo"><input type="checkbox" id="canvas-photo"><span>${tr("允许 oc.sjtu.edu.cn 上的 Canvas 网页读取并显示当前图片。更换图片后需重新授权。", "Allow Canvas pages at oc.sjtu.edu.cn to read and display this image. A new image needs separate permission.")}</span></label>
     </div>
   </aside>`;
 }

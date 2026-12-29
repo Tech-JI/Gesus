@@ -102,11 +102,19 @@ export function updateDashboard(
   for (const card of root.querySelectorAll<HTMLElement>(
     ".widget-grid > [data-widget]",
   )) {
-    const id = card.dataset.widget!;
-    const key = JSON.stringify([locale(), dependencies(id)]);
-    if (inputs.get(card) === key) continue;
-    const body = card.querySelector<HTMLElement>(".widget-body")!;
-    paintWidget(body, renderWidget(id));
-    inputs.set(card, key);
+    updateWidget(card, dependencies, renderWidget);
   }
+}
+
+export function updateWidget(
+  card: HTMLElement,
+  dependencies: (id: string) => unknown,
+  renderWidget: (id: string) => string,
+) {
+  const id = card.dataset.widget!;
+  const key = JSON.stringify([locale(), dependencies(id)]);
+  if (inputs.get(card) === key) return;
+  const body = card.querySelector<HTMLElement>(".widget-body")!;
+  paintWidget(body, renderWidget(id));
+  inputs.set(card, key);
 }

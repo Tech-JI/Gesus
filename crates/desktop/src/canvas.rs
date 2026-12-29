@@ -98,6 +98,12 @@ impl CanvasAdapter {
             path,
         }
     }
+    pub fn reload(&mut self, profile: &std::path::Path, enabled: bool) {
+        // A worker may still be normalizing the previous consent period.
+        let revision = self.revision + 1;
+        *self = Self::load(profile, enabled);
+        self.revision = revision;
+    }
     pub fn meta(&self) -> Value {
         json!({"status":self.status,"message":self.message,"revision":self.revision,"subscribed":self.source["feed_url"].is_string(),"ics_updated_at":self.source["ics_updated_at"],"api_updated_at":self.source["api_updated_at"],"warnings":self.source["warnings"],"range":self.source["range"]})
     }
@@ -242,6 +248,16 @@ impl CanvasAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn toggling_consent_retires_earlier_canvas_workers() {
+        let folder = std::env::temp_dir().join(format!("gc-canvas-cache-{}", uuid::Uuid::new_v4()));
+        let mut adapter = CanvasAdapter::load(&folder, true);
+        adapter.revision = 10;
+        adapter.reload(&folder, false);
+        assert_eq!(adapter.revision, 11);
+        adapter.reload(&folder, true);
+        assert_eq!(adapter.revision, 12);
+    }
     #[test]
     fn only_a_completed_canvas_navigation_can_start_sync() {
         let callback = format!("{}/login/oauth2/callback", origin());

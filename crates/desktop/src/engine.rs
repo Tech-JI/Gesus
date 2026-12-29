@@ -25,6 +25,8 @@ use mac_content::ContentLayer;
 type ContentLayer = OverlayController;
 #[path = "crx.rs"]
 mod crx;
+#[path = "extension_permissions.rs"]
+mod extension_permissions;
 #[path = "native_tools.rs"]
 mod native_tools;
 #[path = "navigation.rs"]
@@ -53,6 +55,7 @@ struct Tab {
     view: Option<BrowserView>,
     overlay: Option<ContentLayer>,
     observer: Option<Registration>,
+    prepaint: Option<addons::prepaint::Script>,
     loading: bool,
     back: bool,
     forward: bool,
@@ -185,6 +188,24 @@ fn now() -> u64 {
 }
 fn strarg<'a>(v: &'a Json, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
+}
+// External tools use an explicit allowlist. New internal methods must opt in.
+fn mcp_permitted(p: &Preferences, method: &str, params: &Json) -> bool {
+    use gesus_core::McpBrowserAccess::{Control, Tabs};
+    match method {
+        "browser.tabs" => match strarg(params, "action") {
+            "" | "list" => true,
+            "create" | "activate" | "close" | "restore" | "reorder" | "detach" | "move" | "pin"
+            | "mute" | "duplicate" => p.mcp_browser_access == Control,
+            _ => false,
+        },
+        "browser.navigate" | "browser.act" => p.mcp_browser_access == Control,
+        "browser.snapshot" | "browser.wait" | "browser.source" | "browser.resources"
+        | "browser.resource" | "browser.screenshot" => p.mcp_browser_access != Tabs,
+        "browser.files" => p.mcp_browser_access != Tabs && strarg(params, "action") == "downloads",
+        "campus.services" | "campus.query" | "campus.refresh" => p.mcp_campus_access,
+        _ => false,
+    }
 }
 // SetBounds and Show can trigger synchronous layout.
 fn update_layer(layer: &ContentLayer, visible: bool, bounds: &Rect) -> bool {
@@ -544,6 +565,7 @@ impl Engine {
                 view: None,
                 overlay: None,
                 observer: None,
+                prepaint: None,
                 loading: false,
                 back: false,
                 forward: false,
@@ -657,6 +679,7 @@ impl Engine {
             let view = self.extensions_view.clone().ok_or("扩展视图尚未初始化")?;
             let old = self.tabs.get_mut(&id).unwrap();
             old.observer = None;
+            old.prepaint = None;
             if let Some(controller) = old.overlay.take() {
                 if controller.is_valid() != 0 {
                     controller.destroy();
@@ -711,7 +734,10 @@ impl Engine {
         if !gesus_core::allowed_url(url) {
             return Err("只允许 HTTP 与 HTTPS 网页".into());
         }
+        tab.loading = true;
+        tab.title.clear();
         if let Some(frame) = tab.browser().and_then(|b| b.main_frame()) {
+            self.sync_canvas_style(id);
             frame.load_url(Some(&CefString::from(url)));
         } else {
             let mut client = BrowserClient::new();
@@ -738,6 +764,7 @@ impl Engine {
             let tab = self.tabs.get_mut(&id).unwrap();
             tab.view = Some(view);
             tab.overlay = Some(controller);
+            self.sync_canvas_style(id);
         }
         self.visibility();
         Ok(())
@@ -765,8 +792,7 @@ impl Engine {
             let _ = reply.send(json!({"error":"请先选择一个真实网页标签"}));
             return;
         };
-        // Attach the internal DevTools observer only when an automation command
-        // needs it. Each tab releases its own registration when it closes.
+        // Page tools and the Canvas first-paint hook share one observer per tab.
         if let Some(tab) = self.tabs.get_mut(&id) {
             if tab.observer.is_none() {
                 let mut observer = DevObserver::new();
@@ -836,14 +862,17 @@ impl Engine {
                 let _ = c.reply.send(json!({"error":"MCP 已关闭"}));
                 return;
             }
-            if !c.method.starts_with("browser.") && !c.method.starts_with("campus.") {
-                let _ = c.reply.send(json!({"error":"该方法未向外部客户端开放"}));
-                return;
-            }
+            let permitted = mcp_permitted(&self.prefs, &c.method, &c.params);
             self.events
-                .push(json!({"time":now(),"method":c.method,"tab_id":id}));
+                .push(json!({"time":now(),"method":c.method,"tab_id":id,"denied":!permitted}));
             if self.events.len() > 100 {
                 self.events.remove(0);
+            }
+            if !permitted {
+                let _ = c
+                    .reply
+                    .send(json!({"error":"MCP 权限不足 / Not allowed by MCP access settings"}));
+                return;
             }
         }
         if !self.campus_enabled()
@@ -1307,7 +1336,7 @@ impl Engine {
                     .filter(|t| id == self.active && gesus_core::allowed_url(&t.url))
                     .and_then(|t| Some((t.browser()?, t.url.clone())))
                 {
-                    navigation::save_as(&browser, &url);
+                    navigation::save_as(&browser, &url, true);
                 } else {
                     result = json!({"error":"请打开要保存的网页"});
                 }
@@ -1343,6 +1372,10 @@ impl Engine {
                     result = json!({"error":"当前页面尚未就绪，无法打开开发者工具"});
                 }
             }
+            "ui.addons.status" if !c.external && !self.bridge.private => {
+                self.addon_status(id, c.reply);
+                return;
+            }
             "ui.extensions.import" if !c.external => {
                 let id = strarg(&c.params, "id");
                 self.close_popup();
@@ -1376,6 +1409,10 @@ impl Engine {
             }
             "ui.extensions.list" if !c.external => {
                 self.list_extensions(c.reply);
+                return;
+            }
+            "ui.extensions.permissions" if !c.external && !self.bridge.private => {
+                self.extension_permissions(c.params, c.reply);
                 return;
             }
             "ui.extensions.open" if !c.external => {
@@ -1505,7 +1542,7 @@ impl Engine {
                     result = json!({"error":error});
                 } else if allow {
                     if previous != Some(true) {
-                        self.canvas = CanvasAdapter::load(&self.bridge.profile, true);
+                        self.canvas.reload(&self.bridge.profile, true);
                         if !self.canvas.data.is_null() {
                             self.campus["canvas"] =
                                 json!({"data":self.canvas.data,"updated_at":self.canvas.revision});
@@ -1516,11 +1553,17 @@ impl Engine {
                 } else {
                     self.close_auxiliary();
                     self.capture = None;
-                    self.canvas = CanvasAdapter::load(&self.bridge.profile, false);
+                    self.canvas.reload(&self.bridge.profile, false);
                     self.campus = json!({});
-                    self.vault = CredentialVault::empty(&self.bridge.profile);
+                    self.vault.cookies.clear();
+                    self.vault.saved_at = None;
+                    self.vault.revision += 1;
                     self.planner = Default::default();
                     self.dashboard_cache = Default::default();
+                    if c.params["clear_cache"] == true {
+                        result["cleared"] =
+                            json!(crate::credentials::clear_sync_files(&self.bridge.profile));
+                    }
                 }
                 if self.prefs.campus_consent != previous {
                     self.dismiss_addon_panels();
@@ -2020,6 +2063,7 @@ wrap_browser_view_delegate! {
                             view: Some(view.clone()),
                             overlay: Some(controller),
                             observer: None,
+                            prepaint: None,
                             loading: false,
                             back: false,
                             forward: false,
@@ -2032,6 +2076,7 @@ wrap_browser_view_delegate! {
                             download_opener,
                         },
                     );
+                    e.sync_canvas_style(id);
                     e.active = id;
                     e.visibility();
                 });
@@ -2343,9 +2388,17 @@ impl Engine {
             .or_else(|| (!suggested.is_empty()).then_some(suggested.as_str()))
             .or_else(|| previous.as_ref()?.get("name")?.as_str())
             .unwrap_or("download");
+        let url = CefString::from(&item.url()).to_string();
+        let reason = item.interrupt_reason();
+        let retryable = item.is_interrupted() != 0
+            && ui::retryable_download(
+                &CefString::from(&item.original_url()).to_string(),
+                &url,
+                reason,
+            );
         let row = json!({
             "id":id, "name":name, "path":path,
-            "url": ui::download_source(&CefString::from(&item.url()).to_string()),
+            "url": ui::download_source(&url), "reason":reason.get_raw(), "retryable":retryable,
             "received":item.received_bytes(), "total":item.total_bytes(),
             "speed":item.current_speed(), "percent":item.percent_complete(),
             "complete":complete, "canceled":item.is_canceled()!=0,
@@ -2469,9 +2522,9 @@ wrap_download_handler! {
             let mut path = String::new();
             let mut ask = true;
             with_engine(|e| {
-                let explicit = navigation::consume_save(browser.as_deref(), item);
                 let id = e.download_id(browser.as_deref(), item.id());
-                let suggested = name.map(|n| n.to_string()).unwrap_or_else(|| "download".into());
+                let mut suggested = name.map(|n| n.to_string()).unwrap_or_else(|| "download".into());
+                let explicit = navigation::consume_save(browser.as_deref(), item, &mut suggested);
                 let directory = &e.prefs.download_directory;
                 ask = explicit || e.prefs.ask_download_location || std::fs::create_dir_all(directory).is_err();
                 let reserved = e.download_paths.values().cloned().collect();

@@ -1,5 +1,5 @@
 import { icon } from "./icons";
-import { t } from "./i18n";
+import { t, tr } from "./i18n";
 import type { BrowserState } from "./types";
 
 type Files = BrowserState["downloads"];
@@ -14,7 +14,10 @@ export function transferStatus(d: File) {
   if (d.complete) return t("下载完成");
   if (d.canceled) return t("已取消");
   if (d.interrupted) return t("下载中断");
-  return t(d.paused ? "已暂停" : "正在下载");
+  if (d.paused) return t("已暂停");
+  if (d.in_progress && d.total > 0 && d.received >= d.total)
+    return tr("正在保存文件", "Saving file");
+  return t("正在下载");
 }
 
 export function downloadIndicator(button: HTMLElement) {
@@ -77,7 +80,14 @@ export function downloadIndicator(button: HTMLElement) {
         : percent === null
           ? "pending"
           : "active";
-    const title = transferStatus(current) + (count > 1 ? " × " + count : "");
+    const title =
+      count > 1
+        ? (percent === 100
+            ? transferStatus(current)
+            : t(current.paused ? "已暂停" : "正在下载")) +
+          " × " +
+          count
+        : transferStatus(current);
     const progress = percent === null ? "" : percent + "%";
     const displayName =
       count > 1 ? active.map((f) => f.name).join(", ") : current.name;

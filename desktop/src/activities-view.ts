@@ -4,6 +4,8 @@ import {
   type Activity,
   type Interests,
 } from "./activities";
+import { paintSources } from "./sync-status";
+import { campusSession, canReadCampus } from "./campus-account";
 import { paintWidget } from "./dashboard-render";
 import { WidgetData, minute } from "./widget-data";
 import { api } from "./native";
@@ -71,7 +73,7 @@ function dates(v?: string | null) {
 }
 function rows(p: Interests, full = false) {
   if (!feed)
-    return busy
+    return events.busy
       ? tr("读取近期活动…", "Loading events…")
       : tr("活动暂不可用", "Events unavailable");
   const list = recommend(feed.items, p, Date.now());
@@ -95,30 +97,10 @@ function rows(p: Interests, full = false) {
     `<p class="micro">${tr("近期无匹配活动，试试放宽筛选条件。", "No matches. Try broader preferences.")}</p>`
   }</div>${feed.partial ? tr("仅显示已加载的活动", "Partial list") : ""}`;
 }
-function userKey(s: BrowserState) {
-  return JSON.stringify([
-    s.campus?.canvas?.data.user_id,
-    !!s.auth?.cookie_count,
-    s.prefs.campus_consent,
-    s.auth?.login_open,
-    s.auth?.status === "signing_in",
-    s.auth?.status === "signed_out",
-  ]);
-}
-function signed(s: BrowserState) {
-  return (
-    s.native &&
-    !s.private &&
-    s.prefs.campus_consent === true &&
-    s.auth?.cookie_count &&
-    s.auth.status !== "signing_in" &&
-    s.auth.status !== "signed_out"
-  );
-}
 export function activityBody(s: BrowserState, p: Preferences) {
-  if (!signed(s) || session !== userKey(s))
+  if (!session || session !== campusSession(s))
     return `<div class="campus-state">${tr("近期活动与劳动教育成绩", "Events and labor education")}${s.native ? button("login", tr("登录 jAccount", "Sign in")) : tr(" · 桌面版", " · Desktop app")}</div>`;
-  return `<section class="activity-card">${report ? `<button data-action="activity-report">${chart(report)}<span>${tr("成绩单", "Transcript")} →</span></button>` : `<small>${busy ? tr("读取劳动学时…", "Loading hours…") : tr("成绩单暂不可用", "Transcript unavailable")}</small>`}
+  return `<section class="activity-card">${report ? `<button data-action="activity-report">${chart(report)}<span>${tr("成绩单", "Transcript")} →</span></button>` : `<small>${hours.busy ? tr("读取劳动学时…", "Loading hours…") : tr("成绩单暂不可用", "Transcript unavailable")}</small>`}
  ${rows(p.activity_filters)}<div class="activity-actions">${button("list", tr("近期活动", "Browse events") + " ↗")}${failed ? button("login", tr("重新登录", "Sign in")) : ""}${button("refresh", busy ? tr("更新中…", "Loading…") : tr("刷新", "Refresh"))}</div></section>`;
 }
 type Host = {
@@ -129,7 +111,22 @@ type Host = {
   login: () => Promise<void>;
 };
 let host: Host;
+export function activitySources() {
+  paintSources(
+    "activities",
+    [
+      { name: tr("活动", "Events"), ...events, partial: feed?.partial },
+      { name: tr("二课成绩单", "Transcript"), ...hours },
+    ],
+    tr(
+      "交大活动列表每 15 分钟刷新。劳动学时为二课成绩单每日总览中的官方合计，分布按记录分类，报名请到原站。",
+      "SJTU events refresh every 15 minutes. The daily transcript supplies total labor hours. Categories sum individual records. Register on the official site.",
+    ),
+    canReadCampus(host.state()) ? "" : tr("请登录", "Sign in"),
+  );
+}
 function paint() {
+  activitySources();
   const body = document.querySelector<HTMLElement>(
     '[data-widget="activities"] .widget-body',
   );
@@ -137,7 +134,7 @@ function paint() {
 }
 export function syncActivity(force = false) {
   const s = host.state(),
-    key = userKey(s);
+    key = campusSession(s);
   if (key !== session) {
     ticket++;
     session = key;
@@ -146,24 +143,22 @@ export function syncActivity(force = false) {
     events = new WidgetData<NonNullable<typeof feed>>();
     hours = new WidgetData<Report>();
     paintAt = 0;
-    if (
-      document.querySelector(
-        "dialog[open] :is(.activity-report,.activity-browse)",
+    document
+      .querySelector<HTMLDialogElement>(
+        "dialog[open]:has(.activity-report,.activity-browse)",
       )
-    )
-      document.querySelector("dialog")?.close();
+      ?.close();
     paint();
   }
   if (
-    !signed(s) ||
-    s.auth?.login_open ||
+    !key ||
     document.hidden ||
     busy ||
     !document.querySelector('[data-widget="activities"]')
   )
     return;
   const read = async (service: string) =>
-    (await api("campus.query", { service, force })).result;
+    api("campus.query", { service, force });
   const tasks = [
     events.load(() => read("activities"), 15 * minute, force),
     hours.load(() => read("second_class"), "daily", force),
@@ -177,16 +172,17 @@ export function syncActivity(force = false) {
   }
   const seq = ++ticket;
   busy = true;
-  if ((!report && !feed) || force) paint();
-  void Promise.all(tasks).then(() => {
-    if (seq !== ticket || key !== userKey(host.state())) return;
-    busy = false;
-    failed = events.failed || hours.failed;
-    report = hours.value;
-    feed = events.value;
-    paintAt = Date.now() + minute;
-    paint();
-  });
+  paint();
+  for (const task of tasks)
+    void task?.then(() => {
+      if (seq !== ticket || key !== campusSession(host.state())) return;
+      busy = events.busy || hours.busy;
+      failed = events.failed || hours.failed;
+      report = hours.value;
+      feed = events.value;
+      paintAt = Date.now() + minute;
+      paint();
+    });
 }
 export function installActivity(options: Host) {
   host = options;

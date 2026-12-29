@@ -5,7 +5,92 @@ export function setLanguage(value: string) {
   language = value === "en-US" ? value : "zh-CN";
   document.documentElement.lang = language;
 }
+
+// Campus deadlines use Shanghai civil time. History and the browser clock
+// follow the device, independently of the interface language.
+export function timeFormat(
+  zone: "campus" | "device",
+  options: Intl.DateTimeFormatOptions = {},
+) {
+  return new Intl.DateTimeFormat(locale(), {
+    ...options,
+    timeZone: zone === "campus" ? "Asia/Shanghai" : undefined,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+
 const en: Record<string, string> = {
+  "龙宾楼 / LONGBIN HALL": "LONGBIN HALL",
+  组件宽度: "Widget width",
+  添加待办: "Add task",
+  删除待办: "Delete task",
+  新待办: "New task",
+  双校历: "Calendar",
+  新标签页: "New tab",
+  高级接口: "Advanced",
+  "正在同步 Canvas 日历与待办…": "Syncing Canvas calendar and tasks…",
+  已开始后台同步: "Background sync started",
+  "Canvas 同步完成": "Canvas sync complete",
+  "Canvas 数据解析超时": "Canvas data processing timed out",
+  "Canvas 解析器未能启动": "Could not start the Canvas parser",
+  "当前无法连接学校，正在显示本机缓存。":
+    "Cannot reach the campus services. Showing cached data.",
+  "ICS 暂时无法刷新": "Could not refresh the ICS calendar",
+  "ICS 暂时无法刷新，日历沿用上次本机缓存。":
+    "Could not refresh the ICS calendar. Showing the last cached calendar.",
+  "尚未发现个人 ICS 订阅": "No personal ICS subscription found",
+  任务完成状态暂时不可用: "Task completion status is unavailable",
+  最近反馈暂时不可用: "Recent feedback is unavailable",
+  "ICS 解析失败，已保留任务 API 数据。":
+    "Could not read the ICS calendar. Tasks from the API are still available.",
+  "已跳过过密的重复日程。": "Skipped events that repeat too frequently.",
+  "日程较多，仅显示当前日期前后一年内前 2000 项。":
+    "Showing up to 2,000 events within one year before or after today.",
+  "部分重复日程已限制展开数量。":
+    "Some recurring events have fewer occurrences displayed.",
+  "部分日程格式或时区无法识别，已跳过。":
+    "Skipped events with unrecognized formats or time zones.",
+  请先允许校园服务使用本机登录会话:
+    "Allow campus services to use this device’s session first.",
+  请在已打开的登录窗口中完成验证:
+    "Complete verification in the open sign-in window.",
+  无法创建新的登录会话: "Could not start a new sign-in session",
+  无法保存校园会话: "Could not save your campus session",
+  "无法保存 Canvas 缓存": "Could not save the Canvas cache",
+  "无法写入 Canvas 缓存": "Could not write to the Canvas cache",
+  "无法编码 Canvas 缓存": "Could not encode the Canvas cache",
+  本机浏览器连接失败: "Could not connect to the local browser",
+  "请在桌面应用中使用此功能，网页模式只预览本机布局":
+    "Use the desktop app for this feature. The web preview only shows your local layout.",
+  文件夹名称重复或无效: "Invalid or duplicate folder name",
+  "文件夹名称重复或无效，最多 100 个文件夹":
+    "Check the folder name. Names must be unique. Up to 100 folders are allowed.",
+  文件夹不存在: "Folder not found",
+  没有可恢复的标签页: "No tabs to reopen",
+  标签页不存在: "Tab not found",
+  标签顺序无效: "Invalid tab order",
+  标签已关闭: "Tab closed",
+  无法打开文件或目录: "Could not open file or folder",
+  文件或目录不可用: "File or folder unavailable",
+  无法保存下载记录: "Could not save download history",
+  下载尚未完成: "Download in progress",
+  此下载已结束或浏览器已重启: "This download ended or the browser restarted.",
+  "请打开原网站重新下载此文件。":
+    "Open the original website to download this file again.",
+  "只允许 HTTP 与 HTTPS 网页": "Only HTTP and HTTPS pages are supported.",
+  "当前页面尚未就绪，无法打印": "The page is not ready to print.",
+  "当前页面尚未就绪，无法打开开发者工具":
+    "The page is not ready for developer tools.",
+  请打开要保存的网页: "Open a web page to save it.",
+  布局文件格式不正确: "Invalid layout file",
+  布局文件过大: "Layout file too large",
+  布局已导入: "Layout imported",
+  本机配置过大: "Local preferences are too large",
+  "请先设置发布仓库，格式为 owner/repository":
+    "Set a release repository in owner/repository format.",
+  发布版本缺失: "Release version missing",
   "Atlas 选课社区": "Atlas",
   "拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。":
     "Drag a title to move, drop in the red box to remove, or drag an edge to resize. Esc cancels.",
@@ -484,7 +569,9 @@ const en: Record<string, string> = {
 export function t(value: string) {
   if (language !== "en-US") return value;
   if (Object.hasOwn(en, value)) return en[value];
+  if (value.startsWith("Error: ")) return t(value.slice(7));
   return value
+    .replace(/^更新检查失败：(.+)$/, "Update check failed. $1")
     .replace(/^(\d+) 项完成，共 (\d+) 项$/, "$1 complete out of $2")
     .replace(/^(.+) 分，满分 (.+) 分$/, "$1 of $2 points")
     .replace(/^(\d{4}) 年 (\d{1,2}) 月$/, (_, y, m) =>
