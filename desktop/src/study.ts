@@ -1,3 +1,4 @@
+import { periodBounds } from "./lesson-time.ts";
 export type ClassSlot = {
   title: string;
   code: string;
@@ -6,9 +7,10 @@ export type ClassSlot = {
   period: string;
   weeks: string;
   teacher?: string;
+  college?: string | null;
+  campus?: string | null;
   id?: string;
 };
-export type Draft = ClassSlot & { id: string; term: string };
 export type Course = {
   code: string;
   title: string;
@@ -56,20 +58,30 @@ export function weekSet(pattern: string) {
   }
   return weeks;
 }
-export function overlaps(a: ClassSlot, b: ClassSlot) {
-  if (a === b || Number(a.day) !== Number(b.day)) return false;
-  const [l, h = l] = String(a.period || "")
-      .split("-")
-      .map(Number),
-    [u, v = u] = String(b.period || "")
-      .split("-")
-      .map(Number);
-  if (h < u || l > v) return false;
-  const first = weekSet(a.weeks),
-    second = weekSet(b.weeks);
-  return !first.size || !second.size || [...first].some((w) => second.has(w));
+// Compare sessions after applying make-ups and merging terms. Their original
+// weekdays and week numbers no longer describe when they actually meet.
+export function groupLessons(classes: ClassSlot[]) {
+  type Group = { start: number; end: number; lessons: ClassSlot[] };
+  const blocks: Group[] = [];
+  const unknown: ClassSlot[] = [];
+  for (const lesson of classes) {
+    const bounds = periodBounds(lesson.period);
+    if (bounds) blocks.push({ ...bounds, lessons: [lesson] });
+    else unknown.push(lesson);
+  }
+  const groups: Group[] = [];
+  for (const block of blocks.sort(
+    (a, b) => a.start - b.start || a.end - b.end,
+  )) {
+    const last = groups.at(-1);
+    if (last && block.start <= last.end) {
+      last.end = Math.max(last.end, block.end);
+      last.lessons.push(...block.lessons);
+    } else groups.push(block);
+  }
+  return { groups, unknown };
 }
-const key = (v: Course) =>
+export const courseKey = (v: Course) =>
   String(v.code || "")
     .trim()
     .toUpperCase();
@@ -89,16 +101,17 @@ function passed(g: Grade) {
 export function audit(d: Transcript) {
   const earned = new Map<string, Grade>();
   for (const g of d.grades)
-    if (key(g) && passed(g) && Number(g.credits) > 0) earned.set(key(g), g);
+    if (courseKey(g) && passed(g) && Number(g.credits) > 0)
+      earned.set(courseKey(g), g);
   const matched = new Set<string>();
   const groups = (d.plan?.groups || []).map((group) => {
     const courses = [
-      ...new Map((group.courses || []).map((c) => [key(c), c])).values(),
+      ...new Map((group.courses || []).map((c) => [courseKey(c), c])).values(),
     ];
-    const done = courses.filter((c) => earned.has(key(c)));
-    for (const c of done) matched.add(key(c));
+    const done = courses.filter((c) => earned.has(courseKey(c)));
+    for (const c of done) matched.add(courseKey(c));
     const credits = done.reduce(
-      (n, c) => n + Number(earned.get(key(c))!.credits),
+      (n, c) => n + Number(earned.get(courseKey(c))!.credits),
       0,
     );
     return {
@@ -106,7 +119,7 @@ export function audit(d: Transcript) {
       credits,
       remaining: Math.max(0, Number(group.required) - credits),
       done,
-      choices: courses.filter((c) => !earned.has(key(c))),
+      choices: courses.filter((c) => !earned.has(courseKey(c))),
     };
   });
   const total = [...earned.values()].reduce((n, g) => n + Number(g.credits), 0);
@@ -114,7 +127,7 @@ export function audit(d: Transcript) {
     total,
     earned,
     groups,
-    unmatched: [...earned.values()].filter((g) => !matched.has(key(g))),
+    unmatched: [...earned.values()].filter((g) => !matched.has(courseKey(g))),
     required: Number(d.plan?.required) || null,
   };
 }
@@ -125,7 +138,7 @@ export type Hall = {
   isOpen: number;
   rate: number | null;
 };
-export type Floor = {
+type Floor = {
   name: string;
   isOpen: number;
   latest?: Rate;

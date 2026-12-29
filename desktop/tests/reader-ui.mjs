@@ -159,6 +159,51 @@ export async function readerUI(browser, dir) {
       assert.equal(await count(), 0);
       assert(await page.evaluate(() => !window[Symbol.for("gesus.reader")]));
     }
+    // Hold a parser-blocking script after body creation. The page should
+    // already use the reader colours during the delay.
+    const delayed = Promise.withResolvers();
+    await page.addInitScript({ content: script({ mode: "dark" }) });
+    await page.route("https://reader.example.org/slow", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: '<!DOCTYPE html><style>body{background:white;color:#112233}</style><body><p id="early">Loading</p><script src="/slow.js"></script>',
+      }),
+    );
+    await page.route("https://reader.example.org/slow.js", async (route) => {
+      await delayed.promise;
+      await route.fulfill({ contentType: "text/javascript", body: "" });
+    });
+    await page.goto("https://reader.example.org/slow", { waitUntil: "commit" });
+    try {
+      await page.locator("#early").waitFor();
+      await page.waitForFunction(
+        () =>
+          getComputedStyle(document.body).backgroundColor !==
+          "rgb(255, 255, 255)",
+      );
+      assert.equal(await page.evaluate(() => document.readyState), "loading");
+      assert.equal(await count(), 1);
+    } finally {
+      delayed.resolve();
+    }
+    await page.waitForLoadState("domcontentloaded");
+    assert.equal(await count(), 1);
+    // A deferred script can apply native dark colours without setting any
+    // theme attributes. The early engine must yield to the page in that case.
+    await page.route("https://reader.example.org/late-dark", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!DOCTYPE html><style>body{background:white}</style><body>
+          <script type="module">
+            window.earlyReader = !!document.querySelector('meta[name="darkreader"]');
+            document.body.style.backgroundColor = "#202027";
+          </script>`,
+      }),
+    );
+    await page.goto("https://reader.example.org/late-dark");
+    assert(await page.evaluate(() => window.earlyReader));
+    assert.equal(await count(), 0);
+    assert.equal(await body(), "rgb(32, 32, 39)");
     assert.deepEqual(extra, []);
     assert.deepEqual(errors, []);
   } finally {

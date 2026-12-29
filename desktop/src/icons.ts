@@ -5,6 +5,9 @@ const paths: Record<string, string> = {
     '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 3 3 3-4 6 6"/><circle cx="9" cy="9" r="1.2"/>',
   palette:
     '<path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 1.8-3c-1-2 .1-3.5 2.2-3.5h1A4 4 0 0 0 21 10c-.7-4-4.5-7-9-7Z"/><path d="M7.1 12h.1M9 8h.1M13 7h.1M17 10h.1" stroke-width="2.6"/>',
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M3 10h18M6 15h4"/>',
+  mail: '<rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m3.5 7 7 5a2.5 2.5 0 0 0 3 0l7-5"/>',
+  key: '<circle cx="8" cy="15" r="5"/><path d="m11.5 11.5 9-9m-4 4 3 3m-6 0 2 2"/>',
   courses: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
   grade:
     '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/>',
@@ -33,6 +36,8 @@ const paths: Record<string, string> = {
     '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 2v6m8-6v6M4 11h16m-11 4h2m2 0h2m-6 3h2"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
+  workshop:
+    '<path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/>',
   print:
     '<path d="M7 8V3h10v5M7 17H3V8h18v9h-4M7 14h10v7H7Z"/><path d="M17 11h1"/>',
   fullscreen: '<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',

@@ -282,6 +282,7 @@ button {
   fill: var(--accent);
 }
 #account-button {
+  position: relative;
   width: 32px;
   height: 32px;
   flex-basis: 32px;
@@ -289,6 +290,23 @@ button {
   background: var(--bg);
   margin: 0 3px;
   box-shadow: none;
+}
+#account-button[data-unread]::after {
+  content: attr(data-unread);
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  display: grid;
+  place-content: center;
+  padding: 0 3px;
+  background: var(--accent);
+  color: var(--on);
+  border: 1px solid var(--surface);
+  font: 600 9px/1 var(--font);
+  border-radius: 10px;
+  pointer-events: none;
 }
 #account-button .ui-icon {
   width: 19px;
@@ -569,6 +587,27 @@ footer {
   border-radius: 6px;
   max-width: 180px;
   background: var(--bg);
+}
+#custom-search {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.search-template-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+#search-template {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--edge);
+  background: var(--bg);
+  border-radius: 6px;
+  padding: 8px;
+}
+#search-error {
+  color: var(--danger, #c53d33);
 }
 .settings-card > .outlined {
   margin-top: 20px;
@@ -1314,9 +1353,6 @@ body[data-surface="downloads"] .file-title {
   .bookmark-folders {
     width: 135px;
   }
-  .link-entry time {
-    display: none;
-  }
   .hall {
     max-width: 260px;
   }
@@ -1575,4 +1611,198 @@ body[data-surface="downloads"] .file-title {
   overflow: auto;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.manager-search:focus-within,
+.surface-search:focus-within {
+  outline: 2px solid var(--accent);
+}
+:is(.manager-search, .surface-search) output {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+:is(.manager-search, .surface-search) input::-webkit-search-cancel-button {
+  display: none;
+}
+:is(.manager-search, .surface-search) [data-clear-search] {
+  margin-block: -6px;
+  height: 28px;
+  width: 28px;
+  flex-basis: 28px;
+}
+.history-day summary {
+  cursor: pointer;
+  padding: 14px 8px;
+  font-size: 14px;
+  font-weight: bold;
+}
+.visit-preview,
+.download-details .download-path {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.browser-manager
+  :is(.entry-open b, .manager-search input, .file-actions button) {
+  font-size: 14px;
+}
+.browser-manager
+  :is(
+    .micro,
+    .entry-open small,
+    .link-entry time,
+    .download-details > small,
+    .download-details p
+  ) {
+  font-size: 12px;
+}
+.browser-manager .file-actions button {
+  min-height: 32px;
+}
+@media (max-width: 840px) {
+  .browser-manager {
+    padding: 18px 14px;
+  }
+  .browser-manager > header {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .manager-search {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .manager-columns {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .bookmark-folders {
+    width: 100%;
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  .bookmark-folders .bookmark-files {
+    display: flex;
+    flex-wrap: wrap;
+    border-top: none;
+    margin: 0;
+    padding: 0;
+  }
+  .bookmark-folders button {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+.private-start {
+  margin: clamp(32px, 12vh, 160px) auto;
+  padding-inline: 22px;
+  max-width: 590px;
+}
+.private-start h1 {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 24px;
+  color: var(--accent);
+  font-size: 24px;
+}
+#address-form {
+  container-type: inline-size;
+}
+#address-form > .site-indicator {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  border-radius: 50%;
+  margin-inline-start: -4px;
+}
+#address-form > .site-indicator:hover {
+  background: var(--soft);
+  color: var(--accent);
+}
+#address-provider,
+#address-form > #slow-reload {
+  font:
+    12px system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+#address-provider {
+  display: none;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (inline-size > 340px) {
+  #address:focus + #address-provider {
+    display: inline;
+  }
+}
+#address-form > #slow-reload {
+  padding: 4px 8px;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--soft);
+}
+.suggestion-source {
+  color: var(--muted);
+  margin-right: 10px;
+  font-size: 12px;
+}
+.site-details {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.site-details h3 {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.site-details dl > div {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--edge);
+  padding: 7px 0;
+}
+
+.permissions-panel,
+.permissions-notice {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.permissions-panel {
+  margin: 14px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.extension-review {
+  padding: 14px 0;
+  border-top: 1px solid var(--edge);
+}
+.extension-review > bdi,
+.extension-permissions dt {
+  font-weight: 600;
+}
+.extension-review summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.extension-review h3 {
+  color: var(--danger, #c53d33);
+  font-size: 13px;
+}
+.extension-permissions {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.extension-permissions dd {
+  margin: 2px 0 10px;
+}
+.extension-permissions code {
+  display: block;
+  overflow-wrap: anywhere;
 }

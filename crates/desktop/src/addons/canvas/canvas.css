@@ -300,6 +300,43 @@ header h2,
 .search input {
   width: 100%;
 }
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+.matches {
+  flex: none;
+  white-space: nowrap;
+}
+.clear-search {
+  padding: 3px;
+  flex-shrink: 0;
+}
+.privacy {
+  color: var(--blue);
+  border: 1px solid var(--line);
+}
+.privacy:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 1;
+}
+.course-read:not(:empty),
+.feedback-read:not(:empty) {
+  margin-top: 8px;
+}
+.week-read:not(:empty),
+.scale-note {
+  margin: 0 0 10px;
+}
+.warning {
+  font-weight: 600;
+  color: var(--gesus-danger);
+}
+.scope {
+  font-size: 13px;
+  margin: 0 0 4px;
+  color: var(--text);
+}
 .original {
   background: var(--mist);
 }
@@ -307,6 +344,23 @@ header h2,
   font-size: 13px;
   margin-top: 12px;
   color: var(--muted);
+}
+.placeholders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
+  grid-template-rows: 152px;
+  grid-auto-rows: 0;
+  overflow: hidden;
+  column-gap: 16px;
+  margin-top: 16px;
+}
+.placeholders i {
+  border-radius: var(--gesus-radius);
+  background:
+    linear-gradient(var(--wash) 0 0) 0 0/100% 60%,
+    linear-gradient(var(--wash) 0 0) 0 76%/80% 10%,
+    linear-gradient(var(--wash) 0 0) 0 96%/48% 8%;
+  background-repeat: no-repeat;
 }
 .layout {
   display: grid;
@@ -640,6 +694,9 @@ nav a {
   .summary .ring {
     width: 58px;
   }
+  .summary.double .ring {
+    width: 52px;
+  }
   .filters button {
     font-size: 11px;
   }
@@ -661,7 +718,7 @@ nav a {
 }
 .summary {
   gap: 14px;
-  margin: 12px 0 18px;
+  margin: 12px 0 10px;
 }
 .summary small {
   margin-top: 3px;
@@ -674,14 +731,16 @@ nav a {
   place-items: center;
   background:
     radial-gradient(closest-side, var(--paper) 78%, transparent 80%),
-    conic-gradient(var(--green) var(--value), var(--line) 0);
+    conic-gradient(var(--blue) var(--value), var(--line) 0);
   font-weight: 690;
-  color: var(--green);
+  color: var(--blue);
   flex: none;
 }
 .tasks {
   max-height: 320px;
   overflow: auto;
+  scrollbar-color: var(--muted) var(--paper);
+  scrollbar-width: thin;
 }
 .task {
   border-radius: var(--gesus-action-radius, 8px);
@@ -795,8 +854,21 @@ form button {
     gap: 4px;
   }
   header h2 {
+    margin-right: auto;
+  }
+  header .search {
+    order: 1;
     width: 100%;
-    margin-bottom: 5px;
+    margin-top: 6px;
+  }
+  header .original {
+    margin-left: auto;
+  }
+  @container (width<360px) {
+    header h2 {
+      width: 100%;
+      margin-bottom: 4px;
+    }
   }
   h2 {
     font-size: 16px;
@@ -870,4 +942,115 @@ form button {
   font-weight: 650;
   line-height: 1.5;
   margin: 10px 0 0;
+}
+.summary.double .ring,
+.course-plan .summary.double.empty-week :is(.ring, small) {
+  display: grid;
+}
+.summary.double .ring {
+  position: relative;
+  margin: 8px;
+}
+.summary.double .ring::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: conic-gradient(var(--green) var(--outer), var(--line) 0);
+  mask: radial-gradient(
+    closest-side,
+    transparent calc(100% - 5px),
+    #000 calc(100% - 4px)
+  );
+}
+.summary.double small:not(.outer-label) {
+  color: var(--blue);
+}
+.summary.double small::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin: 0 6px 2px 0;
+  background: currentColor;
+}
+.summary.double .outer-label {
+  color: var(--green);
+  overflow-wrap: anywhere;
+}
+:host(#gesus-pack) {
+  position: fixed;
+  inset: auto 16px 16px auto;
+  z-index: 2147483646;
+  max-width: calc(100vw - 32px);
+  width: max-content;
+  margin: 0;
+}
+.pack {
+  container-type: normal;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px;
+  border: 1px solid var(--line);
+  align-items: center;
+}
+.pack button {
+  color: var(--blue);
+}
+.pack button:hover,
+.pack button:focus-visible {
+  background: var(--mist);
+}
+:host(#gesus-archive) .pack {
+  background: transparent;
+  padding: 0;
+  border: 0;
+}
+:host(#gesus-archive) button {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+:host(#gesus-archive) button:hover {
+  border-color: var(--blue);
+}
+:host(#gesus-archive) strong {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+:host(#gesus-pack) strong {
+  font-size: 13px;
+  color: var(--muted);
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 9px 6px;
+  border-bottom: 1px solid var(--line);
+}
+:host(#gesus-pack:not([data-job])) .pack {
+  display: grid;
+  gap: 4px;
+}
+:host(#gesus-pack:not([data-job])) button {
+  justify-content: flex-start;
+  outline-offset: -2px;
+}
+:host(#gesus-pack) .pack {
+  max-width: min(320px, calc(100vw - 32px));
+  box-shadow: 0 6px 30px #0003;
+}
+.pack [role="status"] {
+  overflow-wrap: anywhere;
+  width: 100%;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 4px;
+}
+.pack progress {
+  accent-color: var(--blue);
+  flex: 1;
 }

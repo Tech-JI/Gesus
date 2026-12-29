@@ -1,0 +1,1013 @@
+/* Only replace the landing page. A closed notice is part of each copy of
+   the platform banner. Open dialogs and forms always take priority. */
+html[data-gc-work="start"]
+  main
+  main
+  > :is(section, div):not(#gesus-workshop):not(
+    :has(
+      form,
+      input,
+      dialog:not(.announcement-dialog:not([open])),
+      [role="dialog"]
+    )
+  ):is(
+    :has(a[href="/thdprint/upload"], a[href="/laser/upload"], h1.seq),
+    :has(h2):has(h3)
+  ) {
+  display: none !important;
+}
+html[data-gc-work] {
+  --work-line: 1px solid var(--work-edge);
+  --work-font: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --work-grid: color-mix(in srgb, var(--work-accent) 6%, transparent);
+  --work-control: min(10px, var(--work-action-radius));
+  & body,
+  & body main {
+    background: var(--work-bg) !important;
+  }
+  & main > header {
+    background: var(--work-card) !important;
+    box-shadow: none !important;
+    border-bottom: var(--work-line);
+    & a[href="/"] span {
+      color: var(--work-ink) !important;
+      font-size: clamp(12px, 1.4vw, 16px) !important;
+    }
+    &
+      .section-container
+      :is(
+        nav > a,
+        .lang-btn,
+        .current-lang,
+        #serviceMenu > button span,
+        a[href="/cad/"]
+      ) {
+      color: var(--work-ink) !important;
+    }
+    & .section-container nav > button {
+      color: var(--work-ink);
+      background: var(--work-surface);
+      border-color: var(--work-edge);
+    }
+    & .hamburger div {
+      background: var(--work-ink) !important;
+    }
+    & > div:has(> dialog.announcement-dialog) > div {
+      background: var(--work-soft) !important;
+      & button {
+        background: transparent !important;
+        color: var(--work-accent) !important;
+      }
+    }
+    & [data-gc-notice] {
+      font: 500 clamp(12px, 1.4vw, 14px) / 1.5 var(--work-font);
+      color: var(--work-accent);
+      text-align: start;
+    }
+    & [data-gc-notice]:hover {
+      text-decoration: underline;
+    }
+    @media (max-width: 360px) {
+      & a[href="/"] img {
+        max-width: 54px;
+      }
+    }
+    @media (max-width: 580px) {
+      & a[href="/"] span {
+        white-space: normal !important;
+        display: block !important;
+        line-height: 1.3 !important;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+      }
+    }
+  }
+  & :is(button, a, select, input, textarea):focus-visible {
+    outline: 2px solid var(--work-accent);
+    outline-offset: 2px;
+  }
+  & main > .group > button[aria-expanded] {
+    background: var(--work-accent);
+    color: var(--work-on);
+  }
+}
+html[data-gc-work-dark] main main :is(input, select, textarea) {
+  color-scheme: dark;
+}
+html[data-gc-work-dark] main > header a[href="/"] img {
+  filter: brightness(0) invert(1);
+}
+html[data-gc-work="start"] {
+  & main > header {
+    position: sticky !important;
+    top: 0;
+  }
+  & main main > footer {
+    background: transparent;
+    color: var(--work-muted);
+    font: 13px/1.6 var(--work-font);
+    /* Keep the native disclosure for hours and contact details at all widths. */
+    &:has(+ .desktop-footer):has(button[aria-expanded]) {
+      display: block;
+      max-width: 1152px;
+      width: 90%;
+      margin: 0 auto;
+      border: none;
+      & > .section-container {
+        padding: 0 0 16px;
+      }
+      & > .section-container > div {
+        background: transparent;
+        border-color: var(--work-edge);
+        color: var(--work-muted);
+      }
+      & button,
+      & button span {
+        color: var(--work-muted);
+      }
+      & button[aria-expanded] {
+        color: var(--work-ink);
+      }
+      & + .desktop-footer:not(:has(form, input, dialog, [role="dialog"])) {
+        display: none;
+      }
+    }
+  }
+}
+
+/* Keep the platform's navigation button and live progress indicator. */
+html:is([data-gc-work="laser"], [data-gc-work="thdprint"])
+  main
+  main:has(> nav > ul > li.active) {
+  width: min(100%, 1360px);
+  max-width: none;
+  padding: 16px clamp(16px, 4vw, 60px) 36px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  font: 14px/1.5 var(--work-font);
+  & > * {
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+  & > #gesus-workshop {
+    grid-area: 1/3;
+  }
+  & > div:has(> nav + hr) {
+    display: block;
+    grid-area: 1/1;
+    & hr,
+    & button > span:first-child:not(:last-child) {
+      display: none;
+    }
+    & nav button > span:last-child {
+      color: var(--work-ink);
+      font: 660 clamp(18px, 2vw, 24px) / 1.4 var(--work-font);
+      & .iconfont {
+        color: var(--work-accent);
+        font-size: inherit;
+      }
+    }
+  }
+  & > nav {
+    grid-area: 1/2;
+    background: transparent;
+    height: auto;
+    padding: 0;
+    & > span {
+      display: none;
+    }
+    & ul {
+      width: 100%;
+      height: auto;
+      gap: 6px;
+      padding: 0;
+    }
+    & li {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: auto;
+      height: auto;
+      padding: 7px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      line-height: 1.4;
+      font-size: 14px;
+      color: var(--work-muted);
+      background: transparent;
+      border-radius: var(--work-action-radius);
+      &::before,
+      &::after {
+        display: none;
+      }
+      & > span:not(:first-child, :last-child) {
+        display: none;
+      }
+      & > span:last-child {
+        margin: 0;
+        white-space: normal;
+        text-align: center;
+      }
+      & > span:first-child {
+        width: 21px;
+        height: 21px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        margin: 0;
+        border-radius: 50%;
+        background: var(--work-card);
+        color: var(--work-muted);
+        font: 600 12px/1 var(--work-font);
+      }
+      &.active {
+        background: var(--work-soft);
+        color: var(--work-accent);
+        font-weight: 650;
+        & > span:first-child {
+          background: var(--work-accent);
+          color: var(--work-on);
+        }
+      }
+    }
+  }
+  @media (max-width: 930px) {
+    grid-template-columns: 1fr auto;
+    padding: 12px;
+    gap: 10px;
+    & > #gesus-workshop {
+      grid-area: 1/2;
+    }
+    & > nav {
+      grid-area: 2/1/3/-1;
+      & ul {
+        gap: 2px;
+      }
+      & li {
+        padding: 6px 2px;
+        gap: 4px;
+        font-size: clamp(11px, 3vw, 14px);
+      }
+      & li > span:first-child {
+        width: 17px;
+        height: 17px;
+        font-size: 11px;
+      }
+    }
+  }
+}
+
+/* Never clone or relocate a control. Both uploads have a desktop and a
+   mobile form. Let the site switch between them at its lg breakpoint. */
+html:is([data-gc-work="laser"], [data-gc-work="thdprint"])
+  main
+  main
+  > section
+  > div:has(> section > #file_upload) {
+  margin: 0;
+  background: transparent;
+  gap: 12px;
+  color: var(--work-ink);
+  font-variant-numeric: tabular-nums;
+  /* The site hides its file input. Keep the native picker in the tab order. */
+  & #file_upload[type="file"] {
+    position: absolute;
+    display: block;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    padding: 0;
+    border: 0;
+  }
+  & section:has(> #file_upload:focus-visible) label[for="file_upload"] {
+    outline: 2px solid var(--work-accent);
+    outline-offset: 2px;
+  }
+  & > section {
+    min-width: 0;
+    width: 100%;
+    height: auto;
+    padding: 0;
+    background: transparent;
+  }
+
+  & :is(input:not([type="radio"], [type="file"]), select, textarea) {
+    color: var(--work-ink);
+    background: var(--work-card);
+    border: var(--work-line);
+    border-radius: var(--work-control);
+    font-family: inherit;
+    min-width: 0;
+  }
+  & a[href^="/campus-map"] {
+    color: var(--work-accent);
+    background: var(--work-card);
+    border: var(--work-line);
+  }
+  & :is([role="radio"], .radio-item label, button[aria-pressed]) {
+    color: var(--work-ink);
+    background: var(--work-card);
+    border: var(--work-line);
+    border-radius: var(--work-control);
+    cursor: pointer;
+    &:hover {
+      border-color: var(--work-accent);
+    }
+  }
+  &
+    :is(
+      [aria-checked="true"],
+      .radio-item input:checked + label,
+      button[aria-pressed="true"]
+    ) {
+    color: var(--work-accent);
+    background: var(--work-soft);
+    border-color: var(--work-accent);
+    font-weight: 600;
+  }
+  & .radio-item input:focus-visible + label {
+    outline: 2px solid var(--work-accent);
+    outline-offset: 2px;
+  }
+  & [role="note"] {
+    color: var(--work-ink);
+    background: color-mix(in srgb, var(--work-danger) 5%, var(--work-card));
+    border-color: color-mix(in srgb, var(--work-danger) 30%, var(--work-card));
+    border-radius: var(--work-control);
+    & h3,
+    & li span:first-child {
+      color: var(--work-danger);
+    }
+    & ol,
+    & li {
+      color: var(--work-ink);
+    }
+  }
+  & #upload_model,
+  & section:has(> #file_upload) div > label[for="file_upload"]:not(:has(p)),
+  & > section + section > div > div:only-child > button:only-child,
+  & .mobile-next-btn button {
+    color: var(--work-on);
+    background: var(--work-accent);
+    border-color: transparent;
+    border-radius: var(--work-action-radius);
+    font-weight: 600;
+    box-shadow: none;
+    cursor: pointer;
+    &:hover:not(:disabled) {
+      filter: brightness(1.12);
+    }
+  }
+  & > section + section > div:has(> button:first-child + div) {
+    background: var(--work-surface);
+    border: var(--work-line);
+    border-radius: var(--work-control);
+    color: var(--work-ink);
+    & > button {
+      color: var(--work-ink);
+    }
+    & > button > span:last-child {
+      color: var(--work-accent);
+    }
+    & > div {
+      border-color: var(--work-edge);
+    }
+    & p,
+    & ul {
+      color: var(--work-muted);
+    }
+    & strong,
+    & p span {
+      color: var(--work-ink);
+    }
+    & p span {
+      background: var(--work-card);
+      border-color: var(--work-edge);
+    }
+  }
+  @media (min-width: 1024px) {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: 18px;
+    & > section {
+      background: var(--work-card);
+      padding: clamp(16px, 1.5vw, 24px);
+      border: var(--work-line);
+      border-radius: var(--work-radius);
+    }
+    & > section:has(> #file_upload) {
+      & > div,
+      & fieldset {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        height: auto;
+      }
+      & fieldset {
+        aspect-ratio: 1;
+        border: 0;
+        /* The 3D renderer has a fixed-size wrapper and an inline-sized canvas. */
+        & > div:has(canvas),
+        & div:has(> canvas),
+        & canvas {
+          max-width: 100%;
+          max-height: 100%;
+        }
+        & > div:has(canvas) {
+          width: 100%;
+          height: 100%;
+        }
+        & canvas ~ div:has(p) {
+          top: 36px;
+          padding: 6px 10px;
+          font-size: 12px;
+        }
+        & canvas ~ div p {
+          margin: 0;
+          font-size: 12px;
+          line-height: 1.4;
+        }
+        & > label[for="file_upload"] {
+          border: 1.5px dashed
+            color-mix(in srgb, var(--work-accent) 65%, var(--work-edge));
+          border-radius: var(--work-control);
+          color: var(--work-accent);
+          background:
+            linear-gradient(var(--work-grid) 1px, transparent 1px) center/22px
+              22px,
+            linear-gradient(90deg, var(--work-grid) 1px, transparent 1px)
+              center/22px 22px,
+            var(--work-surface);
+          gap: 12px;
+          & > span:nth-child(2) {
+            color: var(--work-ink);
+            font-size: 15px;
+          }
+          &:hover {
+            border-color: var(--work-accent);
+            background-color: var(--work-soft);
+          }
+        }
+        &:has(#upload_model) {
+          aspect-ratio: auto;
+          height: clamp(224px, 31vh, 330px);
+        }
+      }
+      & #upload_model {
+        padding: 10px 16px;
+        max-width: 100%;
+        font-size: 14px;
+        white-space: normal;
+      }
+      /* The second file picker is needed once the preview replaces the drop zone. */
+      &:has(fieldset label[for="file_upload"] #upload_model)
+        div:has(> label[for="file_upload"]:only-child) {
+        display: none;
+      }
+      & fieldset + div > div:has(> span) {
+        color: var(--work-muted);
+        & span:nth-child(3) {
+          color: var(--work-green);
+        }
+        & span:nth-child(4) {
+          color: var(--work-danger);
+        }
+      }
+      & div:has(> div + p):not(:has(fieldset)) {
+        background: var(--work-surface);
+        border-color: var(--work-edge);
+        color: var(--work-muted);
+        & p span {
+          color: var(--work-ink);
+        }
+      }
+    }
+    /* Keep the native pricing help beneath the DXF preview. The selected
+       drawing can use the extra row next to the file table. */
+    &:has(#file_upload[accept=".dxf"]):has(
+        > section + section > div:last-child > button:first-child + div
+      ) {
+      padding: 20px;
+      border: var(--work-line);
+      border-radius: var(--work-radius);
+      background: var(--work-card);
+      gap: 0 28px;
+      & > section:has(> #file_upload) {
+        grid-column: 1;
+        grid-row: 1 / span var(--work-preview-rows, 1);
+        border: none;
+        padding: 0;
+      }
+      & fieldset:has(#upload_model) {
+        height: 256px;
+      }
+      &:has(#gesus-materials, .dxf-preview-canvas) {
+        --work-preview-rows: 2;
+      }
+      &:has(#gesus-materials):has(.dxf-preview-canvas) {
+        --work-preview-rows: 3;
+      }
+      & > section + section {
+        display: contents;
+        & > * {
+          grid-column: 2;
+          min-width: 0;
+        }
+        & > div:last-child {
+          grid-column: 1;
+          grid-row: calc(1 + var(--work-preview-rows, 1)) / span 4;
+          margin-top: 14px;
+        }
+        & > div:has(label[for="number"]) {
+          margin-top: 0;
+        }
+      }
+    }
+    & > section + section {
+      & > div:has(input[name="location"]) {
+        & > div {
+          display: grid;
+          grid-template-columns: 72px minmax(0, 1fr);
+          gap: 5px 8px;
+          margin: 0 0 12px;
+          align-items: start;
+          & > p {
+            width: auto;
+            padding: 0;
+            margin: 0;
+            color: var(--work-ink);
+            font-weight: 600;
+            line-height: 2.3;
+          }
+          & > div {
+            min-width: 0;
+            width: auto;
+            flex-wrap: wrap;
+          }
+        }
+        & > div:has(> p + p) {
+          margin: 0 0 16px;
+          padding: 10px 12px;
+          grid-template-columns: auto 1fr;
+          gap: 4px 14px;
+          background: var(--work-surface);
+          border-radius: var(--work-control);
+          & p {
+            font-size: 13px;
+            font-weight: 400;
+            line-height: 1.55;
+            color: var(--work-muted);
+          }
+          & p:nth-child(odd) {
+            font-weight: 600;
+            color: var(--work-ink);
+          }
+        }
+        & fieldset {
+          min-width: 0;
+          max-width: 100%;
+          & > div {
+            flex-wrap: wrap;
+          }
+        }
+        & .radio-item label {
+          font-size: 14px;
+          padding: 7px 10px;
+          & > div {
+            flex-direction: row;
+            gap: 8px;
+            flex-wrap: wrap;
+          }
+          & > div > span {
+            color: var(--work-muted);
+            font-size: 12px;
+          }
+          & > div > span:first-child span {
+            color: var(--work-green);
+          }
+          & > div > span:last-child span {
+            color: var(--work-danger);
+          }
+        }
+        & [role="group"] button span {
+          color: inherit;
+        }
+      }
+      & table {
+        border-color: var(--work-edge);
+        width: 100%;
+        min-width: 0;
+        font-size: 14px;
+        & :is(tr, th, td) {
+          border-color: var(--work-edge);
+          color: var(--work-ink);
+        }
+        & th {
+          font-weight: 600;
+          font-size: 14px;
+        }
+        & th label span {
+          color: var(--work-danger);
+        }
+        & th button {
+          color: var(--work-accent);
+        }
+        & thead {
+          background: transparent;
+        }
+      }
+      &
+        > div:has(input[name="location"])
+        > div:has(table button[aria-pressed]) {
+        display: block;
+        & > p:first-child {
+          display: none;
+        }
+      }
+      & div:has(> table button[aria-pressed]) {
+        border-color: var(--work-edge);
+        & tr {
+          background: var(--work-card);
+        }
+        & tr:has([aria-pressed="true"]) {
+          background: var(--work-soft);
+        }
+        & th {
+          background: var(--work-surface);
+          font-size: 13px;
+        }
+        & td {
+          padding: 8px;
+        }
+        & button {
+          border: 0;
+          background: transparent;
+          font-weight: 500;
+        }
+        & button p {
+          color: inherit;
+          overflow-wrap: anywhere;
+        }
+        & button[aria-pressed="true"] span[aria-hidden] {
+          background: var(--work-accent);
+          border-color: var(--work-accent);
+          color: var(--work-on);
+        }
+        & th:last-child,
+        & td:last-child {
+          width: 136px;
+          min-width: 136px;
+        }
+        & select {
+          width: 100%;
+          max-width: 120px;
+          padding: 5px;
+          font-size: 13px;
+        }
+      }
+      & > div:has(label[for="number"]) {
+        overflow-x: auto;
+        margin-block: 14px;
+        & > p {
+          color: var(--work-ink);
+          font-weight: 600;
+          margin-bottom: 8px;
+        }
+        & > div:not(:has(table)) {
+          color: var(--work-muted);
+        }
+        & thead {
+          background: var(--work-surface);
+        }
+        & table {
+          table-layout: auto;
+        }
+        & th {
+          width: auto;
+          padding: 8px 6px;
+          font-size: 13px;
+          white-space: nowrap;
+        }
+        & td {
+          padding: 8px 6px;
+        }
+        & td:first-child > button {
+          width: 100%;
+          min-width: 0;
+        }
+        & td:first-child:not([colspan]) {
+          display: table-cell;
+          width: 22%;
+          max-width: 150px;
+        }
+        & td:first-child button > span > span + span {
+          color: var(--work-muted);
+        }
+        & td:not(:first-child) {
+          width: auto;
+        }
+        & td:last-child button {
+          color: var(--work-danger);
+        }
+        & td:has(input) {
+          white-space: nowrap;
+        }
+        & td input[type="number"] {
+          height: 30px;
+          max-width: 60px;
+          border-radius: 6px;
+        }
+        @media (max-width: 1150px) {
+          & th,
+          & td {
+            padding-inline: 4px;
+          }
+          & td {
+            font-size: 13px;
+          }
+          & td input[type="number"] {
+            max-width: 54px;
+          }
+        }
+        & td[colspan] {
+          text-align: center;
+          color: var(--work-muted);
+        }
+        & .bg-sky-50 {
+          background: var(--work-soft);
+        }
+      }
+      & table:has(tfoot) {
+        & td {
+          overflow-wrap: anywhere;
+        }
+        background: var(--work-surface);
+        border-radius: var(--work-control);
+        & th,
+        & td {
+          padding-inline: 12px;
+        }
+        & th p {
+          color: var(--work-ink);
+        }
+        & th span span {
+          color: var(--work-muted);
+        }
+        & tfoot td:last-child {
+          text-align: end;
+        }
+        & tfoot td span:first-child {
+          color: var(--work-accent);
+          font-weight: 650;
+        }
+      }
+      & table:has(textarea) {
+        & tr {
+          border: 0;
+        }
+        margin-top: 12px;
+        & td,
+        & th {
+          border: 0;
+          padding: 4px 0;
+        }
+        & textarea {
+          width: 100%;
+          min-height: 52px;
+          padding: 8px 10px;
+          display: block;
+        }
+      }
+      & > div > div:only-child > button:only-child {
+        min-width: 124px;
+        padding: 9px 22px;
+      }
+    }
+  }
+  @media (max-width: 1023px) {
+    & > section:has(> #file_upload) {
+      & div:has(> div > label[for="file_upload"] p) {
+        background: var(--work-surface);
+        border-color: var(--work-accent);
+        border-radius: var(--work-control);
+        & label span {
+          color: var(--work-accent);
+        }
+        & p {
+          color: var(--work-ink);
+          white-space: normal;
+        }
+        & p + p {
+          color: var(--work-muted);
+        }
+        & button {
+          background: var(--work-card);
+          color: var(--work-ink);
+          border-color: var(--work-edge);
+        }
+      }
+    }
+    & > section + section {
+      gap: 10px;
+      & > div:first-child {
+        gap: 10px;
+      }
+      & > div:first-child > div,
+      & > div:has(.title-medium):not(:first-child) {
+        background: var(--work-card);
+        border-color: var(--work-edge);
+        border-radius: var(--work-control);
+        & .title-medium {
+          color: var(--work-ink);
+        }
+        & .title-medium::before {
+          background: var(--work-accent);
+        }
+        & span:not([aria-hidden]),
+        & p {
+          color: var(--work-muted);
+        }
+        & div:has(> p + p):not(:has([title])) {
+          background: var(--work-surface);
+          border-color: var(--work-edge);
+        }
+        & button:is([aria-pressed], [role="radio"]) span {
+          color: inherit;
+        }
+        & button[role="radio"] {
+          min-height: 32px;
+        }
+        & button[role="radio"] > div + div {
+          color: var(--work-muted);
+          flex-wrap: wrap;
+        }
+        & strong {
+          color: var(--work-accent);
+        }
+        & button[role="radio"] span:last-child strong {
+          color: var(--work-danger);
+        }
+        & label[for="file_upload"] > span:last-child,
+        & label[for="file_upload"]:not(:has(span)) {
+          background: var(--work-surface);
+          color: var(--work-accent);
+          border-color: var(--work-accent);
+        }
+        & div:has(> button[aria-pressed] + div) {
+          background: var(--work-card);
+          border-color: var(--work-edge);
+          & button[aria-pressed] {
+            background: none;
+            border: none;
+          }
+          &:has(> button[aria-pressed="true"]) {
+            background: var(--work-soft);
+            border-color: var(--work-accent);
+          }
+          & span[aria-hidden] {
+            border-color: var(--work-edge);
+            background: var(--work-card);
+          }
+          & [aria-pressed="true"] span[aria-hidden] {
+            background: var(--work-accent);
+          }
+          & [aria-pressed="true"] span:last-child {
+            white-space: normal;
+            overflow-wrap: anywhere;
+          }
+          & button + div {
+            border-color: var(--work-edge);
+          }
+          & button + div button {
+            color: var(--work-on);
+            background: var(--work-accent);
+          }
+        }
+        & div:has(> div + div input[type="number"]),
+        & div:has(> input[type="number"]) {
+          background: var(--work-surface);
+          border-color: var(--work-edge);
+          & button[aria-label] {
+            color: var(--work-ink);
+            background: var(--work-card);
+          }
+        }
+      }
+    }
+    & > div:has(.mobile-next-btn) {
+      background: var(--work-card);
+      color: var(--work-ink);
+      border-top: var(--work-line);
+      & p,
+      & span {
+        color: var(--work-muted);
+      }
+    }
+  }
+}
+
+/* Conversion uses a separate file input and its own format selection UI. */
+html[data-gc-work="format-factory"] main main {
+  & > div:has(#fileInput) {
+    font-family: var(--work-font);
+    & > div:first-child {
+      & h1 {
+        color: var(--work-ink);
+      }
+      & a,
+      & p,
+      & > div:first-child span {
+        color: var(--work-muted);
+      }
+    }
+    & > section > div {
+      background: var(--work-card);
+      border: var(--work-line);
+      border-radius: var(--work-radius);
+      color: var(--work-ink);
+      & > div,
+      & > div > div {
+        border-color: var(--work-edge);
+      }
+      & h2 {
+        color: var(--work-ink);
+      }
+      & span:has(+ h2) {
+        background: var(--work-accent);
+        color: var(--work-on);
+      }
+      & #fileInput + button {
+        background: var(--work-surface);
+        border-color: var(--work-accent);
+        & p {
+          color: var(--work-ink);
+        }
+        & p + p {
+          color: var(--work-muted);
+        }
+        &:hover {
+          background: var(--work-soft);
+        }
+      }
+      & div:has(> code) {
+        background: var(--work-surface);
+        color: var(--work-muted);
+        border-color: var(--work-edge);
+      }
+      & div:has(> code) > span,
+      & code {
+        color: var(--work-ink);
+      }
+      & button:has(> div p) {
+        background-image: linear-gradient(var(--work-card), var(--work-card));
+        & p {
+          color: var(--work-muted);
+        }
+        & span:first-child {
+          color: var(--work-ink);
+        }
+      }
+      & button:has(> div p):hover {
+        outline: 1px solid var(--work-accent);
+      }
+      & button:has(> span):not(:disabled):not(:only-of-type:last-child) {
+        color: var(--work-accent);
+      }
+      & div:has(> div > h2) > button:has(> span):enabled {
+        background: var(--work-accent);
+        color: var(--work-on);
+      }
+      & button:has(> span):disabled {
+        color: var(--work-muted);
+        background: var(--work-surface);
+      }
+    }
+  }
+}
+/* Only hide the corresponding native option lists when both selects are
+   bound. Leave locations, pricing categories and notes in place. */
+html[data-gc-work] main main section:has(> #gesus-materials) {
+  &
+    > div:has(input[name="location"])
+    > div:has(
+      input[name="material"],
+      input[name="thickness"],
+      table button[aria-pressed]
+    ),
+  & > div:first-child > div:has(> [role="radiogroup"] + [role="radiogroup"]),
+  & > div:first-child > div > div:has(> div > button[aria-pressed] + div) {
+    display: none !important;
+  }
+  & > #gesus-materials {
+    min-width: 0;
+    margin-bottom: 14px;
+    @media (max-width: 1023px) {
+      margin-bottom: 0;
+    }
+  }
+}

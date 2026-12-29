@@ -23,6 +23,12 @@ html[data-gesus-booking="library"] {
     --lib-plan-blend: normal;
     --lib-plan-opacity: 1;
   }
+  &:has(#gesus-booking[data-zoom]) .seat-area {
+    overflow: auto !important;
+    & .grid {
+      zoom: 1.5;
+    }
+  }
   background: var(--bp-bg);
   & body,
   & #app,
@@ -190,6 +196,8 @@ html[data-gesus-booking="library"] {
       line-height: inherit;
     }
     & .status_wrapper > span::before {
+      content: "";
+      flex: none;
       width: 12px;
       height: 12px;
       margin: 0;
@@ -218,6 +226,14 @@ html[data-gesus-booking="library"] {
 
     /* The site sets !important backgrounds on the dots. Keep the key
        in sync without changing native classes, sizes or coordinates. */
+    & .seat-area .draggable:is(.green, .yellowGreen) {
+      color: var(--bp-on) !important;
+      text-shadow: 0 0 2px var(--lib-free);
+    }
+    & .seat-area .draggable.yellow {
+      color: var(--bp-ink) !important;
+      text-shadow: 0 0 2px var(--lib-paper);
+    }
     & .seat-area .draggable.green,
     & .status_wrapper .free::before {
       background: var(--lib-free) !important;
@@ -256,6 +272,10 @@ html[data-gesus-booking="library"] {
       .draggable:is(.green, .yellowGreen, .yellow, .gray, .noopenlook) {
       border-radius: 50%;
       box-shadow: 0 0 0 1.25px var(--lib-paper);
+    }
+    & .seat-area .draggable:is(.gray, .noopenlook),
+    & .status_wrapper :is(.noopen, .noopenlook)::before {
+      border-radius: 2px !important;
     }
     &
       .seat-area
@@ -354,5 +374,33 @@ html[data-gesus-booking="library"] {
   & .el-button:not(.is-disabled):hover {
     border-color: var(--bp-accent);
     filter: brightness(0.96);
+  }
+}
+
+/* Gradients disappear in forced colors. Keep dot and legend patterns paired
+   without changing dimensions or hit targets on the official map. */
+@media (forced-colors: active) {
+  html[data-gesus-booking="library"] {
+    & .seat-area .draggable,
+    & .status_wrapper > span::before {
+      outline: 2px solid CanvasText;
+      outline-offset: -2px;
+    }
+    & .seat-area .draggable.yellowGreen,
+    & .status_wrapper .half_free::before {
+      outline-style: dashed;
+    }
+    & .seat-area .draggable.yellow,
+    & .status_wrapper .busy::before {
+      outline: 4px double CanvasText;
+      outline-offset: -4px;
+    }
+    & .seat-area .draggable:is(.gray, .noopenlook),
+    & .status_wrapper :is(.noopen, .noopenlook)::before {
+      outline: 2px dotted GrayText;
+    }
+    & .seat-area .grid [data-gesus-located]::after {
+      border: 3px solid Highlight;
+    }
   }
 }

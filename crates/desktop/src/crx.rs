@@ -141,7 +141,8 @@ fn prepare(file: &Path, profile: &Path) -> Result<Package> {
     let info = json!({
         "id":signed.id, "token":token, "name":display_name(dir.path(), &manifest),
         "version": strarg(&manifest,"version"), "file":file.file_name().and_then(|s|s.to_str()),
-        "permissions": manifest["permissions"], "sites":sites
+        "permissions": manifest["permissions"], "sites":sites,
+        "requested": extension_permissions::declarations(&manifest)
     });
     Ok(Package {
         dir,

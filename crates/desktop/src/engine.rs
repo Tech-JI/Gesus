@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[path = "addons/mod.rs"]
-mod addons;
+pub(crate) mod addons;
 #[path = "campus_session.rs"]
 mod campus_session;
 #[path = "dashboard_cache.rs"]
@@ -19,12 +19,16 @@ mod dashboard_cache;
 #[cfg(target_os = "macos")]
 #[path = "mac_content.rs"]
 mod mac_content;
+#[path = "student_sync.rs"]
+mod student_sync;
 #[cfg(target_os = "macos")]
 use mac_content::ContentLayer;
 #[cfg(not(target_os = "macos"))]
 type ContentLayer = OverlayController;
 #[path = "crx.rs"]
 mod crx;
+#[path = "extension_permissions.rs"]
+mod extension_permissions;
 #[path = "native_tools.rs"]
 mod native_tools;
 #[path = "navigation.rs"]
@@ -53,7 +57,9 @@ struct Tab {
     view: Option<BrowserView>,
     overlay: Option<ContentLayer>,
     observer: Option<Registration>,
+    prepaint: Option<addons::prepaint::Script>,
     loading: bool,
+    crashed: bool,
     back: bool,
     forward: bool,
     revision: u64,
@@ -61,13 +67,24 @@ struct Tab {
     muted: bool,
     favicon: String,
     local_zoom: f64,
+    atlas_flow: addons::AtlasFlow,
     trail: tab_history::History,
     download_opener: Option<(u32, Instant)>,
 }
 
 fn tab_text(value: &CefString) -> String {
     let mut text = value.to_string();
-    text.truncate(tab_address(&text).len());
+    // Chromium sometimes uses the URL without the scheme as a fallback title.
+    if text.contains("otp_hint")
+        || text.contains("answer_id=")
+        || text.starts_with("wj.sjtu.edu.cn/")
+    {
+        if let Some(index) = text.find(['?', '#']) {
+            text.truncate(index);
+        }
+    } else {
+        text.truncate(tab_address(&text).len());
+    }
     text
 }
 
@@ -77,7 +94,9 @@ impl Tab {
     }
 
     fn reopen_url(&self) -> &str {
-        if campus_login(&self.url) == Some(CampusLogin::Callback) {
+        if campus_login(&self.url) == Some(CampusLogin::Atlas) {
+            "https://atlas.gcers.org/"
+        } else if campus_login(&self.url) == Some(CampusLogin::Callback) {
             "https://oc.sjtu.edu.cn/"
         } else {
             &self.url
@@ -93,7 +112,7 @@ impl Tab {
                 .map(|h| h.zoom_level())
                 .unwrap_or(0.0)
         };
-        json!({"id":self.id,"url":self.url,"title":self.title,"loading":self.loading,"back":self.can_step(false),"forward":self.can_step(true),"revision":self.revision,"pinned":self.pinned,"muted":self.muted,"favicon":self.favicon,"zoom":(1.2_f64.powf(level)*100.0).round()})
+        json!({"id":self.id,"url":self.url,"title":self.title,"loading":self.loading,"crashed":self.crashed && !self.url.starts_with("gc://"),"back":self.can_step(false),"forward":self.can_step(true),"revision":self.revision,"pinned":self.pinned,"muted":self.muted,"favicon":self.favicon,"zoom":(1.2_f64.powf(level)*100.0).round()})
     }
 }
 struct AuxiliaryView {
@@ -103,15 +122,29 @@ struct AuxiliaryView {
     page: LoginPage,
 }
 struct Pending {
+    browser: i32,
     reply: Reply,
     deadline: Instant,
     read: resources::Read,
     _observer: Option<Registration>,
     crx_folder: Option<(i32, tempfile::TempDir)>,
 }
+struct DownloadControl {
+    browser: Option<i32>,
+    callback: Option<DownloadItemCallback>,
+    cancel_requested: bool,
+}
+struct DownloadSource {
+    window_id: u32,
+    view: BrowserView,
+    overlay: ContentLayer,
+}
 struct Engine {
     bridge: Bridge,
     prefs: Preferences,
+    prefs_revision: u64,
+    saved_prefs_revision: u64,
+    history_edits: ui::HistoryEdits,
     photo: crate::appearance::Photo,
     rx: mpsc::Receiver<Command>,
     focused_window: u32,
@@ -119,6 +152,7 @@ struct Engine {
     next_window: u32,
     other_windows: BTreeMap<u32, WindowState>,
     closing_windows: BTreeSet<u32>,
+    shell_restarts: BTreeMap<i32, Instant>,
     pending_closes: BTreeMap<u32, windows::PendingClose>,
     drag_session: String,
     auth_window: u32,
@@ -141,10 +175,10 @@ struct Engine {
     pending: BTreeMap<i32, Pending>,
     next_call: i32,
     downloads: Vec<Json>,
-    download_callbacks: BTreeMap<String, DownloadItemCallback>,
+    download_callbacks: BTreeMap<String, DownloadControl>,
     download_session: String,
     crx_reviews: crx::Reviews,
-    download_tabs: BTreeMap<String, Tab>,
+    download_sources: BTreeMap<i32, DownloadSource>,
     download_paths: BTreeMap<String, std::path::PathBuf>,
     download_saved_at: Instant,
     popup: Option<ui::Popup>,
@@ -153,10 +187,12 @@ struct Engine {
     closing: bool,
     overlay: bool,
     campus: Json,
+    campus_revision: u64,
     canvas: CanvasAdapter,
     vault: CredentialVault,
     planner: crate::academics::planner::Session,
     dashboard_cache: dashboard_cache::DashboardCache,
+    services: student_sync::Services,
     capture: Option<mpsc::Receiver<Vec<CampusCookie>>>,
     capture_at: Instant,
     capture_dirty: bool,
@@ -185,6 +221,24 @@ fn now() -> u64 {
 }
 fn strarg<'a>(v: &'a Json, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
+}
+// External tools use an explicit allowlist. New internal methods must opt in.
+fn mcp_permitted(p: &Preferences, method: &str, params: &Json) -> bool {
+    use gesus_core::McpBrowserAccess::{Control, Tabs};
+    match method {
+        "browser.tabs" => match strarg(params, "action") {
+            "" | "list" => true,
+            "create" | "activate" | "close" | "restore" | "reorder" | "detach" | "move" | "pin"
+            | "mute" | "duplicate" => p.mcp_browser_access == Control,
+            _ => false,
+        },
+        "browser.navigate" | "browser.act" => p.mcp_browser_access == Control,
+        "browser.snapshot" | "browser.wait" | "browser.source" | "browser.resources"
+        | "browser.resource" | "browser.screenshot" => p.mcp_browser_access != Tabs,
+        "browser.files" => p.mcp_browser_access != Tabs && strarg(params, "action") == "downloads",
+        "campus.services" | "campus.query" | "campus.refresh" => p.mcp_campus_access,
+        _ => false,
+    }
 }
 // SetBounds and Show can trigger synchronous layout.
 fn update_layer(layer: &ContentLayer, visible: bool, bounds: &Rect) -> bool {
@@ -222,18 +276,50 @@ impl Engine {
         }
     }
 
-    fn state(&self) -> Json {
+    fn state(&self, known: &Json) -> Json {
+        // The caller may reuse the exact snapshot sent to this shell. A plain
+        // state request always receives all preferences, including history.
+        let previous = known["prefs_revision"].as_u64();
+        let patch = previous
+            .filter(|_| known["history_patch"] == true)
+            .and_then(|rev| self.prefs_revision.checked_sub(rev))
+            .and_then(|count| self.history_edits.patch(&self.prefs.history, count));
+        let prefs =
+            (previous != Some(self.prefs_revision) && patch.is_none()).then_some(&self.prefs);
+        let campus = (known["campus_revision"].as_u64() != Some(self.campus_revision))
+            .then_some(&self.campus);
         let mcp_path = std::env::current_exe()
             .ok()
             .map(|p| p.with_file_name(format!("gesus-mcp{}", std::env::consts::EXE_SUFFIX)))
             .filter(|p| !self.bridge.private && p.is_file());
         let profile_dir = (!self.bridge.private).then_some(&self.bridge.profile);
-        json!({"photo_id":self.photo.id,"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":self.prefs,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":self.campus,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)})
+        let mut state = json!({"services":self.services_snapshot(),"photo_id":self.photo.id,"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":prefs,"prefs_revision":self.prefs_revision,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":campus,"campus_revision":self.campus_revision,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)});
+        if let Some(patch) = patch {
+            state["history_patch"] = patch;
+        }
+        state
+    }
+
+    fn update_paint_settings(&self) {
+        if !self.bridge.private {
+            if let Some(value) = addons::prepaint::update(&self.prefs) {
+                for frame in self
+                    .tabs
+                    .values()
+                    .filter_map(Tab::browser)
+                    .filter_map(|b| b.main_frame())
+                {
+                    addons::prepaint::notify(&frame, value);
+                }
+            }
+        }
     }
 
     fn preferences_changed(&mut self, previous: &Preferences) {
+        self.update_paint_settings();
         if previous.media_tools != self.prefs.media_tools
             || previous.canvas_plus != self.prefs.canvas_plus
+            || previous.project_plus != self.prefs.project_plus
             || previous.booking_plus != self.prefs.booking_plus
             || previous.canvas_dashboard != self.prefs.canvas_dashboard
             || previous.canvas_grades != self.prefs.canvas_grades
@@ -265,6 +351,9 @@ impl Engine {
             }
         }
         self.update_addons(previous);
+        if student_sync::enabled_widgets(&self.prefs) != student_sync::enabled_widgets(previous) {
+            self.poll_services(student_sync::Refresh::Preferences);
+        }
         self.bridge
             .enabled
             .store(self.prefs.mcp_enabled, std::sync::atomic::Ordering::Relaxed);
@@ -364,6 +453,8 @@ impl Engine {
     }
 
     fn save_profile(&mut self) -> Result<(), String> {
+        self.prefs_revision += 1;
+        self.history_edits = Default::default();
         if self.restoring || self.bridge.private {
             return Ok(());
         }
@@ -391,9 +482,40 @@ impl Engine {
                 )
             })
             .unzip();
-        self.prefs
+        self.write_profile()
+    }
+
+    fn write_profile(&mut self) -> Result<(), String> {
+        let visits = self.prefs.history.len();
+        let result = self
+            .prefs
             .save(&self.bridge.profile.join("preferences.json"))
-            .map_err(|err| err.to_string())
+            .map_err(|err| err.to_string());
+        if visits != self.prefs.history.len() {
+            // Validation can filter a record. No earlier suffix is reusable.
+            self.prefs_revision += 1;
+            self.history_edits = Default::default();
+        }
+        result?;
+        self.saved_prefs_revision = self.prefs_revision;
+        Ok(())
+    }
+
+    // A tab-strip change has no on-disk representation when restore is off.
+    // Still flush visits and title updates since the last successful save,
+    // and clear any old restore list left by an earlier configuration.
+    fn persist_tabs(&mut self) {
+        if self.restoring || self.bridge.private {
+            return;
+        }
+        if self.prefs.restore_tabs || !self.prefs.saved_tabs.is_empty() {
+            self.persist();
+        } else if self.saved_prefs_revision != self.prefs_revision {
+            // Visits already have their own revision, shared by every window.
+            if let Err(e) = self.write_profile() {
+                eprintln!("Failed to save preferences: {e}");
+            }
+        }
     }
 
     fn persist(&mut self) {
@@ -414,7 +536,9 @@ impl Engine {
         if let Some(view) = &self.extensions_view {
             let visible = show_content
                 && self.tabs.get(&self.active).is_some_and(|tab| {
-                    tab.window_id == self.current_window && gesus_core::is_extensions_url(&tab.url)
+                    tab.window_id == self.current_window
+                        && !tab.crashed
+                        && gesus_core::is_extensions_url(&tab.url)
                 });
             if visible {
                 native_tools::fit_manager(&View::from(view), &bounds);
@@ -430,8 +554,10 @@ impl Engine {
             .filter(|t| t.window_id == self.current_window)
         {
             if let Some(controller) = &tab.overlay {
-                let visible =
-                    show_content && tab.id == self.active && !tab.url.starts_with("gc://");
+                let visible = show_content
+                    && tab.id == self.active
+                    && !tab.crashed
+                    && !tab.url.starts_with("gc://");
                 changed |= update_layer(controller, visible, &bounds);
             }
         }
@@ -544,7 +670,9 @@ impl Engine {
                 view: None,
                 overlay: None,
                 observer: None,
+                prepaint: None,
                 loading: false,
+                crashed: false,
                 back: false,
                 forward: false,
                 revision: 0,
@@ -552,6 +680,7 @@ impl Engine {
                 muted: false,
                 favicon: String::new(),
                 local_zoom: 0.0,
+                atlas_flow: Default::default(),
                 trail: tab_history::History::default(),
                 download_opener: None,
             },
@@ -571,7 +700,7 @@ impl Engine {
             }
         }
         self.visibility();
-        self.persist();
+        self.persist_tabs();
         Ok(id)
     }
 
@@ -608,7 +737,7 @@ impl Engine {
             if self.closed_tabs.len() > 30 {
                 self.closed_tabs.remove(0);
             }
-            self.release_tab(tab);
+            self.close_tab_content(tab);
         }
         if self.tab_order.is_empty() {
             let mut task = WindowAction::new("window.close".into(), self.current_window);
@@ -617,31 +746,120 @@ impl Engine {
             self.active = self.tab_order[next.min(self.tab_order.len() - 1)];
         }
         self.visibility();
-        self.persist();
+        self.persist_tabs();
     }
 
-    fn release_tab(&self, tab: Tab) {
-        if gesus_core::is_extensions_url(&tab.url) {
-            if let Some(view) = &tab.view {
+    fn has_download(&self, source: i32) -> bool {
+        self.download_callbacks
+            .values()
+            .any(|c| c.browser == Some(source))
+    }
+
+    fn close_tab_content(&mut self, tab: Tab) {
+        if let Some(view) = tab.view {
+            if gesus_core::is_extensions_url(&tab.url) {
                 view.set_visible(0);
+            } else {
+                self.close_web_view(tab.window_id, view, tab.overlay);
             }
-        } else if let Some(view) = tab.view {
-            let browser = view.browser();
-            if let Some(controller) = tab.overlay {
-                if controller.is_valid() != 0 {
-                    controller.set_visible(0);
-                    controller.destroy();
+        }
+    }
+
+    // Closing a tab and replacing its view with the extensions manager both
+    // retire the document. CEF needs the originating BrowserView for callbacks,
+    // so keep just a hidden blank view until its last transfer settles.
+    fn close_web_view(&mut self, window_id: u32, view: BrowserView, layer: Option<ContentLayer>) {
+        let Some(overlay) = layer else {
+            return self.release_view(view, None);
+        };
+        if let Some(browser) = view.browser() {
+            let source = browser.identifier();
+            if self.has_download(source) && overlay.is_valid() != 0 {
+                if let Some(frame) = browser.main_frame() {
+                    self.cancel_browser_calls(source);
+                    overlay.set_visible(0);
+                    frame.load_url(Some(&CefString::from("about:blank")));
+                    self.download_sources.insert(
+                        source,
+                        DownloadSource {
+                            window_id,
+                            view,
+                            overlay,
+                        },
+                    );
+                    return;
                 }
             }
-            if view.is_attached() != 0 {
-                if let Some(window) = &self.window {
-                    window.remove_child_view(Some(&mut View::from(&view)));
-                }
+        }
+        self.release_view(view, Some(overlay));
+    }
+
+    fn transfer_downloads(&mut self, target: u32) {
+        let owner = self.current_window;
+        let sources: Vec<_> = self
+            .tabs
+            .values()
+            .filter(|t| {
+                t.window_id == owner
+                    && t.overlay.is_some()
+                    && t.browser()
+                        .is_some_and(|b| self.has_download(b.identifier()))
+            })
+            .map(|t| t.id)
+            .collect();
+        for id in sources {
+            if let Some(tab) = self.tabs.remove(&id) {
+                self.tab_order.retain(|&i| i != id);
+                self.close_tab_content(tab);
             }
-            if let Some(browser) = browser {
-                let mut task = CloseTab::new(browser);
-                post_task(ThreadId::UI, Some(&mut task));
+        }
+        let views: Vec<_> = self
+            .download_sources
+            .iter()
+            .filter(|(_, t)| t.window_id == owner)
+            .map(|(&id, _)| id)
+            .collect();
+        if views.is_empty() || !self.select_window(target) {
+            return;
+        }
+        for id in views {
+            let Some(mut source) = self.download_sources.remove(&id) else {
+                continue;
+            };
+            if source.overlay.is_valid() != 0 {
+                source.overlay.destroy();
             }
+            if let Ok(layer) = self.attach_content(&source.view) {
+                layer.set_visible(0);
+                source.window_id = target;
+                source.overlay = layer;
+                self.download_sources.insert(id, source);
+            } else {
+                self.release_view(source.view, None);
+            }
+        }
+        self.select_window(owner);
+    }
+
+    fn release_view(&mut self, view: BrowserView, overlay: Option<ContentLayer>) {
+        let browser = view.browser();
+        if let Some(browser) = &browser {
+            self.cancel_browser_calls(browser.identifier());
+        }
+        if let Some(controller) = overlay {
+            if controller.is_valid() != 0 {
+                controller.set_visible(0);
+                controller.destroy();
+            }
+        }
+        if view.is_attached() != 0 {
+            if let Some(window) = &self.window {
+                window.remove_child_view(Some(&mut View::from(&view)));
+            }
+        }
+        if let Some(browser) = browser {
+            let mut task = CloseTab::new(browser);
+            post_task(ThreadId::UI, Some(&mut task));
         }
     }
 
@@ -657,25 +875,21 @@ impl Engine {
             let view = self.extensions_view.clone().ok_or("扩展视图尚未初始化")?;
             let old = self.tabs.get_mut(&id).unwrap();
             old.observer = None;
-            if let Some(controller) = old.overlay.take() {
-                if controller.is_valid() != 0 {
-                    controller.destroy();
-                }
-            }
-            if let Some(previous) = old.view.take() {
-                if previous.browser().map(|b| b.identifier())
-                    != view.browser().map(|b| b.identifier())
-                {
-                    if let Some(browser) = previous.browser() {
-                        let mut task = CloseTab::new(browser);
-                        post_task(ThreadId::UI, Some(&mut task));
-                    }
-                }
-            }
+            old.prepaint = None;
+            old.crashed = false;
+            let owner = old.window_id;
+            let overlay = old.overlay.take();
+            let previous = old.view.replace(view.clone());
             old.url = url.into();
             old.title = "扩展程序".into();
             old.revision += 1;
-            old.view = Some(view.clone());
+            if let Some(previous) = previous {
+                if previous.browser().map(|b| b.identifier())
+                    != view.browser().map(|b| b.identifier())
+                {
+                    self.close_web_view(owner, previous, overlay);
+                }
+            }
             if let Some(frame) = view.browser().and_then(|b| b.main_frame()) {
                 if CefString::from(&frame.url()).to_string() != url {
                     frame.load_url(Some(&CefString::from(url)));
@@ -695,6 +909,8 @@ impl Engine {
             .is_some_and(|b| Some(b.identifier()) == permanent)
         {
             tab.observer = None;
+            tab.prepaint = None;
+            tab.crashed = false;
             if let Some(view) = tab.view.take() {
                 view.set_visible(0);
             }
@@ -711,7 +927,10 @@ impl Engine {
         if !gesus_core::allowed_url(url) {
             return Err("只允许 HTTP 与 HTTPS 网页".into());
         }
+        tab.loading = true;
+        tab.title.clear();
         if let Some(frame) = tab.browser().and_then(|b| b.main_frame()) {
+            self.sync_canvas_style(id);
             frame.load_url(Some(&CefString::from(url)));
         } else {
             let mut client = BrowserClient::new();
@@ -729,7 +948,7 @@ impl Engine {
                 Some(&mut client),
                 Some(&CefString::from(url)),
                 Some(&BrowserSettings::default()),
-                None,
+                addons::prepaint::view(self.bridge.private).as_mut(),
                 context,
                 Some(&mut delegate),
             )
@@ -738,6 +957,7 @@ impl Engine {
             let tab = self.tabs.get_mut(&id).unwrap();
             tab.view = Some(view);
             tab.overlay = Some(controller);
+            self.sync_canvas_style(id);
         }
         self.visibility();
         Ok(())
@@ -758,15 +978,14 @@ impl Engine {
         let Some(host) = self
             .tabs
             .get(&id)
-            .filter(|t| !t.url.starts_with("gc://"))
+            .filter(|t| !t.crashed && !t.url.starts_with("gc://"))
             .and_then(Tab::browser)
             .and_then(|b| b.host())
         else {
             let _ = reply.send(json!({"error":"请先选择一个真实网页标签"}));
             return;
         };
-        // Attach the internal DevTools observer only when an automation command
-        // needs it. Each tab releases its own registration when it closes.
+        // Share a single observer per tab across automation and document scripts.
         if let Some(tab) = self.tabs.get_mut(&id) {
             if tab.observer.is_none() {
                 let mut observer = DevObserver::new();
@@ -789,6 +1008,10 @@ impl Engine {
         read: resources::Read,
         observer: Option<Registration>,
     ) {
+        let Some(browser) = host.browser() else {
+            let _ = reply.send(json!({"error":"页面已关闭"}));
+            return;
+        };
         let call = self.next_call;
         self.next_call += 1;
         let msg = json!({"id":call,"method":method,"params":params});
@@ -796,6 +1019,7 @@ impl Engine {
         self.pending.insert(
             call,
             Pending {
+                browser: browser.identifier(),
                 reply,
                 deadline: Instant::now() + Duration::from_secs(15),
                 read,
@@ -807,6 +1031,75 @@ impl Engine {
             if let Some(p) = self.pending.remove(&call) {
                 let _ = p.reply.send(json!({"error":"页面控制命令未被接受"}));
             }
+        }
+    }
+
+    // Browser identifiers survive a window transfer. A removed tab's CDP
+    // observer may never receive the result for an outstanding promise.
+    fn cancel_browser_calls(&mut self, browser: i32) {
+        self.pending.retain(|_, call| {
+            if call.browser != browser {
+                return true;
+            }
+            let _ = call
+                .reply
+                .send(json!({"error":"页面已关闭或渲染进程已退出"}));
+            false
+        });
+    }
+
+    fn renderer_state(&mut self, browser: i32, crashed: bool) {
+        if crashed {
+            self.cancel_browser_calls(browser);
+            if let Some(owner) = self.shell_owner(browser) {
+                // Rate-limit restarts without abandoning a shell that crashes
+                // twice. Ignore duplicate notifications for a queued restart.
+                let now = Instant::now();
+                let mut restart = now;
+                if let Some(&last) = self.shell_restarts.get(&browser) {
+                    if last > now {
+                        return;
+                    }
+                    restart = now.max(last + Duration::from_secs(3));
+                }
+                self.shell_restarts.insert(browser, restart);
+                let mut task = windows::RestartShell::new(owner, browser);
+                post_delayed_task(
+                    ThreadId::UI,
+                    Some(&mut task),
+                    (restart - now).as_millis() as i64,
+                );
+                return;
+            }
+        }
+        let Some(tab) = self.tabs.values_mut().find(|tab| {
+            tab.crashed != crashed && tab.browser().is_some_and(|b| b.identifier() == browser)
+        }) else {
+            if crashed {
+                self.login_page_loaded(browser, LoginPage::Failed);
+                if let Some(owner) = self.browser_window(browser) {
+                    let mut task = ui::DismissPopup::new(owner, Some(browser));
+                    post_task(ThreadId::UI, Some(&mut task));
+                }
+            }
+            return;
+        };
+        tab.crashed = crashed;
+        tab.revision += 1;
+        if crashed {
+            tab.loading = false;
+            tab.observer = None;
+            tab.prepaint = None;
+        }
+        let owner = tab.window_id;
+        if !crashed {
+            let id = tab.id;
+            self.sync_canvas_style(id);
+        }
+        let previous = self.current_window;
+        if self.select_window(owner) {
+            self.visibility();
+            self.select_window(previous);
         }
     }
 
@@ -836,15 +1129,33 @@ impl Engine {
                 let _ = c.reply.send(json!({"error":"MCP 已关闭"}));
                 return;
             }
-            if !c.method.starts_with("browser.") && !c.method.starts_with("campus.") {
-                let _ = c.reply.send(json!({"error":"该方法未向外部客户端开放"}));
-                return;
-            }
+            let permitted = mcp_permitted(&self.prefs, &c.method, &c.params);
             self.events
-                .push(json!({"time":now(),"method":c.method,"tab_id":id}));
+                .push(json!({"time":now(),"method":c.method,"tab_id":id,"denied":!permitted}));
             if self.events.len() > 100 {
                 self.events.remove(0);
             }
+            if !permitted {
+                let _ = c
+                    .reply
+                    .send(json!({"error":"MCP 权限不足 / Not allowed by MCP access settings"}));
+                return;
+            }
+        }
+        // A shell may post a command just before its tab moves. Only the
+        // explicit transfer operations can target a tab in another window.
+        let transfer =
+            c.method == "browser.tabs" && matches!(strarg(&c.params, "action"), "move" | "drop");
+        if c.method.starts_with("browser.")
+            && c.params["window_id"].is_u64()
+            && c.params["tab_id"].is_u64()
+            && !transfer
+            && !self.tab_order.contains(&id)
+        {
+            let _ = c
+                .reply
+                .send(json!({"error":"标签页已关闭或已移至其他窗口"}));
+            return;
         }
         if !self.campus_enabled()
             && (c.method.starts_with("canvas.")
@@ -862,7 +1173,15 @@ impl Engine {
             return;
         }
         match c.method.as_str() {
-            "state" => result = self.state(),
+            "state" => result = self.state(&c.params),
+            "ui.services.refresh" if !c.external && self.campus_enabled() => {
+                if let Some(refresh) = student_sync::Refresh::manual(&c.params) {
+                    self.poll_services(refresh);
+                    result = self.services_snapshot();
+                } else {
+                    result = json!({"error":"未知校园服务"});
+                }
+            }
             "ui.suggest" if !c.external => {
                 if !self.bridge.private && self.prefs.search_suggestions {
                     crate::suggest::complete(c, &self.prefs.search_engine);
@@ -1088,7 +1407,7 @@ impl Engine {
                         tab.pinned = !tab.pinned;
                         self.tab_order.sort_by_key(|id| !self.tabs[id].pinned);
                     }
-                    self.persist();
+                    self.persist_tabs();
                 }
                 "mute" => {
                     if let Some(tab) = self.tabs.get_mut(&id) {
@@ -1097,7 +1416,7 @@ impl Engine {
                             host.set_audio_muted(tab.muted as i32);
                         }
                     }
-                    self.persist();
+                    self.persist_tabs();
                 }
                 "duplicate" => {
                     if let Some(url) = self.tabs.get(&id).map(|t| t.reopen_url().to_owned()) {
@@ -1137,7 +1456,7 @@ impl Engine {
                     {
                         self.tab_order = order;
                         self.tab_order.sort_by_key(|id| !self.tabs[id].pinned);
-                        self.persist();
+                        self.persist_tabs();
                     } else {
                         result = json!({"error":"标签顺序无效"})
                     }
@@ -1238,7 +1557,7 @@ impl Engine {
                         Err(e) => result = json!({"error":e.to_string()}),
                     }
                 }
-                self.persist();
+                self.persist_tabs();
             }
             "browser.source" => {
                 let offset = c.params["offset"].as_u64().unwrap_or(0).min(50_000_000);
@@ -1304,10 +1623,10 @@ impl Engine {
                 if let Some((browser, url)) = self
                     .tabs
                     .get(&id)
-                    .filter(|t| id == self.active && gesus_core::allowed_url(&t.url))
+                    .filter(|t| id == self.active && !t.crashed && gesus_core::allowed_url(&t.url))
                     .and_then(|t| Some((t.browser()?, t.url.clone())))
                 {
-                    navigation::save_as(&browser, &url);
+                    navigation::save_as(&browser, &url, true);
                 } else {
                     result = json!({"error":"请打开要保存的网页"});
                 }
@@ -1343,6 +1662,10 @@ impl Engine {
                     result = json!({"error":"当前页面尚未就绪，无法打开开发者工具"});
                 }
             }
+            "ui.addons.status" if !c.external && !self.bridge.private => {
+                self.addon_status(id, c.reply);
+                return;
+            }
             "ui.extensions.import" if !c.external => {
                 let id = strarg(&c.params, "id");
                 self.close_popup();
@@ -1376,6 +1699,10 @@ impl Engine {
             }
             "ui.extensions.list" if !c.external => {
                 self.list_extensions(c.reply);
+                return;
+            }
+            "ui.extensions.permissions" if !c.external && !self.bridge.private => {
+                self.extension_permissions(c.params, c.reply);
                 return;
             }
             "ui.extensions.open" if !c.external => {
@@ -1416,12 +1743,25 @@ impl Engine {
                 });
                 return;
             }
+            "campus.query"
+                if !c.external
+                    && matches!(
+                        strarg(&c.params, "service"),
+                        "gc_events" | "gc_notices" | "jwc_notices"
+                    ) =>
+            {
+                std::thread::spawn(move || {
+                    let _ = c
+                        .reply
+                        .send(crate::public_campus::read(strarg(&c.params, "service")));
+                });
+                return;
+            }
             "campus.query" if !c.external && c.params["service"] == "planner" => {
                 let cookies = self.vault.cookies.clone();
-                let revision = self.vault.revision;
-                let session = self.planner.clone();
+                let session = self.planner.for_revision(self.vault.revision);
                 std::thread::spawn(move || {
-                    let _ = c.reply.send(session.read(cookies, revision, &c.params));
+                    let _ = c.reply.send(session.read(cookies, &c.params));
                 });
                 return;
             }
@@ -1505,24 +1845,29 @@ impl Engine {
                     result = json!({"error":error});
                 } else if allow {
                     if previous != Some(true) {
-                        self.canvas = CanvasAdapter::load(&self.bridge.profile, true);
-                        if !self.canvas.data.is_null() {
-                            self.campus["canvas"] =
-                                json!({"data":self.canvas.data,"updated_at":self.canvas.revision});
-                        }
+                        self.canvas.reload(&self.bridge.profile, true);
+                        self.publish_canvas(self.canvas.revision);
                     }
                     self.capture_dirty = true;
                     self.canvas.attempted = None;
                 } else {
                     self.close_auxiliary();
                     self.capture = None;
-                    self.canvas = CanvasAdapter::load(&self.bridge.profile, false);
-                    self.campus = json!({});
-                    self.vault = CredentialVault::empty(&self.bridge.profile);
+                    self.canvas.reload(&self.bridge.profile, false);
+                    self.publish_canvas(self.canvas.revision);
+                    self.vault.cookies.clear();
+                    self.vault.saved_at = None;
+                    self.vault.revision += 1;
                     self.planner = Default::default();
                     self.dashboard_cache = Default::default();
+                    self.services = Default::default();
+                    if c.params["clear_cache"] == true {
+                        result["cleared"] =
+                            json!(crate::credentials::clear_sync_files(&self.bridge.profile));
+                    }
                 }
                 if self.prefs.campus_consent != previous {
+                    self.update_paint_settings();
                     self.dismiss_addon_panels();
                     self.refresh_canvas_addons();
                 }
@@ -1559,13 +1904,10 @@ impl Engine {
             }
             "canvas.store" => {
                 if c.params["revision"].as_u64() == Some(self.canvas.revision)
-                    && c.params["data"]["user_id"].is_string()
-                    && c.params["data"]["events"].is_array()
-                    && c.params["data"]["assignments"].is_array()
-                    && c.params["data"]["user_id"] == self.canvas.source["user_id"]
+                    && self.canvas.accepts(&c.params["data"])
                 {
                     self.canvas.data = c.params["data"].clone();
-                    self.campus["canvas"] = json!({"data":self.canvas.data,"updated_at":now()*1000+self.canvas.revision});
+                    self.publish_canvas(now() * 1000 + self.canvas.revision);
                     if let Err(e) = self.canvas.save() {
                         result = json!({"error":e});
                     }
@@ -1615,6 +1957,9 @@ const ACTION: &str = r#"(action,ref,value,revision)=>{const s=window.__gcSnapsho
 
 wrap_app! {pub struct BrowserApp;impl App{fn on_before_command_line_processing(&self,process_type:Option<&CefString>,command_line:Option<&mut CommandLine>){if process_type.is_none_or(|p|p.to_string().is_empty()){if let Some(command_line)=command_line{command_line.append_switch(Some(&CefString::from("enable-print-preview")));let mut language=String::new();with_engine(|e|language=e.prefs.language.clone());if !language.is_empty()&&command_line.has_switch(Some(&CefString::from("lang")))==0{command_line.append_switch_with_value(Some(&CefString::from("lang")),Some(&CefString::from(language.as_str())));}}}}fn browser_process_handler(&self)->Option<BrowserProcessHandler>{Some(ProcessHandler::new())}}}
 wrap_browser_process_handler! {struct ProcessHandler;impl BrowserProcessHandler{
+ fn on_before_child_process_launch(&self,command:Option<&mut CommandLine>){
+    if let Some(cmd)=command{addons::prepaint::launch(cmd);}
+ }
  // Extensions can create Chrome windows without going through open_chrome_window.
  // Without a client CEF will wait for those windows even after Gesus has quit.
  fn default_client(&self) -> Option<Client> {
@@ -1739,6 +2084,7 @@ wrap_task! {
                 again = true;
                 if e.campus_enabled() {
                     e.poll_canvas();
+                    e.poll_services(student_sync::Refresh::Timer);
                 }
                 for _ in 0..32 {
                     match e.rx.try_recv() {
@@ -2020,7 +2366,9 @@ wrap_browser_view_delegate! {
                             view: Some(view.clone()),
                             overlay: Some(controller),
                             observer: None,
+                            prepaint: None,
                             loading: false,
+                            crashed: false,
                             back: false,
                             forward: false,
                             revision: 0,
@@ -2028,11 +2376,13 @@ wrap_browser_view_delegate! {
                             muted: false,
                             favicon: String::new(),
                             local_zoom: 0.0,
-                            trail: tab_history::History::default(),
+                            atlas_flow: Default::default(),
+                trail: tab_history::History::default(),
                             download_opener,
                         },
                     );
                     e.active = id;
+                    e.sync_canvas_style(id);
                     e.visibility();
                 });
                 return 1;
@@ -2095,7 +2445,12 @@ wrap_client! {
         }
     }
 }
-fn tab_event(browser: Option<&mut Browser>, f: impl FnOnce(&mut Tab, &mut Preferences, bool)) {
+// Record history mutations. CEF can commit a visit or update a
+// document title long after save_profile has returned.
+fn tab_event(
+    browser: Option<&mut Browser>,
+    f: impl FnOnce(&mut Tab, &mut Preferences, bool) -> Option<ui::HistoryEdit>,
+) {
     if let Some(b) = browser {
         let bid = b.identifier();
         with_engine(|e| {
@@ -2105,7 +2460,10 @@ fn tab_event(browser: Option<&mut Browser>, f: impl FnOnce(&mut Tab, &mut Prefer
                 .find(|t| t.browser().is_some_and(|b| b.identifier() == bid))
             {
                 if !t.url.starts_with("gc://") {
-                    f(t, &mut e.prefs, e.bridge.private)
+                    if let Some(edit) = f(t, &mut e.prefs, e.bridge.private) {
+                        e.prefs_revision += 1;
+                        e.history_edits.record(edit);
+                    }
                 }
             }
         });
@@ -2119,11 +2477,15 @@ wrap_display_handler! {
             tab_event(browser, |t, p, private| {
                 t.title = title.map(tab_text).unwrap_or_default();
                 if private {
-                    return;
+                    return None;
                 }
-                if let Some(entry) = p.history.iter_mut().find(|entry| entry.url == t.url) {
-                    entry.title = t.title.clone();
+                if let Some((index, entry)) = p.history.iter_mut().enumerate().find(|(_, entry)| entry.url == t.url) {
+                    if entry.title != t.title {
+                        entry.title = t.title.clone();
+                        return Some(ui::HistoryEdit::Title(index));
+                    }
                 }
+                None
             });
         }
 
@@ -2135,7 +2497,7 @@ wrap_display_handler! {
             tab_event(browser, |t, _, private| {
                 // Never cause the shell to fetch a private site's icon.
                 if private {
-                    return;
+                    return None;
                 }
                 t.favicon = urls
                     .and_then(|list| {
@@ -2144,6 +2506,7 @@ wrap_display_handler! {
                             .find(|s| s.starts_with("https://") || s.starts_with("http://"))
                     })
                     .unwrap_or_default();
+                None
             });
         }
 
@@ -2157,7 +2520,7 @@ wrap_display_handler! {
                 return;
             }
             let address = url.map(tab_text).unwrap_or_default();
-            let login = campus_login(&address);
+            let login = url.and_then(|s| campus_login(&s.to_string()));
             tab_event(browser, |t, p, private| {
                 t.web_committed();
                 t.url = address;
@@ -2176,7 +2539,9 @@ wrap_display_handler! {
                         },
                     );
                     p.history.truncate(1000);
+                    return Some(ui::HistoryEdit::Visit);
                 }
+                None
             });
         }
     }
@@ -2192,6 +2557,9 @@ wrap_load_handler! {
             _transition: TransitionType,
         ) {
             if let Some(frame) = frame {
+                if let Some(b) = browser.as_ref().filter(|_| frame.is_main() != 0) {
+                    with_engine(|e| e.renderer_state(b.identifier(), false));
+                }
                 navigation::upgrade_lecture_requests(frame);
                 addons::start(browser, frame);
             }
@@ -2242,6 +2610,7 @@ wrap_load_handler! {
                 t.loading = loading != 0;
                 t.back = back != 0;
                 t.forward = forward != 0;
+                None
             });
             if loading != 0 {
                 return;
@@ -2315,8 +2684,11 @@ impl Engine {
         item: &DownloadItem,
         callback: Option<&mut DownloadItemCallback>,
     ) {
-        let source = browser.as_ref().map(|b| b.identifier());
         let id = self.download_id(browser.as_deref(), item.id());
+        let source = browser
+            .as_ref()
+            .map(|b| b.identifier())
+            .or_else(|| self.download_callbacks.get(&id)?.browser);
         let in_progress = item.is_in_progress() != 0;
         let complete = item.is_complete() != 0;
         let path = CefString::from(&item.full_path()).to_string();
@@ -2343,9 +2715,17 @@ impl Engine {
             .or_else(|| (!suggested.is_empty()).then_some(suggested.as_str()))
             .or_else(|| previous.as_ref()?.get("name")?.as_str())
             .unwrap_or("download");
+        let url = CefString::from(&item.url()).to_string();
+        let reason = item.interrupt_reason();
+        let retryable = item.is_interrupted() != 0
+            && ui::retryable_download(
+                &CefString::from(&item.original_url()).to_string(),
+                &url,
+                reason,
+            );
         let row = json!({
             "id":id, "name":name, "path":path,
-            "url": ui::download_source(&CefString::from(&item.url()).to_string()),
+            "url": ui::download_source(&url), "reason":reason.get_raw(), "retryable":retryable,
             "received":item.received_bytes(), "total":item.total_bytes(),
             "speed":item.current_speed(), "percent":item.percent_complete(),
             "complete":complete, "canceled":item.is_canceled()!=0,
@@ -2358,8 +2738,17 @@ impl Engine {
             self.downloads.push(row);
         }
         if in_progress {
+            let control = self
+                .download_callbacks
+                .entry(id.clone())
+                .or_insert(DownloadControl {
+                    browser: source,
+                    callback: None,
+                    cancel_requested: false,
+                });
+            control.browser = source;
             if let Some(callback) = callback {
-                self.download_callbacks.insert(id.clone(), callback.clone());
+                control.callback = Some(callback.clone());
             }
         } else {
             self.download_callbacks.remove(&id);
@@ -2379,34 +2768,71 @@ impl Engine {
         }
         if changed || started {
             let notice = if finished && self.prefs.show_download_notice && !self.bridge.private {
-                self.download_tabs
-                    .get(&id)
-                    .map(|tab| tab.window_id)
-                    .or_else(|| source.and_then(|browser| self.browser_window(browser)))
+                source
+                    .and_then(|browser| {
+                        self.download_sources
+                            .get(&browser)
+                            .map(|source| source.window_id)
+                            .or_else(|| self.browser_window(browser))
+                    })
                     .map(|owner| (owner, id.as_str()))
             } else {
                 None
             };
             self.notify_downloads(notice);
         }
-        if started || (!in_progress && self.download_tabs.contains_key(&id)) {
-            let mut task = UpdateDownloadTab::new(source, id);
+        if let Some(source) =
+            source.filter(|s| started || (!in_progress && self.download_sources.contains_key(s)))
+        {
+            let mut task = UpdateDownloadTab::new(source);
             post_task(ThreadId::UI, Some(&mut task));
         }
     }
 
-    fn update_download_tab(&mut self, source: Option<i32>, key: &str) {
+    // Unexpected browser destruction can bypass the final download callback.
+    fn retire_downloads(&mut self, source: i32) {
+        let mut changed = false;
+        self.download_callbacks.retain(|key, control| {
+            if control.browser != Some(source) {
+                return true;
+            }
+            self.download_paths.remove(key);
+            if let Some(row) = self
+                .downloads
+                .iter_mut()
+                .find(|d| d["id"] == *key && d["in_progress"] == true)
+            {
+                row["in_progress"] = json!(false);
+                row["canceled"] = json!(control.cancel_requested);
+                row["interrupted"] = json!(!control.cancel_requested);
+                row["paused"] = json!(false);
+                row["speed"] = json!(0);
+                row["time"] = json!(now());
+                changed = true;
+            }
+            false
+        });
+        if changed {
+            self.save_downloads();
+            self.notify_downloads(None);
+        }
+    }
+
+    fn update_download_tab(&mut self, source: i32) {
         let previous = self.current_window;
-        if let Some(tab) = self.download_tabs.remove(key) {
-            if self.select_window(tab.window_id) {
-                self.release_tab(tab);
-                self.select_window(previous);
+        if self.download_sources.contains_key(&source) {
+            if !self.has_download(source) {
+                if let Some(retired) = self.download_sources.remove(&source) {
+                    if self.select_window(retired.window_id) {
+                        self.release_view(retired.view, Some(retired.overlay));
+                        self.select_window(previous);
+                    }
+                }
             }
             return;
         }
         let Some(tab) = self.tabs.values().find(|t| {
-            t.download_opener.is_some()
-                && t.browser().is_some_and(|b| Some(b.identifier()) == source)
+            t.download_opener.is_some() && t.browser().is_some_and(|b| b.identifier() == source)
         }) else {
             return;
         };
@@ -2434,16 +2860,8 @@ impl Engine {
             // completion callbacks, even though the file keeps downloading.
             self.visibility();
             let tab = self.tabs.remove(&id).unwrap();
-            if self
-                .downloads
-                .iter()
-                .any(|d| d["id"] == key && d["in_progress"] == true)
-            {
-                self.download_tabs.insert(key.to_owned(), tab);
-            } else {
-                self.release_tab(tab);
-            }
-            self.persist();
+            self.close_tab_content(tab);
+            self.persist_tabs();
             self.notify_downloads(None);
         }
         self.select_window(previous);
@@ -2452,10 +2870,10 @@ impl Engine {
 
 // Change native views only after CEF returns from the download callback.
 wrap_task! {
-    struct UpdateDownloadTab { source: Option<i32>, key: String }
+    struct UpdateDownloadTab { source: i32 }
     impl Task {
         fn execute(&self) {
-            with_engine(|e| e.update_download_tab(self.source, &self.key));
+            with_engine(|e| e.update_download_tab(self.source));
         }
     }
 }
@@ -2469,9 +2887,9 @@ wrap_download_handler! {
             let mut path = String::new();
             let mut ask = true;
             with_engine(|e| {
-                let explicit = navigation::consume_save(browser.as_deref(), item);
                 let id = e.download_id(browser.as_deref(), item.id());
-                let suggested = name.map(|n| n.to_string()).unwrap_or_else(|| "download".into());
+                let mut suggested = name.map(|n| n.to_string()).unwrap_or_else(|| "download".into());
+                let explicit = navigation::consume_save(browser.as_deref(), item, &mut suggested);
                 let directory = &e.prefs.download_directory;
                 ask = explicit || e.prefs.ask_download_location || std::fs::create_dir_all(directory).is_err();
                 let reserved = e.download_paths.values().cloned().collect();
@@ -2491,17 +2909,36 @@ wrap_download_handler! {
     }
 }
 
+// CEF can synchronously destroy a browser while its owner is mutably borrowed.
+// Only carry the stable identifier past OnBeforeClose, never the browser itself.
+wrap_task! {
+    struct BrowserClosed { id: i32 }
+    impl Task {
+        fn execute(&self) {
+            with_engine(|e| {
+                e.cancel_browser_calls(self.id);
+                e.shell_restarts.remove(&self.id);
+                e.download_sources.remove(&self.id);
+                e.retire_downloads(self.id);
+            });
+        }
+    }
+}
+
 wrap_dev_tools_message_observer! {
     struct DevObserver;
     impl DevToolsMessageObserver {
         fn on_dev_tools_method_result(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             id: i32,
             success: i32,
             result: Option<&[u8]>,
         ) {
             with_engine(|e| {
+                if !e.pending.get(&id).is_some_and(|p| Some(p.browser) == browser.as_ref().map(|b| b.identifier())) {
+                    return;
+                }
                 if let Some(p) = e.pending.remove(&id) {
                     let value: Json = result
                         .and_then(|r| serde_json::from_slice(r).ok())
@@ -2514,6 +2951,9 @@ wrap_dev_tools_message_observer! {
 }
 
 pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
+    if !bridge.private {
+        addons::prepaint::update(&prefs);
+    }
     ENGINE.with(|s| {
         let enabled = !bridge.private && prefs.campus_consent == Some(true);
         let canvas = CanvasAdapter::load(&bridge.profile, enabled);
@@ -2530,6 +2970,9 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
         *s.borrow_mut() = Some(Engine {
             bridge: bridge.clone(),
             prefs,
+            prefs_revision: 0,
+            saved_prefs_revision: 0,
+            history_edits: Default::default(),
             photo: crate::appearance::Photo::load(&bridge.profile),
             rx,
             focused_window: 1,
@@ -2537,6 +2980,7 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             next_window: 2,
             other_windows: BTreeMap::new(),
             closing_windows: BTreeSet::new(),
+            shell_restarts: BTreeMap::new(),
             pending_closes: BTreeMap::new(),
             drag_session: uuid::Uuid::new_v4().to_string(),
             auth_window: 1,
@@ -2561,7 +3005,7 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             downloads: ui::load_downloads(&bridge.profile),
             download_callbacks: BTreeMap::new(),
             crx_reviews: crx::Reviews::default(),
-            download_tabs: BTreeMap::new(),
+            download_sources: BTreeMap::new(),
             download_session: uuid::Uuid::new_v4().to_string(),
             download_paths: BTreeMap::new(),
             download_saved_at: Instant::now(),
@@ -2571,10 +3015,12 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             closing: false,
             overlay: false,
             campus,
+            campus_revision: 0,
             canvas,
             vault,
             planner: Default::default(),
             dashboard_cache: Default::default(),
+            services: Default::default(),
             capture: None,
             capture_at: Instant::now(),
             capture_dirty: true,
@@ -2631,10 +3077,22 @@ wrap_life_span_handler! {
             _info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
-            _extra: Option<&mut Option<DictionaryValue>>,
+            extra: Option<&mut Option<DictionaryValue>>,
             _access: Option<&mut i32>,
         ) -> i32 {
-            navigation::chrome_popup(browser, target, disposition)
+            let opener = browser.as_ref().map(|b| b.identifier());
+            let handled = navigation::chrome_popup(browser, target, disposition);
+            if let (0, Some(id), Some(info)) = (handled, opener, extra) {
+                with_engine(|e| {
+                    if info.is_none() && e.tabs.values().any(|t| {
+                        !t.crashed && t.overlay.is_some()
+                            && t.browser().is_some_and(|b| b.identifier() == id)
+                    }) {
+                        *info = addons::prepaint::view(e.bridge.private);
+                    }
+                });
+            }
+            handled
         }
 
         fn on_after_created(&self, _browser: Option<&mut Browser>) {
@@ -2643,7 +3101,11 @@ wrap_life_span_handler! {
         fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
             i32::from(browser.is_some_and(|b| windows::page_ready(b.identifier())))
         }
-        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser {
+                let mut task = BrowserClosed::new(browser.identifier());
+                post_task(ThreadId::UI, Some(&mut task));
+            }
             if BROWSER_COUNT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
                 let mut closing = false;
                 with_engine(|e| closing = e.closing);
@@ -2728,7 +3190,7 @@ fn handle_shortcut(event: Option<&KeyEvent>) -> i32 {
         with_engine(|e| popup = e.popup.as_ref().is_some_and(|p| p.kind != "address"));
         if popup {
             let owner = self_current_window();
-            let mut task = ui::DismissPopup::new(owner);
+            let mut task = ui::DismissPopup::new(owner, None);
             post_task(ThreadId::UI, Some(&mut task));
             return 1;
         }
@@ -2876,7 +3338,7 @@ wrap_task! {
 
 wrap_drag_handler! {struct WindowDrag;impl DragHandler{fn on_drag_enter(&self,browser:Option<&mut Browser>,data:Option<&mut DragData>,_mask:DragOperationsMask)->i32{
  let internal=data.is_some_and(|d|navigation::internal_drag_url(&CefString::from(&d.link_url()).to_string())||navigation::internal_drag_url(&CefString::from(&d.fragment_text()).to_string())||CefString::from(&d.fragment_text()).to_string().starts_with("GesusTab\n"));
- let mut shell=false;if let Some(browser)=browser{with_engine(|e|{let id=browser.identifier();shell=e.shell.as_ref().and_then(|v|v.browser()).is_some_and(|b|b.identifier()==id)||e.other_windows.values().any(|w|w.shell_browser_id()==Some(id));});}
+ let mut shell=false;if let Some(browser)=browser{with_engine(|e|{shell=e.shell_owner(browser.identifier()).is_some();});}
  (internal&&!shell) as i32
 }fn on_draggable_regions_changed(&self,browser:Option<&mut Browser>,_frame:Option<&mut Frame>,regions:Option<&[DraggableRegion]>){if let Some(browser)=browser{let id=browser.identifier();with_engine(|e|{if let Some(owner)=e.browser_window(id){e.select_window(owner);}
  if e.shell.as_ref().and_then(|v|v.browser()).is_some_and(|b|b.identifier()==id){if let Some(w)=&e.window{w.set_draggable_regions(regions);}}});}}}}

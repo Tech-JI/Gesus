@@ -1,6 +1,6 @@
 function courseDashboard({
   el,
-  host,
+  cover,
   plan,
   courseId,
   design,
@@ -116,6 +116,10 @@ function courseDashboard({
   let week = firstDay,
     courses = [],
     tasks = [],
+    broader = [],
+    month = "",
+    outerPending = false,
+    outerFailed = false,
     feedback = [],
     pending = false,
     ready = !!courseId,
@@ -123,6 +127,10 @@ function courseDashboard({
     revision = 0,
     request,
     overview;
+  const courseRead = {},
+    weekRead = {},
+    feedbackRead = {};
+  const gradesHidden = () => hide || design.grades === "hidden";
   const base = (id) => "/courses/" + id;
   function link(raw, id) {
     try {
@@ -143,9 +151,11 @@ function courseDashboard({
   if (el)
     el.innerHTML = `<div class="board">
     <header><h2>${icon("book")}${bars}</h2>
-    <label class="search">${icon("search")}<input type="search" placeholder="${say("查找课程", "Search courses")}" aria-label="${say("查找课程", "Search courses")}"></label>
+    <div class="search">${icon("search")}<input type="search" placeholder="${say("查找课程", "Search courses")}" aria-label="${say("查找课程", "Search courses")}"><span class="matches" role="status"></span>${button("close", say("清除搜索", "Clear search"), 'class="clear-search" hidden')}</div>
     <button class="privacy"></button>${button("refresh", say("刷新", "Refresh"), 'class="refresh"')}<button class="original"></button></header>
     <div class="notice" role="status"></div>
+    <small class="course-read" role="status"></small>
+    <div class="placeholders" aria-hidden="true" hidden><i></i><i></i><i></i></div>
     <div class="layout"><div class="grid"></div></div>
     </div>`;
   const scopeLabel = courseId
@@ -157,6 +167,8 @@ function courseDashboard({
     ${button("left", say("上周", "Previous week"), 'class="prev"')}<button class="today">${say("本周", "Today")}</button>${button("right", say("下周", "Next week"), 'class="next"')}</div>
     ${courseId ? '<div class="notice" role="status"></div>' : ""}
     <div class="summary" aria-live="polite"></div>
+    <div class="scope"></div>
+    <small class="week-read" role="status"></small>
     <div class="filters" role="group" aria-label="${say("筛选待办", "Filter tasks")}"></div>
     <div class="tasks"></div>
     <form hidden><input name="title" aria-label="${say("待办名称", "Task name")}" maxlength="100" required placeholder="${say("添加本机待办", "New local task")}">
@@ -164,7 +176,7 @@ function courseDashboard({
     <input type="date" min="1900-01-08" max="9999-12-24" name="day" aria-label="${say("日期", "Date")}" required><button type="submit">${say("添加", "Add")}</button><small>${say("只保存在本机 Canvas 站点数据中。", "Stored in local Canvas site data only.")}</small></form>
     <div class="storage" role="status"></div>
     <button class="add" aria-expanded="false">${icon("plus")}${say("添加待办", "Add task")}</button>
-    <div class="feedback"></div></aside>`;
+    <div class="feedback"></div><small class="feedback-read" role="status"></small></aside>`;
   plan.host.toggleAttribute("data-course", !!courseId);
   plan.el.innerHTML = courseId
     ? `<details class="course-plan"><summary>${icon("tasks")}${scopeLabel}<span class="upcoming"></span><span class="count"></span>${icon("down")}</summary>${planner}</details>`
@@ -173,19 +185,69 @@ function courseDashboard({
     "#right-side :is(#recent_feedback,.recent_feedback,.recent_feedback_list,.recent-feedback,#recent_feedback_list,[data-testid=recent-feedback])";
   const privacySheet = new CSSStyleSheet();
   document.adoptedStyleSheets.push(privacySheet);
-  // Canvas owns the original dashboard nodes and their inline styles.
-  const regions = new Map();
-  function restore() {
-    for (const [node, style] of regions)
-      node.style.setProperty("display", ...style);
-    regions.clear();
+  const duplicates = new Set();
+  let sidebar;
+  const observer = new MutationObserver(reconcile);
+  signal.addEventListener("abort", () => observer.disconnect());
+  function reconcile() {
+    deduplicate();
+    recentFeedback();
+    status();
+  }
+  // Canvas can replace the entire sidebar after the dashboard mounts.
+  function watchSidebar() {
+    const next = document.querySelector("#right-side-wrapper,#right-side");
+    if (next === sidebar) return;
+    observer.disconnect();
+    sidebar = next;
+    if (sidebar)
+      observer.observe(sidebar, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributeFilter: ["href"],
+      });
+    reconcile();
+  }
+  // Suppress exact, link-only repeats. Keep Canvas rows with extra dates,
+  // status, text or actions, and restore all rows when switching views.
+  function deduplicate() {
+    if (!el) return;
+    const links = new Map(
+      Array.from(plan.el.querySelectorAll(".task a"), (a) => [
+        a.href,
+        a.querySelector("b").textContent.trim(),
+      ]),
+    );
+    const matches = new Set();
+    if (!plan.host.hidden && links.size)
+      for (const row of document.querySelectorAll(
+        "#right-side :is(.todo-list,#todo-list,.event-list,[data-testid=todo-list]) li",
+      )) {
+        const a = row.querySelector(":scope > a:only-child");
+        if (
+          a &&
+          links.get(a.href) === row.textContent.trim() &&
+          !row.querySelector("button,input,img,svg,[role=button],time")
+        )
+          matches.add(row);
+      }
+    for (const row of duplicates)
+      if (!matches.has(row)) {
+        row.removeAttribute("data-gesus-duplicate");
+        duplicates.delete(row);
+      }
+    for (const row of matches) {
+      row.setAttribute("data-gesus-duplicate", "");
+      duplicates.add(row);
+    }
   }
   signal.addEventListener(
     "abort",
     () => {
       request?.abort();
       overview?.abort();
-      restore();
+      for (const row of duplicates) row.removeAttribute("data-gesus-duplicate");
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
         (s) => s !== privacySheet,
       );
@@ -195,41 +257,36 @@ function courseDashboard({
   function mode() {
     if (!el) return;
     plan.host.hidden = original || !ready;
+    $(".placeholders").hidden = original || ready || !courseRead.loading;
     privacySheet.replaceSync(
-      !plan.host.hidden && hide
-        ? nativeFeedback + "{display:none!important}"
-        : "",
+      "#right-side li[data-gesus-duplicate]{display:none!important}" +
+        (!original && gradesHidden()
+          ? nativeFeedback + "{display:none!important}"
+          : ""),
     );
     $(".layout").hidden = original || !ready;
     $(".search").hidden = original || !ready || !design.search;
     $(".privacy").hidden = original || !ready;
+    $(".privacy").disabled = design.grades === "hidden";
+    $(".privacy").setAttribute("aria-pressed", String(gradesHidden()));
+    $(".course-read").hidden = original;
     $(".refresh").hidden = original;
     $(".original").textContent = original
       ? say("打开课程总览", "Show courses")
       : say("原版 Canvas", "Original Canvas");
-    $(".privacy").textContent = hide
-      ? say("显示成绩", "Show grades")
-      : say("隐藏成绩", "Hide grades");
-    if (original || !ready) {
-      restore();
-      if (original) $(".notice").textContent = "";
-    } else {
-      for (const node of document.querySelectorAll(
-        "#dashboard,#dashboard_page,#DashboardCard_Container,#dashboard_header_container,.ic-Dashboard",
-      )) {
-        if (!node.contains(host) && !regions.has(node)) {
-          regions.set(node, [
-            node.style.getPropertyValue("display"),
-            node.style.getPropertyPriority("display"),
-          ]);
-          node.style.setProperty("display", "none", "important");
-        }
-      }
-    }
+    $(".privacy").textContent =
+      design.grades === "hidden"
+        ? say("已在设置中隐藏成绩", "Grades hidden in settings")
+        : hide
+          ? say("显示成绩", "Show grades")
+          : say("隐藏成绩", "Hide grades");
+    if (original || ready || !courseRead.loading) cover(ready && !original);
+    if (original || !ready) deduplicate();
+    if (original) $(".notice").textContent = "";
   }
-  async function list(path, abort, recent = false) {
+  async function list(path, abort, recent = false, pages = 4) {
     let rows = [];
-    for (let n = 0; path && n < 4; n++) {
+    for (let n = 0; path && n < pages; n++) {
       const url = new URL(path, location.origin);
       if (
         url.origin !== location.origin ||
@@ -242,9 +299,9 @@ function courseDashboard({
         credentials: "same-origin",
         redirect: "error",
         headers: { Accept: "application/json" },
-        signal: AbortSignal.any([abort, AbortSignal.timeout(10000)]),
+        signal: abort,
       });
-      if (!r.ok) throw Error();
+      if (!r.ok) throw new Error(String(r.status));
       const page = JSON.parse((await r.text()).replace(/^while\(1\);/, ""));
       if (!Array.isArray(page)) throw Error();
       rows = rows.concat(page);
@@ -253,6 +310,105 @@ function courseDashboard({
     }
     if (path) throw Error();
     return rows;
+  }
+  function status() {
+    const display = (selector, read, label, note = "") => {
+      const node = $(selector);
+      if (!node) return;
+      const age = read.at
+        ? Math.max(0, Math.floor((Date.now() - read.at) / 60000))
+        : 0;
+      const stale = age >= 5;
+      const state =
+        read.error ||
+        (!navigator.onLine
+          ? say("离线，请联网后刷新", "Offline. Reconnect and refresh.")
+          : read.loading
+            ? say("读取中…", "Loading…")
+            : stale
+              ? say(
+                  "数据可能已过期，请刷新",
+                  "May be outdated. Refresh to check.",
+                )
+              : "");
+      const stamp =
+        read.at &&
+        say(
+          `上次成功 ${fmt(read.at, true)}`,
+          `Last read ${fmt(read.at, true)}`,
+        ) +
+          " UTC+8 · " +
+          (!age
+            ? say("刚刚", "Just now")
+            : say(`${age} 分钟前`, `${age}m ago`));
+      const message =
+        label && (read.at || state)
+          ? [label, state, stamp, note].filter(Boolean).join(" · ")
+          : "";
+      node.classList.toggle(
+        "warning",
+        !!read.error || !navigator.onLine || stale,
+      );
+      if (node.textContent !== message) node.textContent = message;
+    };
+    display(
+      ".course-read",
+      courseRead,
+      say("Canvas 课程", "Canvas courses"),
+      ready && !gradesHidden() && el?.querySelector(".result")
+        ? say(
+            "当前成绩可能不含未评分项目",
+            "Current grades may exclude ungraded work",
+          )
+        : "",
+    );
+    display(".week-read", weekRead, say("Canvas 计划", "Canvas planner"));
+    display(
+      ".feedback-read",
+      feedbackRead,
+      el && !gradesHidden() && !document.querySelector(nativeFeedback)
+        ? say("Canvas 反馈", "Canvas feedback")
+        : "",
+    );
+  }
+  const clock = setInterval(status, 60000);
+  signal.addEventListener("abort", () => clearInterval(clock));
+  for (const event of ["online", "offline", "visibilitychange"])
+    window.addEventListener(event, status, { signal });
+
+  const requestTimeout = 10000;
+  async function fetchList(read, path, scope, recent) {
+    try {
+      const rows = await list(
+        path,
+        AbortSignal.any([scope, AbortSignal.timeout(requestTimeout)]),
+        recent,
+      );
+      if (!scope.aborted) {
+        read.at = Date.now();
+        read.error = "";
+      }
+      return rows;
+    } catch (error) {
+      if (!scope.aborted)
+        read.error =
+          error.name === "TimeoutError"
+            ? say("请求超时，请刷新", "Request timed out. Refresh to retry.")
+            : ["401", "403"].includes(error.message)
+              ? say(
+                  "请检查登录状态与访问权限",
+                  "Check sign-in and permissions.",
+                )
+              : !navigator.onLine
+                ? say("离线，请联网后刷新", "Offline. Reconnect and refresh.")
+                : say(
+                    "读取失败，请刷新或切回原站",
+                    "Read failed. Refresh or use Canvas.",
+                  );
+      return null;
+    } finally {
+      if (!scope.aborted) read.loading = false;
+    }
   }
   const name = (id) =>
     courses.find((c) => String(c.id) === String(id))?.course_code || "Canvas";
@@ -268,13 +424,18 @@ function courseDashboard({
     )
       return [];
     const when = Date.parse(t.plannable_date || row.due_at || row.todo_date);
-    if (!(when >= week && when < week + 7 * day)) return [];
+    if (!Number.isFinite(when)) return [];
     return [
       {
         title: row.title || row.name || name(t.course_id ?? row.course_id),
         id: t.course_id ?? row.course_id,
         when,
         url: link(t.html_url, t.course_id ?? row.course_id),
+        unknown:
+          t.plannable_type !== "planner_note" &&
+          t.submitted == null &&
+          !t.submissions &&
+          !t.planner_override,
         done: !!(
           t.submitted ||
           sub.submitted ||
@@ -319,6 +480,10 @@ function courseDashboard({
     const filtered = courses.filter((c) =>
       (c.name + " " + c.course_code).toLowerCase().includes(search),
     );
+    $(".matches").textContent = search
+      ? `${filtered.length} / ${courses.length}`
+      : "";
+    $(".clear-search").hidden = !$(".search input").value;
     const pinned = (c) => pins.includes(String(c.id));
     $(".grid").innerHTML =
       filtered
@@ -353,7 +518,7 @@ function courseDashboard({
           ];
           return `<article data-tint="${courses.indexOf(c) % 6}">
         <div class="cover"><a class="cover-open" href="${url}" aria-label="${title}">${design.cover === "course" ? image(c.image_download_url) : ""}</a>
-        ${!hide && design.grades !== "hidden" && result && !c.hide_final_grades ? `<a class="result" href="${url}/grades" title="${say("成绩与等级线", "Grades & scale")}"><b>${esc(result)}</b></a>` : ""}
+        ${!gradesHidden() && result && !c.hide_final_grades ? `<a class="result" href="${url}/grades" title="${say("Canvas 当前成绩，可能不含未评分项目。最终成绩以正式发布为准。", "Current Canvas grade. Ungraded work may be excluded. Check the official final grade.")}"><b>${esc(result)}</b></a>` : ""}
         ${button("pin", pinned(c) ? say("取消置顶", "Unpin") : say("置顶课程", "Pin course"), `data-pin="${id}" aria-pressed="${pinned(c)}"`)}</div>
         <a class="name" href="${url}"><small>${esc(c.course_code || id)}</small><strong title="${title}">${title}</strong></a>
         <nav aria-label="${title}">${actions.map(([ico, to, label]) => `<a href="${url}/${to}" title="${label}" aria-label="${label}">${icon(ico)}</a>`).join("")}</nav>
@@ -364,6 +529,55 @@ function courseDashboard({
       `<p class="empty">${say("没有匹配的课程", "No courses found")}</p>`;
   }
   let filter = "all";
+  const outerEnabled = () =>
+    design.progress === "ring" &&
+    ["month", "all"].includes(design.outer_progress);
+  // With both dates omitted Canvas defaults to only two weeks on each
+  // side of today. Match the planner's own ten-year open-end bounds.
+  const thisYear = Number(date(start).slice(0, 4));
+  const firstYear = thisYear - 10,
+    lastYear = thisYear + 10;
+  function outerSummary() {
+    const summary = $(".summary");
+    summary.classList.toggle("double", outerEnabled());
+    if (!outerEnabled()) return;
+    const monthly = design.outer_progress === "month";
+    const rows = [
+      ...broader,
+      ...notes.filter((n) => !courseId || n.courseId === courseId),
+    ].filter((t) => !monthly || (t.day || date(t.when)).startsWith(month));
+    const unknown = rows.filter((t) => t.unknown).length;
+    const done = rows.filter((t) => t.done).length;
+    const status = outerPending
+      ? say("读取中…", "Loading…")
+      : outerFailed
+        ? say("不可用", "Unavailable")
+        : unknown
+          ? say(`${unknown} 项待确认`, `${unknown} unconfirmed`)
+          : rows.length
+            ? done + " / " + rows.length
+            : say("无任务", "No tasks");
+    const label = document.createElement("small");
+    label.className = "outer-label";
+    label.textContent =
+      (monthly ? month : say("全部计划", "All planner tasks")) + " · " + status;
+    if (!monthly)
+      label.title =
+        firstYear +
+        " – " +
+        lastYear +
+        say(
+          " · Canvas 可读取的任务与本机计划",
+          " · available Canvas and local tasks",
+        );
+    summary.lastElementChild.append(label);
+    summary.style.setProperty(
+      "--outer",
+      (outerPending || outerFailed || unknown || !rows.length
+        ? 0
+        : (done * 100) / rows.length) + "%",
+    );
+  }
   function schedule() {
     const plan = [
       ...tasks,
@@ -381,6 +595,7 @@ function courseDashboard({
       const next = plan.find((t) => !t.done);
       $(".upcoming").textContent =
         next && !pending ? `${fmt(next.when)} · ${next.title}` : "";
+      $(".upcoming").title = $(".upcoming").textContent;
       const count = pending
         ? say("读取中…", "Loading…")
         : failed
@@ -399,10 +614,27 @@ function courseDashboard({
       $(".tasks").hidden = !plan.length;
       $(".summary").classList.toggle("empty-week", !plan.length);
     }
-    const progress = plan.length ? Math.round((done * 100) / plan.length) : 0;
+    const progress =
+      !pending && plan.length ? Math.round((done * 100) / plan.length) : 0;
     $(".summary").dataset.progress = design.progress;
     $(".summary").innerHTML =
-      `<div class="ring" style="--value:${progress}%">${plan.length ? progress + "%" : "—"}</div><div><b>${fmt(week)} – ${fmt(week + 6 * day)}</b><small>${pending ? say("读取中…", "Loading…") : failed ? say("仅显示本机任务", "Local tasks only") : say(`已完成 ${done} / ${plan.length}`, `${done} / ${plan.length} completed`)}</small></div>`;
+      `<div class="ring" style="--value:${progress}%">${!pending && plan.length ? progress + "%" : "—"}</div><div><b>${fmt(week)} – ${fmt(week + 6 * day)}</b><small>${pending ? say("读取中…", "Loading…") : failed ? say("仅显示本机任务", "Local tasks only") : say(`已完成 ${done} / ${plan.length}`, `${done} / ${plan.length} completed`)}</small></div>`;
+    const local = plan.length - tasks.length;
+    $(".scope").textContent = [
+      say(
+        "整周统计，筛选仅影响列表",
+        "Full week. Filters only change the list.",
+      ),
+      !pending && !failed && "Canvas " + tasks.length,
+      say("本机 ", "Local ") + local,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    $(".scope").title = say(
+      "Canvas 已提交、已评分、免交、待评分或已标记完成均计入完成。本机勾选仅更新本机待办。",
+      "Canvas submissions, graded or excused work, work awaiting grading and items marked complete count as done. Local checkboxes only change local tasks.",
+    );
+    outerSummary();
     $(".filters").innerHTML = [
       ["all", say("全部", "All"), plan.length],
       ["open", say("待办", "Open"), plan.length - done],
@@ -418,7 +650,8 @@ function courseDashboard({
       plan
         .filter((t) => filter === "all" || t.done === (filter === "done"))
         .map((t) => {
-          const body = `<span><b>${esc(t.title)}</b><small>${!courseId && t.id ? esc(name(t.id)) + " · " : ""}${fmt(t.when, !!t.url)}</small></span>`;
+          const source = t.url ? "Canvas" : say("本机", "Local");
+          const body = `<span><b>${esc(t.title)}</b><small>${source} · ${!courseId && t.id && name(t.id) !== "Canvas" ? esc(name(t.id)) + " · " : ""}${fmt(t.when, !!t.url)}</small></span>`;
           const header =
             design.group_dates && lastDate !== date(t.when)
               ? `<h4 class="day-header">${fmt(t.when)}</h4>`
@@ -428,11 +661,13 @@ function courseDashboard({
         })
         .join("") ||
       `<p class="empty">${pending ? "…" : failed ? say("无法读取计划，请刷新。", "Plan unavailable. Try again.") : plan.length ? say("没有匹配的待办", "No matching tasks") : say("这周还没有任务", "No tasks this week")}</p>`;
-    recentFeedback();
+    reconcile();
   }
   function recentFeedback() {
     $(".feedback").innerHTML =
-      !hide && feedback?.length && !document.querySelector(nativeFeedback)
+      !gradesHidden() &&
+      feedback?.length &&
+      !document.querySelector(nativeFeedback)
         ? `<h3>${say("最近反馈", "Recent feedback")}</h3>` +
           feedback
             .slice(0, 4)
@@ -448,18 +683,62 @@ function courseDashboard({
     request = new AbortController();
     const stamp = ++revision;
     pending = true;
+    if (weekRead.week !== week) weekRead.at = null;
+    Object.assign(weekRead, { loading: true, error: "", week });
+    if (full && !courseId) {
+      // A slow request must not bring back native cards behind our skeleton.
+      if (!ready && !original) cover(true, requestTimeout + 1000);
+      Object.assign(courseRead, { loading: true, error: "" });
+      Object.assign(feedbackRead, {
+        loading: !document.querySelector(nativeFeedback),
+        error: "",
+      });
+      feedback = [];
+    }
     tasks = [];
+    broader = [];
+    outerPending = outerEnabled();
+    outerFailed = false;
+    // The current week follows today. Other weeks follow their middle day.
+    month = date(week === firstDay ? start : week + 3 * day).slice(0, 7);
+    if (outerPending) {
+      const next = new Date(month + "-01T00:00:00Z");
+      next.setUTCMonth(next.getUTCMonth() + 1);
+      const interval =
+        design.outer_progress === "month"
+          ? "&start_date=" + month + "-01&end_date=" + date(+next)
+          : "&start_date=" +
+            firstYear +
+            "-01-01&end_date=" +
+            lastYear +
+            "-12-31";
+      void list(
+        "/api/v1/planner/items?per_page=100" +
+          interval +
+          (courseId ? "&context_codes[]=course_" + courseId : ""),
+        AbortSignal.any([request.signal, AbortSignal.timeout(requestTimeout)]),
+        false,
+        100,
+      )
+        .catch(() => null)
+        .then((rows) => {
+          if (stamp !== revision || !current() || request.signal.aborted)
+            return;
+          outerPending = false;
+          outerFailed = !rows;
+          broader = (rows || []).flatMap(item);
+          if (ready) schedule();
+        });
+    }
     failed = false;
     const render = () => {
-      $(".refresh").disabled = pending;
-      $(".notice").textContent = !ready
-        ? say("正在读取 Canvas…", "Loading Canvas…")
-        : failed
-          ? say(
-              "每周计划不可用，请稍后刷新。",
-              "Weekly plan unavailable. Retry later.",
-            )
-          : "";
+      $(".refresh").disabled = pending || !!courseRead.loading;
+      $(".notice").textContent = failed
+        ? say(
+            "每周计划不可用，请稍后刷新。",
+            "Weekly plan unavailable. Retry later.",
+          )
+        : "";
       mode();
       cards();
       schedule();
@@ -469,58 +748,62 @@ function courseDashboard({
       overview?.abort();
       overview = new AbortController();
       const { signal: scope } = overview;
-      if (!document.querySelector(nativeFeedback))
-        void list(
+      if (feedbackRead.loading)
+        void fetchList(
+          feedbackRead,
           "/api/v1/users/self/graded_submissions?per_page=20&include[]=assignment",
           scope,
           true,
-        )
-          .catch(() => [])
-          .then((rows) => {
-            if (!current() || scope.aborted) return;
-            feedback = rows;
-            recentFeedback();
-          });
-      void list(
+        ).then((rows) => {
+          if (!current() || scope.aborted) return;
+          feedback = rows || [];
+          recentFeedback();
+          status();
+        });
+      void fetchList(
+        courseRead,
         "/api/v1/courses?enrollment_state=active&include[]=total_scores&include[]=course_image&per_page=100",
         scope,
-      )
-        .catch(() => null)
-        .then((data) => {
-          if (!current() || scope.aborted) return;
-          courses = data?.filter((c) => usableId(c?.id)) || [];
-          ready = courses.length > 0;
-          if (ready) render();
-          else {
-            request.abort();
-            pending = false;
-            $(".refresh").disabled = false;
-            $(".notice").textContent = !data
-              ? say(
-                  "无法读取课程，请检查登录状态或刷新。",
-                  "Courses unavailable. Check your sign-in or refresh.",
-                )
-              : say("未找到进行中的课程。", "No active courses.");
-            mode();
-          }
-        });
+      ).then((data) => {
+        if (!current() || scope.aborted) return;
+        courses = data?.filter((c) => usableId(c?.id)) || [];
+        ready = courses.length > 0;
+        if (ready) render();
+        else {
+          request.abort();
+          pending = false;
+          weekRead.loading = false;
+          $(".refresh").disabled = false;
+          $(".notice").textContent = !data
+            ? say(
+                "无法读取课程，请检查登录状态或刷新。",
+                "Courses unavailable. Check your sign-in or refresh.",
+              )
+            : say("未找到进行中的课程。", "No active courses.");
+          mode();
+          status();
+        }
+      });
     }
-    void list(
+    void fetchList(
+      weekRead,
       `/api/v1/planner/items?per_page=100&start_date=${date(week)}&end_date=${date(week + 7 * day)}${courseId ? "&context_codes[]=course_" + courseId : ""}`,
       request.signal,
-    )
-      .catch(() => null)
-      .then((plan) => {
-        if (stamp !== revision || !current() || request.signal.aborted) return;
-        pending = false;
-        failed = !plan;
-        tasks = (plan || []).flatMap(item).sort((a, b) => a.when - b.when);
-        if (ready) render();
-      });
+    ).then((plan) => {
+      if (stamp !== revision || !current() || request.signal.aborted) return;
+      pending = false;
+      failed = !plan;
+      tasks = (plan || [])
+        .flatMap(item)
+        .filter((t) => t.when >= week && t.when < week + 7 * day)
+        .sort((a, b) => a.when - b.when);
+      if (ready) render();
+    });
   }
   const refresh = () => {
     mode();
     if (el && !original && !ready) load(true);
+    else if (!original && weekRead.week !== week) load(false);
     else {
       cards();
       schedule();
@@ -537,6 +820,11 @@ function courseDashboard({
         hide = !hide;
       }, refresh);
     $(".search input").oninput = cards;
+    $(".clear-search").onclick = () => {
+      $(".search input").value = "";
+      cards();
+      $(".search input").focus();
+    };
     window.addEventListener(
       "keydown",
       (e) => {
@@ -731,7 +1019,14 @@ function courseDashboard({
   };
   watch((previous) => {
     if (!current()) return;
-    if (design.week_start !== previous.week_start) {
+    if (
+      design.outer_progress !== previous.outer_progress ||
+      (design.outer_progress !== "off" && design.progress !== previous.progress)
+    ) {
+      firstDay = anchor();
+      if (design.week_start !== previous.week_start) week = firstDay;
+      load(false);
+    } else if (design.week_start !== previous.week_start) {
       firstDay = anchor();
       week = firstDay;
       if (!original || !el) load(false);
@@ -743,4 +1038,5 @@ function courseDashboard({
   });
   if (el && original) mode();
   else load(true);
+  if (el) return watchSidebar;
 }

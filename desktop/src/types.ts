@@ -52,10 +52,13 @@ export interface Preferences {
   quick_links: string[];
   restore_tabs: boolean;
   mcp_enabled: boolean;
+  mcp_browser_access: "tabs" | "read" | "control";
+  mcp_campus_access: boolean;
   auto_update_check: boolean;
   campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
   canvas_plus: boolean;
+  project_plus: boolean;
   booking_plus: boolean;
   booking_rooms: boolean;
   booking_labs: boolean;
@@ -70,6 +73,8 @@ export interface Preferences {
     search: boolean;
     card_tasks: boolean;
     course_plan: boolean;
+    file_archive: boolean;
+    outer_progress: "off" | "month" | "all";
     progress: "ring" | "bar" | "text";
     week_start: "monday" | "sunday" | "rolling";
     group_dates: boolean;
@@ -77,14 +82,18 @@ export interface Preferences {
   canvas_dashboard: boolean;
   canvas_grades: boolean;
   media_tools: boolean;
+  card_spending: boolean;
+  mail_unread: boolean;
+  atlas_auto_submit: boolean;
   quick_login: boolean;
   quick_login_sites: string[];
   release_repository: string;
   search_engine: string;
   notes: string;
   activity_filters: import("./activities").Interests;
+  notice_filters: import("./notices").NoticeFilters;
   course_plans: Record<string, string[]>;
-  course_drafts: import("./study").Draft[];
+  schedule_week_view: boolean;
   dismissed_announcements: string[];
   todos: { id: string; text: string; done: boolean; due_at?: string }[];
   countdown_date: string;
@@ -99,6 +108,7 @@ export interface Tab {
   url: string;
   title: string;
   loading: boolean;
+  crashed?: boolean;
   back: boolean;
   forward: boolean;
   revision: number;
@@ -108,6 +118,7 @@ export interface Tab {
   zoom?: number;
 }
 export interface BrowserState {
+  services?: import("./service-summary").ServiceSummary;
   photo_id?: string;
   window_id?: number;
   windows?: {
@@ -120,6 +131,8 @@ export interface BrowserState {
   drag_session?: string;
   recently_closed?: string[];
   version: string;
+  prefs_revision?: number;
+  campus_revision?: number;
   prefs: Preferences;
   tabs: Tab[];
   active: number;
@@ -139,6 +152,7 @@ export interface BrowserState {
     name: string;
     login_open: boolean;
     login_page?: "waiting" | "checking" | "failed";
+    revision?: number;
     cookie_count: number;
     saved_at: number | null;
   };
@@ -163,10 +177,14 @@ export interface BrowserState {
     complete: boolean;
     canceled: boolean;
     interrupted: boolean;
+    path?: string;
+    reason?: number;
+    retryable?: boolean;
+    missing?: boolean;
     paused: boolean;
     in_progress: boolean;
   }[];
-  events: { time: number; method: string; tab_id: number }[];
+  events: { time: number; method: string; tab_id: number; denied?: boolean }[];
   find?: { count: number; active: number };
   fullscreen?: boolean;
 }

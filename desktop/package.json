@@ -8,12 +8,15 @@
     "build": "npm run check && npm run bundle",
     "bundle": "vite build && node tools/build-reader.mjs && node tools/build-media.mjs",
     "icons": "node tools/icons.mjs",
-    "format:check": "prettier --check src tests tools \"../crates/desktop/src/addons/**/*.{js,css}\"",
+    "format:check": "prettier --check src tests tools \"../crates/desktop/src/{addons,student_sync}/**/*.{js,css}\"",
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:ui": "node --experimental-strip-types tests/ui.mjs",
     "test:ui:extended": "node --experimental-strip-types tests/ui.mjs --extended",
+    "test:ui:offline": "node --test tests/manual/ui-server.test.mjs && node --experimental-strip-types tests/ui.mjs --offline",
     "test:addons-native": "node tests/addons-native.mjs",
+    "bench:native": "node tests/manual/benchmark-native.mjs",
+    "test:stress-native": "node tests/manual/stress-native.mjs",
     "test:native": "node tests/native.mjs",
     "test:window": "node tests/window.mjs",
     "test:canvas-native": "node tests/canvas-native.mjs",
@@ -33,6 +36,7 @@
     "darkreader": "4.9.135",
     "ical.js": "2.2.1",
     "mediabunny": "1.66.8",
+    "pdfjs-dist": "5.4.624",
     "qrcode-generator": "2.0.4"
   }
 }

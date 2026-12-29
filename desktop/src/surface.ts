@@ -3,12 +3,18 @@ import { panelSize } from "./popup-layout";
 import { followTheme } from "./theme";
 import { tabTitle } from "./tab-strip";
 import { mountMedia } from "./media";
-import { currentCourse, extensionList } from "./addons";
-import { api, closeTargets } from "./native";
+import { currentCourse, extensionList, showAddonStatus } from "./addons";
+import { api, closeTargets, pageSignal, pollState, readState } from "./native";
 import { startAddressSurface } from "./address";
 import { icon, escapeHTML as esc } from "./icons";
 import { t, setLanguage, accountStatus, shortcutLabel, tr } from "./i18n";
-import { downloadNotice, downloadRows, syncDownloads } from "./browser-pages";
+import {
+  downloadNotice,
+  downloadRows,
+  syncDownloads,
+  searchField,
+  installListSearch,
+} from "./browser-pages";
 import type { BrowserState } from "./types";
 const query = new URLSearchParams(location.search);
 export const surfaceKind = query.get("surface") || "";
@@ -174,7 +180,7 @@ function tabView() {
   );
 }
 function tabList() {
-  return `<div class="surface-heading"><h2>${t("搜索标签页")}</h2><button class="iconbutton" data-cmd="close">${icon("close")}</button></div><label class="surface-search">${icon("search")}<input id="tab-search" placeholder="${t("搜索标签页")}"></label><div class="surface-tabs">${state.tabs.map((tab) => `<button data-activate="${tab.id}" data-search="${esc((tabTitle(tab, state.private) + " " + tab.title + " " + tab.url).toLowerCase())}">${icon(tab.url.startsWith("gc://") ? "home" : "globe")}<span data-user-content><b>${esc(tabTitle(tab, state.private))}</b><small>${state.private && tab.url === "gc://home" ? "" : esc(tab.url)}</small></span></button>`).join("")}</div>`;
+  return `<div class="surface-heading"><h2>${t("搜索标签页")}</h2><button class="iconbutton" data-cmd="close">${icon("close")}</button></div>${searchField("tab-search", t("搜索标签页"), state.tabs.length)}<p id="manager-empty-search" role="status" class="micro" hidden>${t("没有匹配的标签页")}</p><div class="surface-tabs">${state.tabs.map((tab) => `<button data-activate="${tab.id}" data-search="${esc((tabTitle(tab, state.private) + " " + tab.title + " " + tab.url).toLowerCase())}">${icon(tab.url.startsWith("gc://") ? "home" : "globe")}<span data-user-content><b>${esc(tabTitle(tab, state.private))}</b><small>${state.private && tab.url === "gc://home" ? "" : esc(tab.url)}</small></span></button>`).join("")}</div>`;
 }
 
 function showExtensions(app: HTMLElement) {
@@ -190,12 +196,48 @@ function showExtensions(app: HTMLElement) {
       ${state.native && web ? item("external", "在扩展兼容窗口打开", "compatible") : ""}
     </section>`;
   if (state.native) void loadChromeExtensions(app);
+  if (web && state.native && !state.private) {
+    const list = app.querySelector<HTMLElement>(".extension-list")!;
+    const rows = list.querySelectorAll<HTMLElement>("[data-addon]");
+    if (!rows.length) return;
+    showAddonStatus(
+      list,
+      Object.fromEntries(
+        [...rows].map((row) => [row.dataset.addon, "loading"]),
+      ),
+    );
+    // Read only while this popup is open. A same-document navigation or
+    // an asynchronous mount can change the result without changing the tab.
+    let timer: number | undefined;
+    pageSignal.addEventListener("abort", () => clearTimeout(timer), {
+      once: true,
+    });
+    const check = async () => {
+      if (!list.isConnected || pageSignal.aborted) return;
+      if (document.hidden) {
+        document.addEventListener("visibilitychange", check, {
+          once: true,
+          signal: pageSignal,
+        });
+        return;
+      }
+      const response = await api(
+        "ui.addons.status",
+        { tab_id: tab.id },
+        pageSignal,
+      ).catch(() => null);
+      if (!list.isConnected || pageSignal.aborted) return;
+      showAddonStatus(list, response?.result);
+      timer = window.setTimeout(check, 1200);
+    };
+    void check();
+  }
 }
 
 async function loadChromeExtensions(app: HTMLElement) {
   const list = app.querySelector<HTMLElement>("#chrome-extensions")!;
   try {
-    const { result } = await api("ui.extensions.list");
+    const { result } = await api("ui.extensions.list", {}, pageSignal);
     if (!Array.isArray(result)) throw Error();
     for (const entry of result) {
       if (typeof entry?.name !== "string" || !/^[a-p]{32}$/.test(entry.id))
@@ -208,6 +250,7 @@ async function loadChromeExtensions(app: HTMLElement) {
       list.append(button);
     }
   } catch {
+    if (pageSignal.aborted) return;
     list.className = "extension-empty";
     list.textContent = tr(
       "Chrome 扩展列表暂时不可用",
@@ -230,6 +273,9 @@ function render() {
     if (!app.childElementCount) return void close();
     const dismiss = () => window.setTimeout(() => void close(), 5000);
     let timer = dismiss();
+    pageSignal.addEventListener("abort", () => clearTimeout(timer), {
+      once: true,
+    });
     app.addEventListener("pointerenter", () => clearTimeout(timer));
     app.addEventListener("pointerleave", () => {
       clearTimeout(timer);
@@ -258,7 +304,7 @@ function render() {
               ? tabList()
               : surfaceKind === "downloads"
                 ? `<div class="surface-heading"><h2>${t("下载")}</h2><button class="textbutton" data-cmd="downloads">${t("全部")}</button></div>${downloadRows(state, true)}`
-                : `<form id="find-form"><input id="find-text" autocomplete="off" placeholder="${t("在网页中查找")}"><span id="find-count">0/0</span><button class="iconbutton" type="button" data-cmd="find-prev" title="Shift+Enter">${icon("back")}</button><button class="iconbutton" type="submit" title="Enter">${icon("forward")}</button><button class="iconbutton" type="button" data-cmd="close">${icon("close")}</button></form>`;
+                : `<form id="find-form"><input id="find-text" autocomplete="off" placeholder="${t("在网页中查找")}"><span id="find-count" role="status" aria-live="polite">0/0</span><button class="iconbutton" type="button" data-cmd="find-prev" aria-label="${tr("上一个匹配项", "Previous match")}" title="Shift+Enter">${icon("back")}</button><button class="iconbutton" type="submit" aria-label="${tr("下一个匹配项", "Next match")}" title="Enter">${icon("forward")}</button><button class="iconbutton" type="button" data-cmd="close" aria-label="${t("关闭")}">${icon("close")}</button></form>`;
 }
 export function showMainMenu(
   current: BrowserState,
@@ -311,13 +357,14 @@ async function open(kind: string) {
     tab_id: target().id,
   });
 }
-async function find(next = false, forward = true) {
+async function find(forward = true) {
   const text = (document.querySelector("#find-text") as HTMLInputElement).value;
   await api("browser.find", {
     tab_id: target().id,
     text,
     stop: !text,
-    next,
+    // CEF restarts on a changed query. findNext=false only highlights matches.
+    next: true,
     forward,
   });
 }
@@ -325,6 +372,7 @@ export async function startSurface() {
   if (surfaceKind === "address") return startAddressSurface();
   document.body.dataset.surface = surfaceKind;
   state = await api("state");
+  if (pageSignal.aborted) return;
   if (surfaceKind === "tab" && !state.tabs.some((t) => t.id === targetID)) {
     await close();
     return;
@@ -339,7 +387,7 @@ export async function startSurface() {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     if (form.id === "find-form") {
-      await find(true);
+      await find();
       return;
     }
     if (form.id === "bookmark-form") {
@@ -352,26 +400,38 @@ export async function startSurface() {
     void handleSubmit(e).catch((error) => showError(error));
   });
 
+  if (surfaceKind === "tabs") installListSearch();
   document.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === "find-text") void find().catch(showError);
-    if (el.id === "tab-search")
-      for (const row of document.querySelectorAll<HTMLElement>("[data-search]"))
-        row.hidden = !row.dataset.search?.includes(el.value.toLowerCase());
   });
   bindActions(document.body);
   if (surfaceKind !== "find" && surfaceKind !== "downloads") return;
-  setInterval(async () => {
-    try {
-      const next = await api("state");
-      if (surfaceKind === "downloads") syncDownloads(state, next);
-      state = next;
-      if (surfaceKind === "find") {
-        document.querySelector("#find-count")!.textContent =
-          `${state.find?.active || 0}/${state.find?.count || 0}`;
-      }
-    } catch {}
-  }, 500);
+  pollState(refreshSurface, () => 500);
+}
+
+// A user action can finish while a background read is still in flight.
+let requested = 0,
+  applied = 0;
+async function refreshSurface() {
+  const ticket = ++requested;
+  const next = await readState(state);
+  if (pageSignal.aborted || ticket < applied) return;
+  applied = ticket;
+  if (surfaceKind === "downloads") syncDownloads(state, next);
+  state = next;
+  if (surfaceKind === "find") {
+    const result = document.querySelector("#find-count")!;
+    const { active = 0, count = 0 } = state.find || {};
+    const value = `${active}/${count}`;
+    if (result.textContent !== value) {
+      result.textContent = value;
+      result.setAttribute(
+        "aria-label",
+        tr(`第 ${active} 项，共 ${count} 项`, `Match ${active} of ${count}`),
+      );
+    }
+  }
 }
 
 function bindActions(root: HTMLElement) {
@@ -409,6 +469,9 @@ function bindActions(root: HTMLElement) {
     }
     if (
       surfaceKind === "tabs" &&
+      !document.activeElement?.matches(
+        '[data-clear-search], [data-cmd="close"]',
+      ) &&
       ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)
     ) {
       const rows = [
@@ -436,7 +499,7 @@ function bindActions(root: HTMLElement) {
     }
     if (e.key === "Enter" && e.shiftKey && surfaceKind === "find") {
       e.preventDefault();
-      void find(true, false);
+      void find(false);
     }
   });
   root.addEventListener("click", async (e) => {
@@ -465,9 +528,7 @@ function bindActions(root: HTMLElement) {
           id: b.dataset.id,
         });
         if (surfaceKind === "download-notice") return void close();
-        const next = await api("state");
-        syncDownloads(state, next);
-        state = next;
+        await refreshSurface();
         return;
       }
       const cmd = b.dataset.cmd;
@@ -511,7 +572,7 @@ function bindActions(root: HTMLElement) {
         return;
       }
       if (cmd === "find-prev") {
-        await find(true, false);
+        await find(false);
         return;
       }
       if (cmd === "extension-list" || cmd === "media") {
@@ -544,6 +605,7 @@ function bindActions(root: HTMLElement) {
       if (
         cmd === "addons" ||
         cmd === "canvas-plus" ||
+        cmd === "project-plus" ||
         cmd === "booking-plus" ||
         cmd === "reader-settings"
       ) {
@@ -553,9 +615,11 @@ function bindActions(root: HTMLElement) {
             ? "gc://settings/appearance/reader"
             : cmd === "addons"
               ? "gc://settings/addons"
-              : cmd === "booking-plus"
-                ? "gc://settings/booking"
-                : "gc://settings/canvas" + (course ? "/" + course : "");
+              : cmd === "project-plus"
+                ? "https://make.sjtu.edu.cn/"
+                : cmd === "booking-plus"
+                  ? "gc://settings/booking"
+                  : "gc://settings/canvas" + (course ? "/" + course : "");
         const existing = state.tabs.find((row) => row.url === url);
         if (existing)
           await api("browser.tabs", {

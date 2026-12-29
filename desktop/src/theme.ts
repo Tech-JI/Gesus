@@ -1,5 +1,5 @@
 import palette from "./palette.js";
-import { api } from "./native";
+import { api, pageSignal } from "./native";
 import type { Preferences } from "./types";
 
 type Appearance = Pick<
@@ -84,6 +84,8 @@ export function followTheme(p: Appearance, privateWindow = false) {
     p = data;
     applyTheme(p, privateWindow);
   };
-  system.addEventListener("change", () => applyTheme(p, privateWindow));
-  window.addEventListener("pagehide", () => channel.close(), { once: true });
+  system.addEventListener("change", () => applyTheme(p, privateWindow), {
+    signal: pageSignal,
+  });
+  pageSignal.addEventListener("abort", () => channel.close(), { once: true });
 }

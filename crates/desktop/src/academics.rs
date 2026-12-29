@@ -171,7 +171,7 @@ impl Reader {
             ],
         )?;
         let rows = v["kbList"].as_array().context("no timetable")?;
-        let classes=rows.iter().map(|x|json!({"code":x["kch"],"title":x["kcmc"],"room":x["cdmc"],"teacher":x["xm"],"day":x["xqj"],"period":x["jcs"],"weeks":x["zcd"],"credits":x["xf"]})).collect::<Vec<_>>();
+        let classes=rows.iter().map(|x|json!({"code":x["kch"],"title":x["kcmc"],"room":x["cdmc"],"teacher":x["xm"],"college":x["kkxymc"],"campus":x["xqmc"],"day":x["xqj"],"period":x["jcs"],"weeks":x["zcd"],"credits":x["xf"]})).collect::<Vec<_>>();
         Ok(json!({"year":year,"term":term,"classes":classes}))
     }
     fn catalog(&self, params: &Value) -> Result<Value> {
@@ -395,8 +395,24 @@ pub fn read(cookies: Vec<CampusCookie>, params: &Value) -> Value {
     };
     match data {
         Ok(v) => json!({"result":v}),
-        Err(_) => {
-            json!({"error":"教务数据暂不可用，请检查校园登录或稍后重试。","status":"unavailable"})
+        Err(error) => {
+            // Report only a category. A transport error can contain a private URL.
+            let status = if let Some(http) = error.downcast_ref::<reqwest::Error>() {
+                if http.is_timeout() {
+                    "timeout"
+                } else if http.is_connect() {
+                    "offline"
+                } else {
+                    "unavailable"
+                }
+            } else {
+                match error.to_string().as_str() {
+                    "timeout" => "timeout",
+                    "sign in required" | "login required" => "needs_login",
+                    _ => "unavailable",
+                }
+            };
+            json!({"error":"教务数据暂不可用，请检查校园登录或稍后重试。","status":status})
         }
     }
 }

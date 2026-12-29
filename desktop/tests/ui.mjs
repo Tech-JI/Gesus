@@ -1,51 +1,58 @@
+import { timetableUI } from "./timetable-ui.mjs";
+import { catalog } from "../src/model.ts";
+import { serviceSummaryUI } from "./service-summary-ui.mjs";
+import { projectUI } from "./project-ui.mjs";
+import { dashboardCampusUI } from "./dashboard-campus-ui.mjs";
+import { serviceWidgetsUI } from "./service-widgets-ui.mjs";
 import { appearanceUI } from "./appearance-ui.mjs";
 import { readerUI } from "./reader-ui.mjs";
 import { downloadsUI } from "./downloads-ui.mjs";
 import { layoutUI } from "./layout-ui.mjs";
+import { tabStripUI } from "./tab-strip-ui.mjs";
 import { addonsUI } from "./addons-ui.mjs";
 import { canvasSiteUI } from "./canvas-site-ui.mjs";
 import { plannerUI } from "./planner-ui.mjs";
+import { calendarUI } from "./calendar-ui.mjs";
 import { campusUI } from "./campus-ui.mjs";
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
+import { withUiServer } from "./fixtures/ui-server.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-const url = process.env.GC_UI_URL || "http://127.0.0.1:4318";
-let server;
-if (!process.env.GC_UI_URL) {
-  server = spawn(
-    process.execPath,
-    [
-      "node_modules/vite/bin/vite.js",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      "4318",
-      "--strictPort",
-    ],
-    { cwd: new URL("..", import.meta.url), stdio: "pipe" },
-  );
-  for (let i = 0; i < 80; i++) {
-    try {
-      if ((await fetch(url)).ok) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 100));
+
+await withUiServer(process.env.GC_UI_URL, async (url, scratch) => {
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROME_PATH ||
+      (!process.env.GC_USE_BUNDLED_CHROMIUM && process.platform === "linux"
+        ? "/usr/bin/google-chrome"
+        : undefined),
+    headless: true,
+  });
+  try {
+    await run(browser, url, process.env.GC_SCREENSHOT_DIR || scratch);
+  } finally {
+    await browser.close();
   }
-}
-const browser = await chromium.launch({
-  executablePath:
-    process.env.CHROME_PATH ||
-    (!process.env.GC_USE_BUNDLED_CHROMIUM && process.platform === "linux"
-      ? "/usr/bin/google-chrome"
-      : undefined),
-  headless: true,
 });
-const dir =
-  process.env.GC_SCREENSHOT_DIR || (await mkdtemp(join(tmpdir(), "gesus-ui-")));
-const errors = [];
-try {
+
+async function run(browser, url, dir) {
+  if (process.argv.includes("--offline")) {
+    const { surfaceUI } = await import("./manual/surface.mjs");
+    const { campusFailuresUI } = await import("./manual/campus.mjs");
+    await surfaceUI(browser, url);
+    // Cross Shanghai midnight while the browser is ahead, behind or local.
+    for (const timezoneId of [
+      "Asia/Shanghai",
+      "America/Los_Angeles",
+      "Europe/London",
+      "Pacific/Kiritimati",
+    ]) {
+      console.log("Running offline campus checks in", timezoneId);
+      await campusFailuresUI(browser, url, timezoneId);
+    }
+    return;
+  }
+  const errors = [];
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
     reducedMotion: "reduce",
@@ -281,7 +288,16 @@ try {
   await go("home");
   await page.locator('[data-action="edit"]').click();
   await page.locator('[data-action="library"]').click();
-  assert.equal(await page.locator(".catalog-card").count(), 19);
+  assert.equal(
+    await page.locator(".catalog-card").count(),
+    Object.keys(catalog).length,
+  );
+  assert.match(
+    await page
+      .locator('[data-toggle-widget="degree"] .widget-access')
+      .innerText(),
+    /jAccount/,
+  );
   const closeLibrary = page.locator('[data-action="dialog-close"]');
   const originalClose = await closeLibrary.boundingBox();
   const libraryBody = page.locator("#dialog-body");
@@ -342,6 +358,17 @@ try {
   }
   await page.locator('[data-hide="focus"]').press("Enter");
   assert.equal(await page.locator('[data-widget="focus"]').count(), 0);
+  await page.locator('[data-action="presets"]').click();
+  await page
+    .locator('[data-preset="focus"] .preset-preview i')
+    .first()
+    .waitFor();
+  await page.locator('[data-preset="focus"]').click();
+  await page.locator("#focus-duration").selectOption("5");
+  assert.equal(await page.locator("#focus-time").innerText(), "05:00");
+  await page.locator('[data-action="undo-edit"]').click();
+  assert.equal(await page.locator('[data-widget="focus"]').count(), 0);
+  assert.equal(await page.locator('[data-widget="calendar"]').count(), 1);
   await page.locator("#notes").fill("Persistence test: 本机便签");
   await page.waitForTimeout(400);
   await page.reload();
@@ -441,6 +468,16 @@ try {
     false,
   );
   await page.locator('[data-pref="mcp_enabled"]').check();
+  const mcpAccess = page.locator("#mcp-access");
+  const mcpCampus = page.locator('[data-pref="mcp_campus_access"]');
+  assert.equal(await mcpAccess.inputValue(), "tabs");
+  assert(!(await mcpCampus.isChecked()));
+  await mcpAccess.selectOption("read");
+  await mcpCampus.check();
+  await page.waitForFunction(async () => {
+    const { prefs } = await window.__GC_PREVIEW_API__("state");
+    return prefs.mcp_browser_access === "read" && prefs.mcp_campus_access;
+  });
   await page.waitForTimeout(350);
   await page.locator('[data-action="stop-agent"]').click();
   await go("settings/appearance");
@@ -477,7 +514,14 @@ try {
   await page
     .locator('[data-edit-bookmark="https://example.com/study"]')
     .waitFor();
+  await page.locator("#manager-search").fill("definitely-missing-bookmark");
+  assert(await page.locator("#manager-empty-search").isVisible());
+  assert.match(await page.locator(".manager-search output").innerText(), /0/);
+  await page.locator('[data-clear-search="manager-search"]').click();
+  assert.equal(await page.locator("#manager-search").inputValue(), "");
+  assert(await page.locator("#manager-empty-search").isHidden());
   await page.locator("#manager-search").fill("Bookmark UI test");
+  assert.match(await page.locator(".manager-search output").innerText(), /1/);
   assert.equal(await page.locator(".manager-entry:visible").count(), 1);
   await page.locator('[data-bookmark-folder="Study"]').click();
   await page.locator('[data-action="edit-folder"]').click();
@@ -631,16 +675,20 @@ try {
     1,
   );
   await plannerUI(browser, url, dir);
+  await tabStripUI(browser, url);
+  await calendarUI(browser, url, dir);
   await campusUI(browser, url, dir);
   if (process.argv.includes("--extended")) {
+    await timetableUI(browser, url, dir);
+    await dashboardCampusUI(browser, url, dir);
+    await serviceWidgetsUI(browser, url, dir);
     await addonsUI(browser, url, dir);
     await canvasSiteUI(browser, dir);
+    await serviceSummaryUI(browser, url, dir);
+    await projectUI(browser, dir);
     await readerUI(browser, dir);
     await appearanceUI(browser, url, dir);
     await downloadsUI(browser, url, dir);
     await layoutUI(browser, url);
   }
-} finally {
-  await browser.close();
-  server?.kill();
 }

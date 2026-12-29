@@ -38,6 +38,8 @@ export interface CanvasData {
     url: string;
     at: string | null;
   }[];
+  announcement_status?: "failed" | "partial" | "ready";
+  announcements_updated_at?: number;
   announcements: {
     id: string;
     title: string;
@@ -50,6 +52,8 @@ export interface CanvasData {
   warnings: string[];
   range: { start: string; end: string };
   normalized_at: number;
+  api_updated_at?: number;
+  ics_updated_at?: number;
 }
 const text = (s: unknown, max = 500) => String(s ?? "").slice(0, max);
 export function canvasUrl(value: unknown, origin = "https://oc.sjtu.edu.cn") {
@@ -83,18 +87,47 @@ export function normalizeCanvas(
   today = shanghaiDay(),
   origin = "https://oc.sjtu.edu.cn",
 ): CanvasData {
-  const warnings: string[] = [...(source.warnings || [])];
+  const warnings: string[] = Array.isArray(source.warnings)
+    ? source.warnings.filter((entry: unknown) => typeof entry === "string")
+    : [];
+  // Individual Canvas endpoints may return error objects or partial pages.
+  // Keep usable sections independent and never coalesce tasks under a missing ID.
+  const invalid = "部分 Canvas 数据格式异常，已跳过。";
+  const hasId = (id: unknown) =>
+    (typeof id === "string" && id.trim().length > 0) ||
+    Number.isSafeInteger(id);
+  function rows(
+    value: unknown,
+    limit: number,
+    id?: (row: any) => unknown,
+  ): any[] {
+    if (value == null) return [];
+    if (!Array.isArray(value)) {
+      warnings.push(invalid);
+      return [];
+    }
+    return value.slice(0, limit).filter((row) => {
+      if (
+        row &&
+        typeof row === "object" &&
+        !Array.isArray(row) &&
+        (!id || hasId(id(row)))
+      )
+        return true;
+      warnings.push(invalid);
+      return false;
+    });
+  }
   const courses = new Map(
-    (source.courses || []).map((c: any) => [
+    rows(source.courses, 2000, (c) => c.id).map((c) => [
       String(c.id),
       text(c.name || c.course_code),
     ]),
   );
   const course = (id: unknown) =>
     String(courses.get(String(id)) || (id ? `课程 ${id}` : "Canvas"));
-  const assignments: CanvasTask[] = [];
-  const planner = Array.isArray(source.planner) ? source.planner : [];
-  for (const p of planner.slice(0, 2000)) {
+  const assignments = new Map<string, CanvasTask>();
+  for (const p of rows(source.planner, 2000)) {
     if (
       !["assignment", "quiz", "discussion_topic", "planner_note"].includes(
         p.plannable_type,
@@ -103,6 +136,11 @@ export function normalizeCanvas(
       continue;
     const item = p.plannable || {},
       sub = p.submissions || {};
+    const id = item.assignment_id ?? p.plannable_id ?? item.id;
+    if (!hasId(id)) {
+      warnings.push(invalid);
+      continue;
+    }
     const done =
       p.planner_override?.marked_complete === true ||
       sub.submitted === true ||
@@ -112,10 +150,9 @@ export function normalizeCanvas(
       ["submitted", "graded", "pending_review"].includes(
         item.submission?.workflow_state,
       );
-    assignments.push({
-      id: item.assignment_id
-        ? `assignment:${item.assignment_id}`
-        : `${p.plannable_type}:${p.plannable_id ?? item.id}`,
+    const key = `${item.assignment_id != null ? "assignment" : p.plannable_type}:${id}`;
+    assignments.set(key, {
+      id: key,
       title: text(item.title || item.name || "未命名任务"),
       due_at: validDate(p.plannable_date || item.due_at || item.todo_date),
       url: canvasUrl(p.html_url, origin),
@@ -128,11 +165,11 @@ export function normalizeCanvas(
   }
   // A denied Planner endpoint does not mean every subscription event is unfinished.
   // Todo supplies known unfinished tasks; completion stays unknown for other events.
-  for (const row of (source.todo || []).slice(0, 500)) {
-    const a = row.assignment || {};
+  for (const row of rows(source.todo, 500, (row) => row.assignment?.id)) {
+    const a = row.assignment;
     const id = `assignment:${a.id}`;
-    if (!a.id || assignments.some((t) => t.id === id)) continue;
-    assignments.push({
+    if (assignments.has(id)) continue;
+    assignments.set(id, {
       id,
       title: text(a.name || row.type || "Canvas 待办"),
       due_at: validDate(a.due_at),
@@ -152,16 +189,16 @@ export function normalizeCanvas(
     }
   }
   for (const event of events) {
-    const task = event.assignment_id
-      ? assignments.find((t) => t.id === "assignment:" + event.assignment_id)
-      : undefined;
+    if (!event.assignment_id) continue;
+    const id = "assignment:" + event.assignment_id;
+    const task = assignments.get(id);
     if (task) {
       event.done = task.done;
       event.course = task.course;
       if (!task.due_at) task.due_at = event.start;
-    } else if (event.assignment_id)
-      assignments.push({
-        id: "assignment:" + event.assignment_id,
+    } else
+      assignments.set(id, {
+        id,
         title: event.title,
         due_at: event.start,
         url: event.url,
@@ -171,12 +208,11 @@ export function normalizeCanvas(
         kind: "assignment",
       });
   }
-  const uniqueTasks = [
-    ...new Map(assignments.map((t) => [t.id, t])).values(),
-  ].sort((a, b) => (a.due_at || "z").localeCompare(b.due_at || "z"));
-  const feedback = (source.feedback || [])
-    .slice(0, 30)
-    .map((s: any) => {
+  const uniqueTasks = [...assignments.values()].sort((a, b) =>
+    (a.due_at || "z").localeCompare(b.due_at || "z"),
+  );
+  const feedback = rows(source.feedback, 30, (s) => s.id ?? s.assignment_id)
+    .map((s) => {
       const a = s.assignment || {};
       return {
         id: String(s.id ?? s.assignment_id),
@@ -191,9 +227,8 @@ export function normalizeCanvas(
       };
     })
     .sort((a: any, b: any) => (b.at || "").localeCompare(a.at || ""));
-  const announcements = (source.announcements || [])
-    .slice(0, 100)
-    .map((a: any) => ({
+  const announcements = rows(source.announcements, 100, (a) => a.id).map(
+    (a) => ({
       id: String(a.id),
       title: text(a.title),
       text: strip(a.message),
@@ -203,7 +238,8 @@ export function normalizeCanvas(
       ),
       at: validDate(a.posted_at || a.created_at),
       unread: a.read_state === "unread",
-    }));
+    }),
+  );
   return {
     user_id: String(source.user_id),
     name: text(source.name, 80),
@@ -211,12 +247,16 @@ export function normalizeCanvas(
     assignments: uniqueTasks,
     feedback,
     announcements,
+    announcement_status: source.announcement_status,
+    announcements_updated_at: source.announcements_updated_at,
     warnings: [...new Set(warnings)],
     range: source.range || {
       start: addDays(today, -35),
       end: addDays(today, 65),
     },
     normalized_at: Date.now(),
+    api_updated_at: source.api_updated_at,
+    ics_updated_at: source.ics_updated_at,
   };
 }
 function parseIcs(
@@ -231,6 +271,17 @@ function parseIcs(
     calendar.getFirstPropertyValue("x-wr-timezone") || "Asia/Shanghai",
   );
   const components = calendar.getAllSubcomponents("vevent");
+  // ical.js otherwise scans the whole calendar for every event and can
+  // apply an unrelated series' exception at the same recurrence time.
+  const exceptions = new Map<string, typeof components>();
+  for (const component of components) {
+    if (!component.hasProperty("recurrence-id")) continue;
+    const uid = component.getFirstPropertyValue("uid");
+    if (typeof uid !== "string" || !uid) continue;
+    const group = exceptions.get(uid);
+    if (group) group.push(component);
+    else exceptions.set(uid, [component]);
+  }
   const min = addDays(today, -366),
     max = addDays(today, 366);
   const result: CanvasEvent[] = [],
@@ -242,14 +293,13 @@ function parseIcs(
     )
       continue;
     try {
-      const event = new ICAL.Event(component);
+      const uid = component.getFirstPropertyValue("uid");
+      if (typeof uid !== "string" || !uid) continue;
+      const event = new ICAL.Event(component, {
+        exceptions: exceptions.get(uid) || [],
+        strictExceptions: true,
+      });
       if (!event.startDate) continue;
-      const exceptions = components.filter(
-        (c) =>
-          c.getFirstPropertyValue("uid") === event.uid &&
-          c.hasProperty("recurrence-id"),
-      );
-      for (const c of exceptions) event.relateException(new ICAL.Event(c));
       const tzid = String(
         component.getFirstProperty("dtstart")?.getParameter("tzid") ||
           defaultZone,
@@ -386,6 +436,23 @@ export function periodRange(day: string, mode: "day" | "week" | "month") {
   const start = addDays(day, -offset);
   return { start, end: addDays(start, 7) };
 }
+// Compare calendar days in Shanghai. A date-only task has no deadline within
+// its day, so timed tasks on that day appear first.
+export function dueOrder(a: CanvasTask, b: CanvasTask) {
+  const due = (t: CanvasTask) =>
+    t.due_at
+      ? Date.parse(
+          t.due_at.length === 10 ? t.due_at + "T23:59:59.999+08:00" : t.due_at,
+        )
+      : Number.POSITIVE_INFINITY;
+  const left = due(a),
+    right = due(b);
+  return (
+    Number(!!b.missing) - Number(!!a.missing) ||
+    (left === right ? 0 : left - right)
+  );
+}
+
 export function progress(tasks: CanvasTask[]) {
   const done = tasks.filter((t) => t.done === true).length,
     unknown = tasks.filter((t) => t.done === null).length;
@@ -396,4 +463,24 @@ export function progress(tasks: CanvasTask[]) {
     percent:
       tasks.length && !unknown ? Math.round((done / tasks.length) * 100) : null,
   };
+}
+
+export function outerProgress(
+  tasks: CanvasTask[],
+  day: string,
+  scope: "month" | "all" | "off",
+) {
+  if (scope === "all") return progress(tasks);
+  if (scope !== "month") return progress([]);
+  const month = day.slice(0, 7);
+  return progress(
+    tasks.filter(
+      ({ due_at }) =>
+        due_at &&
+        (due_at.length === 10
+          ? due_at
+          : shanghaiDay(new Date(due_at))
+        ).startsWith(month),
+    ),
+  );
 }

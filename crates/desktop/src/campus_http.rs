@@ -120,6 +120,9 @@ impl Session {
         Ok(text)
     }
     fn list(&mut self, path: &str, limit: usize) -> Result<Vec<Value>, ()> {
+        self.pages(path, limit).map(|(items, _)| items)
+    }
+    fn pages(&mut self, path: &str, limit: usize) -> Result<(Vec<Value>, bool), ()> {
         let mut next = Some(path.to_owned());
         let mut result = vec![];
         for _ in 0..limit {
@@ -140,7 +143,7 @@ impl Session {
             let data: Vec<Value> = canvas_json(&Self::text(r)?)?;
             result.extend(data);
         }
-        Ok(result)
+        Ok((result, next.is_some()))
     }
     fn feed(&mut self, address: &str) -> Result<String, ()> {
         let url = reqwest::Url::parse(address)
@@ -278,9 +281,9 @@ fn collect_inner(
     if planner.is_none() {
         warnings.push("任务完成状态暂时不可用")
     }
-    let courses = s
-        .list("/api/v1/courses?enrollment_state=active&per_page=100", 3)
-        .unwrap_or_default();
+    let courses_result = s.list("/api/v1/courses?enrollment_state=active&per_page=100", 3);
+    let missing = courses_result.is_err();
+    let courses = courses_result.unwrap_or_default();
     let feedback = s
         .list(
             "/api/v1/users/self/graded_submissions?per_page=20&include[]=assignment",
@@ -293,38 +296,103 @@ fn collect_inner(
     let todo = s
         .list("/api/v1/users/self/todo?per_page=100", 3)
         .unwrap_or_default();
-    let ids = courses
-        .iter()
+    // Keep the college-wide student channel in the first batch on busy accounts.
+    let mut active = courses.iter().collect::<Vec<_>>();
+    active.sort_by_key(|c| {
+        !c["name"]
+            .as_str()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .contains("undergraduate")
+    });
+    let ids = active
+        .into_iter()
         .filter_map(|c| c["id"].as_u64())
         .take(30)
         .map(|id| format!("context_codes[]=course_{id}"))
-        .collect::<Vec<_>>()
-        .join("&");
-    let announcements = if ids.is_empty() {
-        vec![]
+        .collect::<Vec<_>>();
+    let loaded = if missing || (!courses.is_empty() && ids.is_empty()) {
+        Err(())
+    } else if ids.is_empty() {
+        Ok((vec![], false))
     } else {
-        s.list(
-            &format!("/api/v1/announcements?active_only=true&per_page=50&{ids}"),
+        s.pages(
+            &format!(
+                "/api/v1/announcements?active_only=true&per_page=50&{}",
+                ids.join("&")
+            ),
             2,
         )
-        .unwrap_or_default()
     };
     let updated = crate::credentials::epoch() * 1000;
+    let (announcements, status, stamp) = notice_result(
+        loaded,
+        ids.len() < courses.len(),
+        updated,
+        &previous,
+        &user_id,
+    );
+    let courses = if missing && same_user && previous["courses"].is_array() {
+        previous["courses"].clone()
+    } else {
+        json!(courses)
+    };
     json!({"result":{
         "status":"ready", "origin":s.origin, "user_id":user_id,
         "name":name.unwrap_or("jAccount"), "feed_url":feed, "ics":ics,
         "planner":planner, "courses":courses, "feedback":feedback,
-        "todo":todo, "announcements":announcements, "warnings":warnings,
+        "todo":todo, "announcements":announcements, "announcement_status":status,"announcements_updated_at":stamp, "warnings":warnings,
         "range":{"start":start,"end":end},
         "api_updated_at":planner.as_ref().map(|_| updated),
         "ics_updated_at":(!ics.is_empty()).then_some(updated)
     }})
 }
 
+fn notice_result(
+    loaded: Result<(Vec<Value>, bool), ()>,
+    limited: bool,
+    now: i64,
+    previous: &Value,
+    user: &str,
+) -> (Value, &'static str, Value) {
+    match loaded {
+        Ok((rows, more)) => (
+            json!(rows),
+            if limited || more { "partial" } else { "ready" },
+            json!(now),
+        ),
+        Err(_) if previous["user_id"] == user && previous["announcements"].is_array() => (
+            previous["announcements"].clone(),
+            "failed",
+            previous["announcements_updated_at"].clone(),
+        ),
+        Err(_) => (json!([]), "failed", Value::Null),
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn notices_keep_only_same_user_data() {
+        let prior = json!({"user_id":"one","announcements":[1],"announcements_updated_at":12});
+        assert_eq!(
+            notice_result(Err(()), false, 20, &prior, "one"),
+            (json!([1]), "failed", json!(12))
+        );
+        assert_eq!(
+            notice_result(Err(()), false, 20, &prior, "two"),
+            (json!([]), "failed", Value::Null)
+        );
+        assert_eq!(
+            notice_result(Ok((vec![], false)), false, 20, &prior, "one"),
+            (json!([]), "ready", json!(20))
+        );
+        assert_eq!(
+            notice_result(Ok((vec![], true)), false, 20, &prior, "one").1,
+            "partial"
+        );
+    }
     #[test]
     fn sync_cannot_follow_a_sign_in_or_leave_canvas() {
         let origin = "https://oc.sjtu.edu.cn";

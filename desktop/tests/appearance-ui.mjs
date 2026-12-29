@@ -77,6 +77,11 @@ export async function appearanceUI(browser, url, dir) {
     await click('[data-mode="light"]');
     assert.deepEqual(await colors(), before);
     assert.equal(await loc("#theme").inputValue(), "light");
+    await click('[data-action="undo-settings"]');
+    await page.waitForFunction(
+      () => document.documentElement.dataset.theme === "dark",
+    );
+    await click('[data-mode="light"]');
     await page.emulateMedia({ colorScheme: "light" });
     await click('[data-swatch="#647345"]');
     await click('[data-style="soft"]');
@@ -190,7 +195,16 @@ export async function appearanceUI(browser, url, dir) {
       await address.press("Escape");
       await address.blur();
     }
+    await loc('[data-dock="tabs"]').selectOption("left");
+    assert.equal((await loc("#tabs").boundingBox()).width, 192);
     await page.setViewportSize({ width: 690, height: 720 });
+    await loc("#tabs[data-compact-tabs]").waitFor();
+    assert.equal((await loc("#tabs").boundingBox()).width, 88);
+    assert(await loc("#tabs .active .tab-title").isHidden());
+    assert(await loc("#tabs .active").getAttribute("aria-label"));
+    assert(await loc("#tabs .active [data-close]").isVisible());
+    await loc('[data-dock="tabs"]').selectOption("top");
+    await loc("#tabs .active .tab-title").waitFor();
     await screenshot("appearance-narrow");
     for (const s of [".theme-panel", ".browser-settings", "#toolbar"]) {
       const overflow = await loc(s).evaluate(
@@ -269,6 +283,75 @@ export async function appearanceUI(browser, url, dir) {
     await address.blur();
     assert.equal(await address.inputValue(), "gc://home");
     assert(await loc("#address-results").isHidden());
+    await go("settings/startup");
+    const engine = loc("#search-engine");
+    const suggestions = loc('#content [data-pref="search_suggestions"]');
+    await suggestions.check();
+    await persisted("search_suggestions", true);
+    await engine.selectOption("custom");
+    const template = loc("#search-template");
+    const provider = "https://search.example.org/lookup?term=%s";
+    await template.fill(provider + "&token=hidden");
+    await click("#custom-search button");
+    await loc("#search-error").waitFor();
+    await template.fill(provider);
+    await template.blur();
+    assert.equal((await prefs()).search_engine, "bing");
+    assert.equal((await prefs()).search_suggestions, true);
+    await click("#custom-search button");
+    await persisted("search_engine", provider);
+    await persisted("search_suggestions", false);
+    await loc("#custom-search bdi")
+      .filter({ hasText: "search.example.org" })
+      .waitFor();
+    assert.equal(await suggestions.count(), 0);
+    await address.fill("find courses");
+    assert.match(
+      await loc("#address-results").innerText(),
+      /search\.example\.org/,
+    );
+    assert.match(
+      await loc("#address-provider").textContent(),
+      /search\.example\.org/,
+    );
+    await address.blur();
+    await click(".site-indicator");
+    await loc("#dialog").waitFor();
+    assert.equal(
+      await loc('#dialog [data-pref="search_suggestions"]').count(),
+      0,
+    );
+    await page.keyboard.press("Escape");
+    await engine.selectOption("bing");
+    await persisted("search_engine", "bing");
+    await suggestions.waitFor();
+    assert(!(await suggestions.isChecked()));
+    await go("settings/gc");
+    const initial = await prefs();
+    const backup = {
+      name: "notes.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: "gesus-notes-v1",
+          notes: "backup text",
+          todos: [{ id: "imported", text: "Return books", done: false }],
+        }),
+      ),
+    };
+    await loc("#import-local").setInputFiles(backup);
+    await loc("#merge-backup").waitFor();
+    await page.keyboard.press("Escape");
+    await loc("#merge-backup").waitFor({ state: "hidden" });
+    assert.deepEqual((await prefs()).todos, initial.todos);
+    assert.equal((await prefs()).notes, initial.notes);
+    await loc("#import-local").setInputFiles(backup);
+    await click("#merge-backup");
+    await loc("#merge-backup").waitFor({ state: "hidden" });
+    const merged = await prefs();
+    assert.equal(merged.todos.length, initial.todos.length + 1);
+    assert.equal(merged.todos.at(-1).text, "Return books");
+    assert(merged.notes.endsWith("backup text"));
     await loginTheme(page);
     assert.deepEqual(errors, []);
     console.log(

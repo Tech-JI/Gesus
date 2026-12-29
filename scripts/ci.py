@@ -16,6 +16,27 @@ from versioning import ROOT, ReleaseVersion, github_output
 
 CHECKS = ("frontend", "ui", "native", "addons", "scripts", "docs")
 
+# Shared helpers and suites whose entry point cannot be inferred from the suffix.
+TEST_SUITES = {
+    "appearance-ui.mjs": ("ui", "native"),
+    "project-ui.mjs": ("ui", "addons"),
+    "student-services-ui.mjs": ("addons",),
+    "addons-native.mjs": ("addons",),
+    "atlas-login-native.mjs": ("addons",),
+    "booking-native.mjs": ("addons",),
+    "canvas-archive-native.mjs": ("addons",),
+    "media-native.mjs": ("addons",),
+    "fixtures/browser-checks.mjs": ("native",),
+    "fixtures/canvas.mjs": ("native",),
+    "fixtures/extension-permissions.mjs": ("native",),
+    "fixtures/mac-editing.mjs": ("native",),
+    "fixtures/mac-windows.mjs": ("native",),
+    "fixtures/navigation.mjs": ("native",),
+    "fixtures/shell.mjs": ("native",),
+    "fixtures/ui-server.mjs": ("ui",),
+    "fixtures/sjtu-canvas-mark.png": ("ui",),
+}
+
 
 def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
     """Select jobs and their expensive optional steps from the complete diff."""
@@ -33,12 +54,18 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
             selected.add("docs")
         elif name.startswith("desktop/tests/"):
             selected.add("frontend")  # Formatting and Node tests require no browser.
-            if name.endswith(("-ui.mjs", "/ui.mjs")):
+            test = name.removeprefix("desktop/tests/")
+            if test.startswith("manual/") or test.endswith(".test.mjs"):
+                continue
+            if test in TEST_SUITES:
+                selected.update(TEST_SUITES[test])
+            elif test == "ui.mjs" or test.endswith("-ui.mjs"):
                 selected.add("ui")
-            elif not name.endswith(".test.mjs"):
+            elif test.startswith("fixtures/") and not test.endswith("-native.mjs"):
+                # Unknown fixtures can be shared by both browser suites.
+                selected.update(("ui", "native"))
+            else:
                 selected.add("native")
-                if "/fixtures/" in name:
-                    selected.add("ui")
         elif name.startswith("desktop/"):
             selected.update(("ui", "native"))
         elif name.startswith("crates/") or name in {"Cargo.toml", "Cargo.lock"}:
@@ -60,9 +87,6 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
             "desktop/src/addons.ts",
             "desktop/tools/build-media.mjs",
             "desktop/package-lock.json",
-            "desktop/tests/addons-native.mjs",
-            "desktop/tests/booking-native.mjs",
-            "desktop/tests/media-native.mjs",
             "scripts/native_tests.py",
             "scripts/prepare_cef.py",
         }:

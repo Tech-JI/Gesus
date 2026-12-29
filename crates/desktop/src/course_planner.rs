@@ -317,14 +317,26 @@ fn query(reader: &Reader, p: &Value) -> Result<Value> {
 // Share only the HTTP client within the current Gesus account and window group.
 // Each command still has its own bounded request deadline.
 #[derive(Clone, Default)]
-pub(crate) struct Session(Arc<Mutex<Option<Connection>>>);
-struct Connection {
+pub(crate) struct Session {
     revision: u64,
+    connection: Arc<Mutex<Option<Connection>>>,
+}
+struct Connection {
     since: Instant,
     client: Client,
 }
 impl Session {
-    fn lookup(&self, cookies: Vec<CampusCookie>, revision: u64, params: &Value) -> Result<Value> {
+    // Select the account on the UI thread, before dispatching a blocking
+    // lookup. A stale worker can finish only against its original client.
+    pub(crate) fn for_revision(&mut self, revision: u64) -> Self {
+        if self.revision != revision {
+            self.revision = revision;
+            self.connection = Default::default();
+        }
+        self.clone()
+    }
+
+    fn lookup(&self, cookies: Vec<CampusCookie>, params: &Value) -> Result<Value> {
         ensure!(
             cookies.iter().any(|c| {
                 c.valid()
@@ -334,21 +346,18 @@ impl Session {
             "sign in required"
         );
         let mut lock = self
-            .0
+            .connection
             .lock()
             .map_err(|_| anyhow::anyhow!("planner unavailable"))?;
         let reader = match lock.as_ref() {
-            Some(c) if c.revision == revision && c.since.elapsed() < Duration::from_secs(600) => {
-                Reader {
-                    client: c.client.clone(),
-                    start: Instant::now(),
-                }
-            }
+            Some(c) if c.since.elapsed() < Duration::from_secs(600) => Reader {
+                client: c.client.clone(),
+                start: Instant::now(),
+            },
             _ => {
                 *lock = None;
                 let r = Reader::new(cookies, true)?;
                 *lock = Some(Connection {
-                    revision,
                     since: r.start,
                     client: r.client.clone(),
                 });
@@ -361,8 +370,8 @@ impl Session {
         }
         value
     }
-    pub(crate) fn read(&self, cookies: Vec<CampusCookie>, revision: u64, params: &Value) -> Value {
-        match self.lookup(cookies, revision, params) {
+    pub(crate) fn read(&self, cookies: Vec<CampusCookie>, params: &Value) -> Value {
+        match self.lookup(cookies, params) {
             Ok(result) => json!({"result":result}),
             Err(e) if e.to_string() == "sign in required" => json!({"status":"needs_login"}),
             Err(e)
@@ -375,7 +384,40 @@ impl Session {
     }
 }
 
+// Only course codes and numeric IDs cross the bridge. Never pass through an href.
+fn course_directory(html: &str) -> Vec<Value> {
+    let doc = scraper::Html::parse_document(html);
+    let links = scraper::Selector::parse("a[href]").unwrap();
+    doc.select(&links)
+        .filter_map(|a| {
+            let href = a.value().attr("href")?;
+            let path = href.strip_prefix("https://gc.sjtu.edu.cn").unwrap_or(href);
+            let id = path
+                .strip_prefix("/academics/courses/courses-by-number/course-info/?id=")?
+                .parse::<u32>()
+                .ok()?;
+            let label = a.text().collect::<String>();
+            let code = label.split_once(" - ")?.0.trim();
+            (id > 0 && !code.is_empty() && code.len() <= 48).then(|| json!({"id":id,"code":code}))
+        })
+        .take(5000)
+        .collect()
+}
+
 fn lookup_atlas(p: &Value) -> Result<Value> {
+    let client = Client::builder()
+        .https_only(true)
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    if p["directory"] == true {
+        let page = text(
+            client
+                .get("https://gc.sjtu.edu.cn/academics/courses/courses-by-number/")
+                .send()?,
+        )?;
+        return Ok(json!(course_directory(&page)));
+    }
     let code = identifier(&p["code"])?;
     ensure!(
         code.len() <= 48
@@ -384,11 +426,6 @@ fn lookup_atlas(p: &Value) -> Result<Value> {
                 .all(|b| b.is_ascii_alphanumeric() || b" -_.".contains(&b)),
         "invalid code"
     );
-    let client = Client::builder()
-        .https_only(true)
-        .redirect(Policy::none())
-        .timeout(Duration::from_secs(5))
-        .build()?;
     let body: Value = serde_json::from_str(&text(
         client
             .get("https://atlas.gcers.org/api/courses/")
@@ -397,7 +434,7 @@ fn lookup_atlas(p: &Value) -> Result<Value> {
     )?)?;
     let rows = list(&body["results"])?
         .iter()
-        .map(|r| project(r, &["id", "course_code"]))
+        .map(|r| project(r, &["id", "course_code", "review_count", "last_offered"]))
         .collect::<Vec<_>>();
     Ok(json!({"results":rows,"count":body["count"],"next":!body["next"].is_null()}))
 }
@@ -409,6 +446,33 @@ pub(crate) fn atlas(p: &Value) -> Value {
 mod tests {
     use super::*;
     #[test]
+    fn directory_only_projects_official_numeric_course_links() {
+        let links = course_directory(
+            r#"<li><a href="/academics/courses/courses-by-number/course-info/?id=232">MATH1560J - Honors Calculus II</a></li>
+           <a href="https://elsewhere.example/academics/courses/courses-by-number/course-info/?id=232">MATH1560J - Other</a>
+           <a href="/academics/courses/courses-by-number/course-info/?id=bad">AI - Other</a>"#,
+        );
+        assert_eq!(links, vec![json!({"id":232,"code":"MATH1560J"})]);
+    }
+
+    #[test]
+    fn a_new_account_does_not_queue_behind_the_previous_login() {
+        let mut session = Session::default();
+        let old = session.for_revision(7);
+        // Simulate an in-progress portal request without opening a socket.
+        let _request = old.connection.lock().unwrap();
+        assert!(session.for_revision(7).connection.try_lock().is_err());
+        let current = session.for_revision(8);
+        assert!(
+            current.connection.try_lock().is_ok(),
+            "blocked by a previous account"
+        );
+        assert!(Arc::ptr_eq(
+            &current.connection,
+            &session.for_revision(8).connection
+        ));
+    }
+    #[test]
     #[ignore = "requires an explicitly selected campus-enabled desktop profile"]
     fn live_planner_reads() {
         let profile = std::path::PathBuf::from(std::env::var("GESUS_READ_ONLY_PROFILE").unwrap());
@@ -419,7 +483,7 @@ mod tests {
         let cookies = crate::credentials::CredentialVault::load(&profile).cookies;
         let session = Session::default();
         let lookup = |p: Value| {
-            let response = session.read(cookies.clone(), 1, &p);
+            let response = session.read(cookies.clone(), &p);
             assert!(
                 response["status"].is_null(),
                 "{}: {}",
@@ -459,7 +523,7 @@ mod tests {
         assert_eq!(q.path(), "/tpm/findAll_LessonCalendar.action");
         assert!(!q.query_pairs().any(|(k, _)| k == "url"));
         assert_eq!(
-            Session::default().read(vec![], 1, &json!({"kind":"rounds"}))["status"],
+            Session::default().read(vec![], &json!({"kind":"rounds"}))["status"],
             "needs_login"
         );
     }

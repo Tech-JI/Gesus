@@ -45,6 +45,20 @@ impl WindowState {
     }
 }
 impl Engine {
+    pub(super) fn shell_owner(&self, browser: i32) -> Option<u32> {
+        if self
+            .shell
+            .as_ref()
+            .and_then(|v| v.browser())
+            .is_some_and(|b| b.identifier() == browser)
+        {
+            return Some(self.current_window);
+        }
+        self.other_windows
+            .iter()
+            .find_map(|(&id, w)| (w.shell_browser_id() == Some(browser)).then_some(id))
+    }
+
     pub(super) fn dismiss_addon_panels(&mut self) {
         let media_off = !self.prefs.media_tools;
         for panel in std::iter::once(&mut self.popup)
@@ -100,6 +114,15 @@ impl Engine {
         self.find_result = next.find_result;
         self.overlay = next.overlay;
         true
+    }
+
+    pub(super) fn is_active_tab(&self, tab: &Tab) -> bool {
+        if tab.window_id == self.current_window {
+            return self.active == tab.id;
+        }
+        self.other_windows
+            .get(&tab.window_id)
+            .is_some_and(|w| w.active == tab.id)
     }
 
     pub(super) fn browser_window(&self, browser_id: i32) -> Option<u32> {
@@ -199,7 +222,9 @@ impl Engine {
                 let detail = json!(notice
                     .filter(|(owner, _)| *owner == window)
                     .map(|(_, id)| id));
-                let script = format!("window.dispatchEvent(new CustomEvent('gesus:downloads-changed',{{detail:{detail}}}))");
+                let script = format!(
+                    "window.dispatchEvent(new CustomEvent('gesus:downloads-changed',{{detail:{detail}}}))"
+                );
                 frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
             }
         }
@@ -224,7 +249,7 @@ impl Engine {
             self.tab_order.sort_by_key(|id| !self.tabs[id].pinned);
             self.active = tab_id;
             self.visibility();
-            self.persist();
+            self.persist_tabs();
             return Ok(());
         }
         let chrome = self.tabs[&tab_id]
@@ -291,7 +316,7 @@ impl Engine {
         self.select_window(target);
         self.visibility();
         self.notify_tab_transfer();
-        self.persist();
+        self.persist_tabs();
         if let Some(window) = &self.window {
             window.show();
             window.activate();
@@ -384,12 +409,20 @@ impl Engine {
         let mut ids = vec![self.current_window];
         if all {
             ids.extend(self.other_windows.keys().copied());
+        } else if let Some(target) = self
+            .other_windows
+            .keys()
+            .copied()
+            .find(|id| !self.closing_windows.contains(id))
+        {
+            self.transfer_downloads(target);
         }
         for id in ids {
             if !self.select_window(id) || !self.closing_windows.insert(id) {
                 continue;
             }
             self.close_popup();
+            self.services.close_window(id);
             if self.auth_window == id || self.other_windows.is_empty() {
                 self.close_auxiliary();
             }
@@ -507,10 +540,12 @@ impl Engine {
         if !self.select_window(id) {
             return;
         }
+        self.services.close_window(id);
         self.closing_windows.remove(&id);
         self.pending_closes.remove(&id);
         self.tabs.retain(|_, tab| tab.window_id != id);
-        self.download_tabs.retain(|_, tab| tab.window_id != id);
+        self.download_sources
+            .retain(|_, source| source.window_id != id);
         self.crx_reviews.clear(id);
         self.window = None;
         self.shell = None;
@@ -540,9 +575,16 @@ fn initial_viewport(client: &Rect, prefs: &Preferences) -> Rect {
         height: i32,
     }
     #[derive(serde::Deserialize)]
+    struct CompactTabs {
+        below: i32,
+        width: i32,
+    }
+    #[derive(serde::Deserialize)]
     struct Metrics {
         title: i32,
         tabs: Size,
+        #[serde(rename = "compactTabs")]
+        compact_tabs: CompactTabs,
         toolbar: Size,
         sidebar: Size,
         bookmarks: i32,
@@ -573,9 +615,14 @@ fn initial_viewport(client: &Rect, prefs: &Preferences) -> Rect {
         }
         match dock.edge {
             Edge::Left | Edge::Right => {
-                rect.width -= size.width;
+                let width = if in_title && client.width < SIZES.compact_tabs.below {
+                    SIZES.compact_tabs.width
+                } else {
+                    size.width
+                };
+                rect.width -= width;
                 if dock.edge == Edge::Left {
-                    rect.x += size.width;
+                    rect.x += width;
                 }
             }
             Edge::Top | Edge::Bottom => {
@@ -683,6 +730,35 @@ wrap_task! {
         }
     }
 }
+// Restore only the trusted shell from its local URL. Never replay a website
+// navigation (which may have submitted a form) in response to a crash.
+wrap_task! {
+    pub(super) struct RestartShell { id: u32, browser: i32 }
+    impl Task {
+        fn execute(&self) {
+            let mut target = None;
+            with_engine(|e| {
+                if e.closing || e.closing_windows.contains(&self.id)
+                    || e.shell_owner(self.browser) != Some(self.id) {
+                    return;
+                }
+                let previous = e.current_window;
+                e.select_window(self.id);
+                e.close_popup();
+                e.overlay = false;
+                e.visibility();
+                if let Some(frame) = e.shell.as_ref().and_then(|v| v.browser()).and_then(|b| b.main_frame()) {
+                    target = Some((frame, format!("{}?window={}", e.bridge.shell_url, self.id)));
+                }
+                e.select_window(previous);
+            });
+            if let Some((frame, url)) = target {
+                frame.load_url(Some(&CefString::from(url.as_str())));
+            }
+        }
+    }
+}
+
 wrap_task! {
     pub(super) struct RepairBounds {
         id: u32,
@@ -1062,6 +1138,14 @@ mod tests {
         prefs.sidebar.edge = Edge::Right;
         prefs.show_bookmarks_bar = true;
         assert_eq!(area(&prefs), (192, 70, 678, 548));
+        let narrow = initial_viewport(
+            &Rect {
+                width: 800,
+                ..window
+            },
+            &prefs,
+        );
+        assert_eq!((narrow.x, narrow.width), (88, 644));
         prefs.toolbar.visible = false;
         prefs.tabs.edge = Edge::Bottom;
         prefs.sidebar.edge = Edge::Top;

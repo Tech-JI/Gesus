@@ -11,7 +11,7 @@ fn eligible(url: &Url) -> bool {
 // A site sees only its own resolved mode. Do not inject the profile, the
 // exception list, file paths or the browser's background into web content.
 fn options(p: &Preferences, url: &Url) -> Option<Json> {
-    if !eligible(url) {
+    if !eligible(url) || (p.project_plus && super::project::eligible(url)) {
         return None;
     }
     let reader = &p.web_reader;

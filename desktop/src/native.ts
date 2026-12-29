@@ -11,6 +11,38 @@ export function closeTargets(
     (t, i) => !t.pinned && t.id !== id && (!right || i > index),
   );
 }
+// Shell and popup documents have separate lifetimes. A cached page may be
+// restored by Chromium, so dispose only when the document is actually leaving.
+const page = new AbortController();
+export const pageSignal = page.signal;
+window.addEventListener(
+  "pagehide",
+  (event) => {
+    if (!event.persisted) page.abort();
+  },
+  { signal: pageSignal },
+);
+
+export function pollState(
+  refresh: () => Promise<void>,
+  interval: () => number,
+  initialDelay = interval(),
+) {
+  if (pageSignal.aborted) return;
+  const poll = async () => {
+    try {
+      await refresh();
+    } catch {
+      // A transient local bridge failure can be retried on the next tick.
+    }
+    if (!pageSignal.aborted) timer = window.setTimeout(poll, interval());
+  };
+  let timer = window.setTimeout(poll, initialDelay);
+  pageSignal.addEventListener("abort", () => clearTimeout(timer), {
+    once: true,
+  });
+}
+
 const boot = window.__GC_BOOT__;
 let preview: BrowserState = {
   version: "0.0.0-dev",
@@ -50,7 +82,60 @@ if (!boot) {
 preview.prefs.release_repository ||= "Tech-JI/Gesus";
 const navigation = new Map<number, { back: string[]; forward: string[] }>();
 let nextTabId = 2;
-export async function api(method: string, params: unknown = {}): Promise<any> {
+// Keep the snapshot paired with its request. A concurrent refresh can finish
+// while this one is in flight, including after another window edited settings.
+export async function readState(previous: BrowserState): Promise<BrowserState> {
+  const next = await api("state", {
+    prefs_revision: previous.prefs_revision,
+    history_patch: true,
+    campus_revision: previous.campus_revision,
+  });
+  if (next.prefs === null) {
+    if (previous.prefs_revision == null)
+      throw Error("Missing browser preferences");
+    if (next.prefs_revision === previous.prefs_revision) {
+      next.prefs = previous.prefs;
+    } else {
+      // Insertions and title updates only change a prefix. The previous
+      // snapshot may still be in use by another request.
+      const { entries, skip, length } = next.history_patch ?? {};
+      const old = previous.prefs.history;
+      if (
+        !(next.prefs_revision > previous.prefs_revision) ||
+        !Array.isArray(entries) ||
+        !Number.isSafeInteger(skip) ||
+        skip < 0 ||
+        skip > entries.length ||
+        !Number.isSafeInteger(length) ||
+        length < entries.length ||
+        length > entries.length + old.length - skip
+      )
+        throw Error("Missing browser preferences");
+      next.prefs = {
+        ...previous.prefs,
+        history: entries.concat(
+          old.slice(skip, skip + length - entries.length),
+        ),
+      };
+      delete next.history_patch;
+    }
+  }
+  if (next.campus === null) {
+    if (
+      previous.campus_revision == null ||
+      next.campus_revision !== previous.campus_revision
+    )
+      throw Error("Missing campus snapshot");
+    next.campus = previous.campus;
+  }
+  return next;
+}
+
+export async function api(
+  method: string,
+  params: unknown = {},
+  signal?: AbortSignal,
+): Promise<any> {
   if (
     !boot &&
     window.parent !== window &&
@@ -59,25 +144,58 @@ export async function api(method: string, params: unknown = {}): Promise<any> {
   )
     return window.parent.__GC_PREVIEW_API__(method, params);
   if (boot) {
-    const r = await fetch(boot.endpoint + "/api", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-GC-Token": boot.token },
-      body: JSON.stringify({
-        method,
-        params: {
-          ...(params as Record<string, unknown>),
-          window_id:
-            Number(new URLSearchParams(location.search).get("window")) || 1,
-        },
-      }),
-    });
-    if (!r.ok) throw Error("本机浏览器连接失败");
-    const v = await r.json();
-    if (v.error)
-      throw Error(
-        typeof v.error === "string" ? v.error : JSON.stringify(v.error),
+    // The native command waits up to 20 seconds. Also bound obtaining and
+    // consuming its HTTP response so one stalled read cannot stop all polling.
+    const deadline = [
+      "state",
+      "campus.query",
+      "dining.query",
+      "canvas.source",
+    ].includes(method)
+      ? new AbortController()
+      : undefined;
+    const timer =
+      deadline &&
+      window.setTimeout(
+        () => deadline.abort(Error("本机浏览器连接超时")),
+        25_000,
       );
-    return v;
+    try {
+      const r = await fetch(boot.endpoint + "/api", {
+        method: "POST",
+        signal: deadline
+          ? AbortSignal.any([signal ?? pageSignal, deadline.signal])
+          : signal,
+        headers: {
+          "Content-Type": "application/json",
+          "X-GC-Token": boot.token,
+        },
+        body: JSON.stringify({
+          method,
+          params: {
+            ...(params as Record<string, unknown>),
+            window_id:
+              Number(new URLSearchParams(location.search).get("window")) || 1,
+          },
+        }),
+      });
+      if (!r.ok) throw Error("本机浏览器连接失败");
+      const v = await r.json();
+      if (
+        v.error &&
+        ["campus.query", "dining.query"].includes(method) &&
+        ["timeout", "offline", "needs_login"].includes(v.status)
+      )
+        throw Error(v.status);
+      if (v.error)
+        throw Error(
+          typeof v.error === "string" ? v.error : JSON.stringify(v.error),
+        );
+      if (method === "campus.query" && v.status) throw Error(v.status);
+      return v;
+    } finally {
+      clearTimeout(timer);
+    }
   }
   if (method === "state") return structuredClone(preview);
   const p = params as Record<string, any>;

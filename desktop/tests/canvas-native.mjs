@@ -185,12 +185,21 @@ try {
   assert(!JSON.stringify(state).includes("OFFLINE_SECRET"));
   assert(!JSON.stringify(state).includes("BEGIN:VCALENDAR"));
   assert.equal(state.campus.canvas.data.feedback[0].score, 16);
+  const initialCampus = state.campus_revision;
+  const unchanged = await api("state", { campus_revision: initialCampus });
+  assert.equal(unchanged.campus, null, "reuse the unchanged calendar");
+  assert.equal(unchanged.campus_revision, initialCampus);
+  assert(unchanged.prefs, "preferences and campus snapshots are independent");
   const prefs = state.prefs;
   prefs.mcp_enabled = true;
+  prefs.notice_filters = { jwc: false, gc: false, canvas: true, topics: "" };
   await api("preferences.save", prefs);
   const denied = await api("canvas.source", {}, true);
   assert(denied.error);
+  assert((await api("campus.query", { service: "canvas" }, true)).error);
+  await api("preferences.patch", { mcp_campus_access: true });
   const query = await api("campus.query", { service: "canvas" }, true);
+  assert(!query.error);
   assert(!JSON.stringify(query).includes("OFFLINE_SECRET"));
   const cached = await readFile(join(profile, "canvas-cache.json"), "utf8");
   assert(cached.includes("OFFLINE_SECRET"));
@@ -224,8 +233,9 @@ try {
   assert.equal(await shell.locator(".todo-rings strong").textContent(), "100%");
   await shell.locator('[data-canvas-tab="done"]').click();
   assert.equal(await shell.locator(".bc-task").count(), 9);
-  await shell.locator('[data-canvas-tab="announcements"]').click();
+  await shell.locator('[data-widget="notices"] .bc-announcement').waitFor();
   await shell.locator("[data-dismiss]").click();
+  assert.equal(await shell.locator(".bc-task").count(), 9);
   assert.equal(await shell.locator(".bc-announcement").count(), 0);
   await until(
     async () => (await api("state")).prefs.dismissed_announcements.length === 1,
@@ -259,6 +269,9 @@ try {
       .filter(([method]) => method !== "GET")
       .every(([, path]) => path === "/fixture/login"),
   );
+  // The fixture changes the authenticated profile without rotating its cookie.
+  // The credential revision also keys the Rust timetable and planner caches.
+  const account = (await api("state")).auth;
   fixture.user_id = "offline-different-user";
   fixture.planner = fixture.planner.slice(0, 2);
   fixture.ics = fixture.ics.replace(/BEGIN:VEVENT[\s\S]*?END:VEVENT\r\n/g, "");
@@ -274,12 +287,92 @@ try {
       value.campus.canvas.data.assignments.length === 2
     );
   }, "account switch clears previous personal cache");
+  const changed = await api("state", { campus_revision: initialCampus });
+  assert(changed.campus_revision > initialCampus);
+  assert.equal(changed.campus.canvas.data.user_id, "offline-different-user");
+  assert.equal(changed.auth.cookie_count, account.cookie_count);
+  assert(
+    changed.auth.revision > account.revision,
+    "retire daily data after a same-cookie account change",
+  );
+  // Inspect the first script in a real CEF document, before any load event.
+  // The test origin handles sync and this page serves all site requests locally.
+  const overview = await until(
+    () => ctx.pages().find((p) => p.url() === origin + "/"),
+    "second Canvas tab",
+  );
+  await overview.route("https://oc.sjtu.edu.cn/**", (route) =>
+    route.request().isNavigationRequest()
+      ? route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><script>
+            window.initialScheme = getComputedStyle(document.documentElement).colorScheme;
+          </script><main id="dashboard">Original</main>`,
+        })
+      : route.fulfill({ status: 200, json: [] }),
+  );
+  for (const theme of ["dark", "light"]) {
+    const changed = await api("preferences.patch", {
+      theme,
+      canvas_plus: true,
+      canvas_theme: true,
+      canvas_dashboard: true,
+    });
+    assert(changed.ok, changed.error);
+    await overview.goto("https://oc.sjtu.edu.cn/dashboard");
+    assert.equal(await overview.evaluate(() => window.initialScheme), theme);
+    await overview.waitForFunction(
+      () =>
+        !window[Symbol.for("gesus.canvas.first-view")] &&
+        !!window[Symbol.for("gesus.canvas.theme")],
+      undefined,
+      { timeout: 5000 },
+    );
+  }
+  await api("preferences.patch", { canvas_plus: false });
+  await overview.goto("https://oc.sjtu.edu.cn/dashboard");
+  assert.equal(await overview.evaluate(() => window.initialScheme), "normal");
+  await overview.locator("#dashboard").waitFor({ timeout: 1000 });
+  await api("preferences.patch", { canvas_plus: true, theme: "light" });
+  await api("preferences.patch", { theme: "dark" });
+  await overview.goto("https://oc.sjtu.edu.cn/");
+  assert.equal(await overview.evaluate(() => window.initialScheme), "dark");
   await api("browser.tabs", { action: "close", tab_id: switched });
   await stop();
   await launch();
   state = await api("state");
   assert.equal(state.campus.canvas.data.assignments.length, 2);
   assert(state.prefs.todos.some((t) => t.text === "本机复习任务" && t.done));
+  await api("preferences.patch", { canvas_auto_sync: false });
+  async function renewConsent() {
+    const previous = await api("state");
+    await api("auth.consent", { allow: false });
+    const disabled = await api("state", {
+      campus_revision: previous.campus_revision,
+    });
+    assert.deepEqual(disabled.campus, {});
+    assert(disabled.campus_revision > previous.campus_revision);
+    await api("auth.consent", { allow: true });
+    return api("state");
+  }
+  const old = await renewConsent();
+  const renewed = await renewConsent();
+  const delayed = await api("canvas.store", {
+    revision: old.canvas.revision,
+    data: { ...old.campus.canvas.data, assignments: [] },
+  });
+  assert.equal(
+    delayed.stale,
+    true,
+    "reject a worker from a previous consent period",
+  );
+  assert(renewed.auth.revision > old.auth.revision);
+  const invalid = await api("canvas.store", {
+    revision: renewed.canvas.revision,
+    data: { ...renewed.campus.canvas.data, events: [null] },
+  });
+  assert.equal(invalid.stale, true);
+  assert.equal((await api("state")).campus.canvas.data.assignments.length, 2);
   await stop();
   assert.deepEqual(errors, []);
 } finally {

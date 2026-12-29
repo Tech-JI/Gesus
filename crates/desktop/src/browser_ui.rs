@@ -1,9 +1,54 @@
 use super::*;
 use std::{
+    collections::VecDeque,
     fs,
     path::{Path, PathBuf},
     process::Command as Process,
 };
+
+pub(super) enum HistoryEdit {
+    Visit,
+    Title(usize),
+}
+
+// Only keep positions, never a second copy of the user's browsing records.
+// One edit corresponds to one preference revision. Any other change (including
+// deletion) resets the log, so a stale reader gets a complete snapshot.
+#[derive(Default)]
+pub(super) struct HistoryEdits(VecDeque<HistoryEdit>);
+
+impl HistoryEdits {
+    const LIMIT: usize = 64;
+
+    pub(super) fn record(&mut self, edit: HistoryEdit) {
+        if self.0.len() == Self::LIMIT {
+            self.0.pop_front();
+        }
+        self.0.push_back(edit);
+    }
+
+    pub(super) fn patch(&self, history: &[Link], count: u64) -> Option<Json> {
+        let count = usize::try_from(count).ok()?;
+        if count == 0 || count > self.0.len() {
+            return None;
+        }
+        let (mut prefix, mut inserted) = (0, 0);
+        for change in self.0.iter().skip(self.0.len() - count) {
+            match change {
+                HistoryEdit::Visit => {
+                    inserted += 1;
+                    prefix += 1;
+                }
+                HistoryEdit::Title(index) => prefix = prefix.max(index + 1),
+            }
+        }
+        // A visit shifts every older title one place to the right. Replace
+        // the affected prefix and reuse the rest up to the current list size.
+        (prefix <= Self::LIMIT && prefix < history.len()).then(|| {
+            json!({"entries": &history[..prefix], "skip": prefix - inserted, "length": history.len()})
+        })
+    }
+}
 
 fn remove_visits(history: &mut Vec<Link>, params: &Json) -> Result<(), String> {
     match strarg(params, "action") {
@@ -45,6 +90,52 @@ fn remove_visits(history: &mut Vec<Link>, params: &Json) -> Result<(), String> {
     Ok(())
 }
 
+// Only inspect the committed top-level entry in the tab's own request context.
+// Never take a domain from the renderer or report another page's certificate.
+fn site_info(tab: &Tab) -> Option<Json> {
+    if tab.crashed || tab.loading || !gesus_core::allowed_url(&tab.url) {
+        return None;
+    }
+    let host = tab.browser()?.host()?;
+    let entry = host.visible_navigation_entry()?;
+    let url = CefString::from(&entry.url());
+    if url.to_string() != tab.url {
+        return None;
+    }
+    let context = host.request_context()?;
+    let permission = |kind| match context.content_setting(Some(&url), Some(&url), kind) {
+        ContentSettingValues::ALLOW => "allow",
+        ContentSettingValues::BLOCK => "block",
+        ContentSettingValues::ASK => "ask",
+        _ => "default",
+    };
+    let certificate = entry.sslstatus().and_then(|ssl| {
+        let cert = ssl.x509_certificate()?;
+        let tls = match ssl.sslversion() {
+            SslVersion::TLS1_3 => "TLS 1.3",
+            SslVersion::TLS1_2 => "TLS 1.2",
+            SslVersion::QUIC => "QUIC",
+            _ => "HTTPS",
+        };
+        Some(json!({
+            "tls": tls,
+            "subject": cert.subject().map(|v| CefString::from(&v.display_name()).to_string()),
+            "issuer": cert.issuer().map(|v| CefString::from(&v.display_name()).to_string()),
+            "flags": ssl.cert_status().get_raw(),
+        }))
+    });
+    Some(json!({
+        "origin": reqwest::Url::parse(&tab.url).ok()?.origin().ascii_serialization(),
+        "certificate": certificate,
+        "permissions": {
+            "camera": permission(ContentSettingTypes::MEDIASTREAM_CAMERA),
+            "microphone": permission(ContentSettingTypes::MEDIASTREAM_MIC),
+            "notifications": permission(ContentSettingTypes::NOTIFICATIONS),
+            "popups": permission(ContentSettingTypes::POPUPS),
+        }
+    }))
+}
+
 pub(super) struct Popup {
     pub view: BrowserView,
     pub overlay: ContentLayer,
@@ -69,6 +160,29 @@ pub(super) fn download_source(raw: &str) -> String {
     format!("{}:", url.scheme())
 }
 
+// The history URL intentionally strips credentials, query parameters and
+// fragments. Never retry a reconstructed URL, a redirect or a security block.
+pub(super) fn retryable_download(
+    original: &str,
+    url: &str,
+    reason: DownloadInterruptReason,
+) -> bool {
+    use DownloadInterruptReason as R;
+    matches!(
+        reason,
+        R::NETWORK_FAILED
+            | R::NETWORK_TIMEOUT
+            | R::NETWORK_DISCONNECTED
+            | R::NETWORK_SERVER_DOWN
+            | R::SERVER_FAILED
+            | R::SERVER_CONTENT_LENGTH_MISMATCH
+            | R::FILE_NO_SPACE
+            | R::FILE_TRANSIENT_ERROR
+    ) && original == url
+        && gesus_core::allowed_url(url)
+        && download_source(url) == url
+}
+
 pub(super) fn load_downloads(profile: &Path) -> Vec<Json> {
     let mut rows: Vec<Json> = fs::read(profile.join("downloads.json"))
         .ok()
@@ -78,13 +192,19 @@ pub(super) fn load_downloads(profile: &Path) -> Vec<Json> {
         if row["in_progress"] == true {
             row["in_progress"] = json!(false);
             row["interrupted"] = json!(true);
+            row["reason"] = json!(DownloadInterruptReason::USER_SHUTDOWN.get_raw());
+            row["paused"] = json!(false);
         }
     }
     rows
 }
-fn open_local(path: &Path) -> Result<(), String> {
+fn open_local(path: &Path, english: bool) -> Result<(), &'static str> {
     if !path.exists() {
-        return Err("文件或目录不存在".into());
+        return Err(if english {
+            "File or folder unavailable"
+        } else {
+            "文件或目录不可用"
+        });
     }
     #[cfg(target_os = "linux")]
     let result = Process::new("xdg-open").arg(path).spawn();
@@ -92,7 +212,13 @@ fn open_local(path: &Path) -> Result<(), String> {
     let result = Process::new("open").arg(path).spawn();
     #[cfg(target_os = "windows")]
     let result = Process::new("explorer.exe").arg(path).spawn();
-    result.map(|_| ()).map_err(|_| "无法打开文件或目录".into())
+    result.map(|_| ()).map_err(|_| {
+        if english {
+            "Could not open the file or folder"
+        } else {
+            "无法打开文件或目录"
+        }
+    })
 }
 pub(super) fn download_path(
     directory: &str,
@@ -508,7 +634,10 @@ impl Engine {
                 result = json!({"error":"窗口尚未就绪"});
             }
             "ui.downloads.open_folder" if !c.external => {
-                if let Err(e) = open_local(Path::new(&self.prefs.download_directory)) {
+                if let Err(e) = open_local(
+                    Path::new(&self.prefs.download_directory),
+                    self.prefs.language == "en-US",
+                ) {
                     result = json!({"error":e});
                 }
             }
@@ -516,30 +645,70 @@ impl Engine {
                 let key = strarg(&c.params, "id");
                 let action = strarg(&c.params, "action");
                 if ["pause", "resume", "cancel"].contains(&action) {
-                    if let Some(callback) = self.download_callbacks.get(key) {
+                    if let Some(DownloadControl {
+                        callback: Some(callback),
+                        cancel_requested,
+                        ..
+                    }) = self.download_callbacks.get_mut(key)
+                    {
                         match action {
                             "pause" => callback.pause(),
                             "resume" => callback.resume(),
-                            _ => callback.cancel(),
+                            _ => {
+                                *cancel_requested = true;
+                                callback.cancel();
+                            }
                         }
                     } else {
                         result = json!({"error":"此下载已结束或浏览器已重启"});
+                    }
+                } else if action == "retry" && !c.external {
+                    let source = self
+                        .downloads
+                        .iter()
+                        .find(|r| {
+                            r["id"] == key && r["interrupted"] == true && r["retryable"] == true
+                        })
+                        .and_then(|r| r["url"].as_str())
+                        .filter(|url| gesus_core::allowed_url(url) && download_source(url) == *url);
+                    // A web view uses the actual profile (or the isolated private
+                    // context). Never send a remote download via the shell.
+                    let host = self
+                        .tabs
+                        .values()
+                        .filter(|t| {
+                            t.window_id == self.current_window
+                                && !t.crashed
+                                && !gesus_core::is_extensions_url(&t.url)
+                        })
+                        .find_map(Tab::browser)
+                        .and_then(|b| b.host());
+                    if let (Some(url), Some(host)) = (source, host) {
+                        host.start_download(Some(&CefString::from(url)));
+                    } else {
+                        result = json!({"error": if self.prefs.language == "en-US" { "Open the original website to download this file again." } else { "请打开原网站重新下载此文件。" }});
                     }
                 } else if action == "remove" {
                     self.downloads
                         .retain(|r| r["id"] != key || r["in_progress"] == true);
                     self.save_downloads();
                 } else if ["open", "show"].contains(&action) && !c.external {
-                    if let Some(row) = self.downloads.iter().find(|r| r["id"] == key) {
+                    if let Some(row) = self.downloads.iter_mut().find(|r| r["id"] == key) {
                         let path = PathBuf::from(row["path"].as_str().unwrap_or(""));
+                        let en = self.prefs.language == "en-US";
+                        // Check only the file the user explicitly opened or
+                        // located. A history path can point to a network drive.
+                        if row["complete"] == true {
+                            row["missing"] = json!(matches!(path.try_exists(), Ok(false)));
+                        }
                         let target = if action == "show" {
                             path.parent().unwrap_or(&path)
                         } else {
                             path.as_path()
                         };
                         if action == "open" && row["complete"] != true {
-                            result = json!({"error":"下载尚未完成"});
-                        } else if let Err(e) = open_local(target) {
+                            result = json!({"error": if en { "Download not complete" } else { "下载尚未完成" }});
+                        } else if let Err(e) = open_local(target, en) {
                             result = json!({"error":e});
                         }
                     }
@@ -582,6 +751,13 @@ impl Engine {
                     host.set_zoom_level(level);
                     result = json!({"zoom":(1.2_f64.powf(level)*100.0).round()});
                 }
+            }
+            "ui.site_info" if !c.external && id == self.active => {
+                result = self
+                    .tabs
+                    .get(&id)
+                    .and_then(site_info)
+                    .unwrap_or_else(|| json!({}));
             }
             "browser.find" => {
                 if let Some(host) = self
@@ -651,6 +827,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn history_edits_track_shifting_titles_and_fall_back_for_old_snapshots() {
+        let history = vec![
+            Link {
+                url: "https://example.invalid/".into(),
+                title: "Same address".into(),
+                time: 0,
+                folder: String::new(),
+            };
+            1000
+        ];
+        let mut edits = HistoryEdits::default();
+        edits.record(HistoryEdit::Title(3));
+        edits.record(HistoryEdit::Visit);
+        edits.record(HistoryEdit::Title(0));
+        edits.record(HistoryEdit::Visit);
+        let full = edits.patch(&history, 4).unwrap();
+        assert_eq!(full["entries"].as_array().unwrap().len(), 6);
+        assert_eq!(full["skip"], 4);
+        let recent = edits.patch(&history, 2).unwrap();
+        assert_eq!(recent["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(recent["skip"], 1);
+        assert!(edits.patch(&history[..6], 4).is_none());
+        assert!(edits.patch(&history, 5).is_none());
+        edits.record(HistoryEdit::Title(900));
+        assert!(edits.patch(&history, 1).is_none());
+        for _ in 0..=HistoryEdits::LIMIT {
+            edits.record(HistoryEdit::Visit);
+        }
+        assert!(edits
+            .patch(&history, HistoryEdits::LIMIT as u64 + 1)
+            .is_none());
+        assert!(edits.patch(&history, 1).is_some());
+    }
+
+    #[test]
     fn panels_keep_fractional_anchors_and_menu_edges() {
         use gesus_core::Edge;
         let window = Rect {
@@ -675,6 +886,27 @@ mod tests {
         assert_eq!((row.x, row.y), (282, 86));
         let row = popup_bounds(&find, &window, Some(menu), Edge::Bottom);
         assert_eq!((row.x, row.y), (282, 410));
+    }
+
+    #[test]
+    fn only_direct_unmodified_urls_can_retry_transient_errors() {
+        let url = "https://example.org/file";
+        let error = DownloadInterruptReason::NETWORK_TIMEOUT;
+        assert!(retryable_download(url, url, error));
+        for source in [
+            "https://example.org/file?sig=sensitive",
+            "blob:https://example.org/id",
+            "file:///notes",
+            "https://u:p@example.org/file",
+        ] {
+            assert!(!retryable_download(source, source, error));
+        }
+        assert!(!retryable_download("https://example.org/start", url, error));
+        assert!(!retryable_download(
+            url,
+            url,
+            DownloadInterruptReason::FILE_BLOCKED
+        ));
     }
 
     #[test]
@@ -712,8 +944,8 @@ mod tests {
     }
     #[test]
     fn download_names_preserve_existing_and_concurrent_targets() {
-        let dir = std::env::temp_dir().join(format!("gc-download-names-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&dir).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
         fs::write(dir.join("notes.txt"), "existing").unwrap();
         let mut reserved = std::collections::BTreeSet::new();
         let first = download_path(dir.to_str().unwrap(), "../notes.txt", &reserved);
@@ -761,7 +993,7 @@ wrap_focus_handler! {
                 });
             });
             if close {
-                let mut task = DismissPopup::new(self_current_window());
+                let mut task = DismissPopup::new(self_current_window(), None);
                 post_task(ThreadId::UI, Some(&mut task));
             }
         }
@@ -770,12 +1002,18 @@ wrap_focus_handler! {
 wrap_task! {
     pub(super) struct DismissPopup {
         id: u32,
+        browser: Option<i32>,
     }
     impl Task {
         fn execute(&self) {
             with_engine(|e| {
+                let previous = e.current_window;
                 if e.select_window(self.id) {
-                    e.close_popup();
+                    // The user may already have opened a replacement panel.
+                    if self.browser.is_none_or(|id| e.popup.as_ref().and_then(|p|p.view.browser()).is_some_and(|b| b.identifier() == id)) {
+                        e.close_popup();
+                    }
+                    e.select_window(previous);
                 }
             });
         }

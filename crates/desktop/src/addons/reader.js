@@ -160,10 +160,37 @@ function reader(settings, palette, createEngine) {
     },
     { signal },
   );
-  if (document.readyState === "loading")
-    document.addEventListener("DOMContentLoaded", start, {
-      once: true,
-      signal,
-    });
-  else start();
+  if (document.readyState !== "loading") return start();
+
+  // A deferred script can keep DOMContentLoaded waiting while a light page
+  // is already visible. Start as soon as the body and its styles are ready.
+  // Keep the normal fallback for pending CSS and replaced document bodies.
+  const early = new MutationObserver(tryEarly);
+  function tryEarly() {
+    if (!document.body || !document.head) return;
+    early.disconnect();
+    if (
+      active() &&
+      ![...document.querySelectorAll('link[rel~="stylesheet"]')].some(
+        (link) => !link.disabled && !link.sheet,
+      )
+    )
+      start();
+  }
+  if (active()) {
+    early.observe(document, { childList: true, subtree: true });
+    signal.addEventListener("abort", () => early.disconnect(), { once: true });
+    tryEarly();
+  }
+  document.addEventListener(
+    "DOMContentLoaded",
+    () => {
+      early.disconnect();
+      // A deferred script can set native dark colours without changing any
+      // theme attributes. Measure again without our early overrides.
+      if (settings.skipDark) reset();
+      start();
+    },
+    { once: true, signal },
+  );
 }

@@ -1,3 +1,4 @@
+import { atlasUI } from "./atlas-ui.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -20,7 +21,10 @@ export async function addonsUI(browser, url, dir) {
   const panel = page.frameLocator("#preview-popup");
   await page.locator("#addons-button").click();
   await panel.locator('[data-addon="canvas_plus"]').waitFor();
-  assert.equal(await panel.locator("[data-addon]").count(), 3);
+  assert.equal(await panel.locator("[data-addon]").count(), 4);
+  await panel
+    .locator('[data-addon="project_plus"][data-cmd="project-plus"]')
+    .waitFor();
   assert.equal(await panel.locator('[data-cmd="media"]').count(), 0);
   assert.equal(await page.locator("#login-sites").count(), 0);
   await page
@@ -101,9 +105,21 @@ export async function addonsUI(browser, url, dir) {
   await page.locator(".settings-back").click();
   const login = page.locator('[data-pref="quick_login"]'),
     latex = page.locator('[data-login-site="latex"]');
+  const studentOptions = page.locator(
+    '.settings-card :is([data-pref="card_spending"],[data-pref="mail_unread"],[data-pin-service],#service-summary)',
+  );
+  assert.equal(await studentOptions.count(), 0);
   assert(!(await login.isChecked()));
   assert(await latex.isDisabled());
   await login.check();
+  const atlas = page.locator('[data-login-site="atlas"]');
+  assert(!(await atlas.isChecked()));
+  const submit = page.locator('[data-pref="atlas_auto_submit"]');
+  assert(await submit.isDisabled());
+  await atlas.check();
+  assert(!(await submit.isChecked()));
+  await submit.check();
+  await atlasUI(browser);
   assert(await latex.isEnabled());
   assert(!(await latex.isChecked()));
   await latex.check();
@@ -119,8 +135,11 @@ export async function addonsUI(browser, url, dir) {
   assert.equal(await panel.locator('[data-addon="media_tools"]').count(), 0);
   await panel.locator('[data-cmd="addons"]').click();
   await login.waitFor();
+  assert.equal(await studentOptions.count(), 0);
   assert(await login.isChecked());
   assert(await latex.isChecked());
+  assert(await atlas.isChecked());
+  assert(await submit.isChecked());
   assert(!(await page.locator('[data-login-site="canvas"]').isChecked()));
   assert(!(await page.locator('[data-pref="media_tools"]').isChecked()));
   await page.locator('[data-pref="media_tools"]').check();
@@ -144,7 +163,7 @@ export async function addonsUI(browser, url, dir) {
           ];
         }),
       );
-    assert.equal(values.length, 10);
+    assert.equal(values.length, 13);
     for (const [w, h, dy, role] of values) {
       assert.deepEqual([w, h], role === "switch" ? [36, 20] : [18, 18]);
       assert(dy < 1, `off-center by ${dy}${role}`);
@@ -166,6 +185,7 @@ export async function addonsUI(browser, url, dir) {
   await page.locator("#login-sites").waitFor();
   await geometry();
   await shot("addons-narrow");
+  assert.equal(await studentOptions.count(), 0);
   assert.match(
     await page.locator(".settings-detail").innerText(),
     /Choose jAccount automatically/,
@@ -555,6 +575,14 @@ export async function addonsUI(browser, url, dir) {
   await school.reload();
   await school.locator(".notice").filter({ hasText: "无法读取课程" }).waitFor();
   assert(await school.locator("#dashboard").isVisible());
+  assert.match(
+    await school.locator(".course-read.warning").innerText(),
+    /登录状态与访问权限/,
+  );
+  unavailable = false;
+  await school.locator(".refresh").click();
+  await school.locator(".grid article").first().waitFor();
+  assert.equal(await school.locator(".course-read.warning").count(), 0);
   await school.close();
 
   const check = async (site, path, html, expected = 1) => {

@@ -240,6 +240,28 @@ try {
       String(tab_id),
     "shell tab state",
   );
+  await click(shell, ".site-indicator");
+  const site = shell.locator("dialog .site-details");
+  await site.waitFor();
+  assert((await site.innerText()).includes(origin));
+  assert.equal(await site.locator("dt").count(), 4);
+  const suggestionSwitch = shell.locator(
+    'dialog [data-pref="search_suggestions"]',
+  );
+  const beforeSuggestions = await suggestionSwitch.isChecked();
+  await suggestionSwitch.click();
+  await until(
+    async () =>
+      (await api("state")).prefs.search_suggestions !== beforeSuggestions,
+    "site suggestion switch",
+  );
+  await suggestionSwitch.click();
+  await until(
+    async () =>
+      (await api("state")).prefs.search_suggestions === beforeSuggestions,
+    "restore suggestion switch",
+  );
+  await shell.locator("dialog [data-action=dialog-close]").click();
   await click(shell, "#address");
   const address = shell.locator("#address");
   await address.fill("ca");
@@ -319,10 +341,19 @@ try {
   await click(menu, '[data-cmd="find"]', true);
   const finder = await popup("find");
   await finder.locator("#find-text").fill("campus");
-  await until(
-    async () => (await api("state")).find.count === 2,
-    "CEF find results",
-  );
+  const match = (value) =>
+    until(
+      async () => (await finder.locator("#find-count").textContent()) === value,
+      "CEF find match " + value,
+    );
+  await match("1/2");
+  assert.equal((await api("state")).find.active, 1);
+  await finder.locator("#find-text").press("Enter");
+  await match("2/2");
+  await finder.locator("#find-text").press("Shift+Enter");
+  await match("1/2");
+  await finder.locator("#find-text").fill("missing-keyword");
+  await match("0/0");
   await click(finder, '[data-cmd="close"]', true);
   await until(async () => !(await api("debug.window")).popup, "find close");
   await api("browser.bookmarks", { action: "folder", name: "Study" });
@@ -573,12 +604,29 @@ try {
   await route("gc://history");
   const visits = shell.locator("[data-visit]");
   const before = await visits.count();
-  await shell.locator("[data-delete-history]").first().click();
+  const firstVisit = shell.locator("[data-delete-history]").first();
+  const firstURL = await firstVisit.getAttribute("data-delete-history");
+  await firstVisit.click();
+  assert(
+    (await shell.locator(".visit-preview").innerText()).includes(firstURL),
+  );
+  await shell.locator(".history-range [data-action=dialog-close]").click();
+  assert.equal(await visits.count(), before);
+  await firstVisit.click();
+  await shell.locator("dialog [data-action=clear-history]").click();
   await until(
     async () => (await visits.count()) === before - 1,
     "single history entry",
   );
   await shell.locator("#manager-search").fill("fixture-");
+  await shell.locator("#all-visits").check();
+  const day = shell.locator(".history-day summary").first();
+  await day.click();
+  await until(
+    async () => !(await shell.locator("[data-visit]:checked").count()),
+    "collapse clears hidden selection",
+  );
+  await day.click();
   await shell.locator("#all-visits").check();
   await visits.first().uncheck();
   assert.equal(await shell.locator("[data-visit]:checked").count(), 2);

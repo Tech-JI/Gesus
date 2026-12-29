@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   visibleRounds,
+  sectionLoad,
   isPreview,
   monday,
   sectionNumber,
@@ -62,4 +63,14 @@ test("previewing a different section leaves the saved plan untouched", () => {
   const saved = [section];
   assert.deepEqual(withSection(saved, replacement), [replacement]);
   assert.deepEqual(saved, [section]);
+});
+
+test("teaching hours omit breaks and count distinct dates", () => {
+  assert.deepEqual(
+    sectionLoad([
+      { date: "2027-03-02", start: "08:00", end: "08:45" },
+      { date: "2027-03-02", start: "08:55", end: "09:40" },
+    ]),
+    { days: 1, hours: 1.5 },
+  );
 });

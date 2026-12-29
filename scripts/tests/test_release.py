@@ -255,7 +255,27 @@ class QualityPolicy(unittest.TestCase):
             self.assertTrue(checks["frontend"])
             self.assertFalse(checks["native"])
         self.assertFalse(classify(["desktop/tests/model.test.mjs"])["ui"])
+        manual = "desktop/tests/manual/stress-native.mjs"
+        self.assertEqual(classify([manual]), classify(["desktop/tests/model.test.mjs"]))
+        self.assertTrue(classify([manual, "crates/desktop/src/engine.rs"])["native"])
+        for name in ("ui-server.mjs", "sjtu-canvas-mark.png"):
+            checks = classify([f"desktop/tests/fixtures/{name}"])
+            self.assertTrue(checks["ui"])
+            self.assertFalse(checks["native"])
+        for name in ("shell.mjs", "canvas.mjs", "reader-native.mjs", "extension-permissions.mjs"):
+            checks = classify([f"desktop/tests/fixtures/{name}"])
+            self.assertTrue(checks["native"])
+            self.assertFalse(checks["ui"])
+        shared = classify(["desktop/tests/fixtures/shared.mjs"])
+        self.assertTrue(shared["native"] and shared["ui"])
         self.assertTrue(classify(["desktop/tests/downloads-ui.mjs"])["ui"])
+        for name in ("appearance", "project", "student-services"):
+            checks = classify([f"desktop/tests/{name}-ui.mjs"])
+            self.assertTrue(checks["native"])
+            self.assertEqual(checks["ui"], name != "student-services")
+            self.assertEqual(checks["addons"], name != "appearance")
+        for name in ("atlas-login", "canvas-archive"):
+            self.assertTrue(classify([f"desktop/tests/{name}-native.mjs"])["addons"])
         self.assertTrue(classify(["crates/desktop/src/addons/media/frames.js"])["ui"])
         for path in ("desktop/tests/booking-native.mjs", "crates/desktop/src/addons/booking/library.js"):
             checks = classify([path])

@@ -240,7 +240,7 @@ export async function onlineSuggestions({ api, until, shell }) {
     action: "create",
     url: "gc://settings/startup",
   });
-  const option = shell.locator("[data-pref=search_suggestions]");
+  const option = shell.locator("#content [data-pref=search_suggestions]");
   const address = shell.locator("#address");
   const menu = shell.locator("#address-results");
   await option.waitFor({ timeout: 5000 });
@@ -268,28 +268,59 @@ export async function onlineSuggestions({ api, until, shell }) {
       async () => (await api("state")).prefs.search_suggestions,
       "online preference",
     );
+    // Known campus terms and explicit commands must not go to a search provider.
+    for (const q of ["@校 空教室", "MATH1560J", "library"]) {
+      await address.fill(q);
+      await shell.waitForTimeout(270);
+      assert.deepEqual(calls, []);
+    }
     await address.fill("example.org/path");
     await shell.waitForTimeout(270);
     assert.deepEqual(calls, []);
     await address.fill("campus");
     await until(() => calls.length === 1, "online plain term");
-    await address.fill("library");
+    await address.fill("literature");
     await menu
-      .getByText("library news", { exact: true })
+      .getByText("literature news", { exact: true })
       .waitFor({ timeout: 3500 });
     delayed.resolve();
     await shell.waitForTimeout(220);
-    assert.deepEqual(calls, ["campus", "library"]);
+    assert.deepEqual(calls, ["campus", "literature"]);
     assert(!(await menu.innerText()).includes("campus news"));
     assert((await menu.innerText()).includes("<b>plain text</b>"));
     assert.equal(await menu.locator("b").count(), 0);
-    assert.equal(await address.inputValue(), "library");
+    assert.equal(await address.inputValue(), "literature");
     await address.press("Escape");
     await option.uncheck();
     await until(
       async () => !(await api("state")).prefs.search_suggestions,
       "online disabled",
     );
+    await option.check();
+    const provider = "https://search.example.org/find?term=%s";
+    const selector = shell.locator("#search-engine");
+    const previous = await selector.inputValue();
+    await selector.selectOption("custom");
+    await shell.locator("#search-template").fill(provider);
+    await shell.locator("#custom-search button").click();
+    await until(async () => {
+      const { prefs } = await api("state");
+      return prefs.search_engine === provider && !prefs.search_suggestions;
+    }, "custom search disables online suggestions");
+    await shell
+      .locator("#custom-search bdi")
+      .filter({ hasText: "search.example.org" })
+      .waitFor({ timeout: 3000 });
+    await address.fill("study schedule");
+    await shell.waitForTimeout(270);
+    assert.deepEqual(calls, ["campus", "literature"]);
+    assert.match(await menu.innerText(), /search\.example\.org/);
+    await address.press("Escape");
+    await selector.selectOption(previous);
+    await until(async () => {
+      const { prefs } = await api("state");
+      return prefs.search_engine === previous && !prefs.search_suggestions;
+    }, "switching back keeps suggestions disabled");
   } finally {
     delayed.resolve();
     await shell.unroute("**/api", intercept);

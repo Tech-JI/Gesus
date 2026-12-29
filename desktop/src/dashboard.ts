@@ -2,6 +2,8 @@ import { locale, t as translate } from "./i18n";
 import { escapeHTML as esc } from "./icons";
 import {
   termAt,
+  calendarAt,
+  terms,
   termNames,
   upcomingEvents,
   addDays,
@@ -9,6 +11,7 @@ import {
 } from "./calendar";
 import { eventDays, type CanvasEvent } from "./canvas-data";
 export function teachingWeeks(day: string) {
+  const bundled = calendarAt(day)?.terms === terms;
   return `<div class="teaching-weeks">${(["GC", "SJTU"] as const)
     .map((s) => {
       const t = termAt(s, day);
@@ -18,7 +21,7 @@ export function teachingWeeks(day: string) {
     })
     .join(
       "",
-    )}</div><button class="textbutton section-link" data-route="calendar">查看完整日历 →</button>`;
+    )}</div><button class="textbutton section-link" data-route="calendar">查看完整日历 →${bundled ? `<span class="widget-marker">${locale() === "en-US" ? "Offline calendar" : "内置校历"} · 2026-12-11</span>` : ""}</button>`;
 }
 export function upcomingView(day: string, personal: CanvasEvent[]) {
   const list = [
@@ -29,8 +32,9 @@ export function upcomingView(day: string, personal: CanvasEvent[]) {
       source: translate("学院"),
     })),
     ...personal
+      .filter((event) => event.done !== true)
       .map((event) => ({ ...event, ...eventDays(event) }))
-      .filter((e) => e.done !== true && e.last >= day)
+      .filter((e) => e.last >= day)
       .map((e) => ({
         day: e.from,
         title: e.title,
@@ -46,7 +50,7 @@ export function upcomingView(day: string, personal: CanvasEvent[]) {
         const days = Math.round(
           (Date.parse(e.day) - Date.parse(day)) / 86400000,
         );
-        return `<button ${e.url ? `data-open="${esc(e.url)}"` : `data-event-day="${esc(e.day < day ? day : e.day)}"`}><time>${e.day.slice(5).replace("-", "/")}</time><span data-user-content>${esc(e.title)}<small>${e.source}</small></span><b>${days > 0 ? days + " 天后" : days === 0 ? "今天" : "进行中"}</b></button>`;
+        return `<button title="${esc(e.title)}" ${e.url ? `data-open="${esc(e.url)}"` : `data-event-day="${esc(e.day < day ? day : e.day)}"`}><time>${e.day.slice(5).replace("-", "/")}</time><span data-user-content>${esc(e.title)}<small>${e.source}</small></span><b>${days > 0 ? days + " 天后" : days === 0 ? "今天" : "进行中"}</b></button>`;
       })
       .join("") || '<p class="micro">暂时没有近期安排</p>'
   }</div><button class="textbutton section-link" data-route="calendar">全部日程 →</button>`;

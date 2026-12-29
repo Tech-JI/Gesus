@@ -19,7 +19,7 @@ fn main() {
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let code = execute_process(
         Some(args.as_main_args()),
-        None::<&mut App>,
+        Some(&mut gesus::RendererApp::new()),
         std::ptr::null_mut(),
     );
     std::process::exit(code.max(0));

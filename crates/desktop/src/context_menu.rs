@@ -22,7 +22,7 @@ const SEARCH_SETTINGS: i32 = OPEN_TAB + 15;
 thread_local! {
     // Keep the clipboard alive while we own the selection (in particular on Linux).
     static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
-    static SAVE_REQUESTS: RefCell<Vec<(i32,String,Instant)>> = const { RefCell::new(Vec::new()) };
+    static SAVE_REQUESTS: RefCell<Vec<SaveRequest>> = const { RefCell::new(Vec::new()) };
 }
 #[cfg(all(target_os = "macos", debug_assertions))]
 thread_local! {
@@ -153,31 +153,103 @@ wrap_download_image_callback! {
     }
 }
 
+struct SaveRequest {
+    browser: i32,
+    url: String,
+    title: Option<String>,
+    start: Instant,
+}
+
+fn html_name(title: &str, url: &str) -> String {
+    let mut stem = String::new();
+    // Never use a URL (potentially including a query) as a file name.
+    if !title.contains("://") {
+        for ch in title.chars() {
+            if stem.len() + ch.len_utf8() > 180 {
+                break;
+            }
+            if ch.is_control() || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+                continue;
+            }
+            stem.push(if "/\\:*?\"<>|".contains(ch) { '-' } else { ch });
+        }
+    }
+    let mut stem = stem.trim_matches([' ', '.', '-']).to_owned();
+    if stem.to_ascii_lowercase().ends_with(".html") {
+        stem.truncate(stem.len() - 5);
+    }
+    if stem.is_empty() {
+        stem = reqwest::Url::parse(url)
+            .ok()
+            .and_then(|url| url.domain().map(str::to_owned))
+            .unwrap_or_else(|| "page".into());
+        stem.truncate(stem.len().min(180));
+    }
+    let base = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    if matches!(base.as_str(), "AUX" | "CON" | "NUL" | "PRN")
+        || (base.len() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && base.as_bytes()[3].is_ascii_digit())
+    {
+        stem.insert(0, '_');
+    }
+    format!("{stem}.html")
+}
+
 // Only the matching download should ask for a destination. A redirect changes
 // the final URL but not original_url. Expire cancelled or rejected requests.
-pub(in crate::engine) fn save_as(browser: &Browser, url: &str) {
+pub(in crate::engine) fn save_as(browser: &Browser, url: &str, page: bool) {
     if let Some(host) = browser.host() {
+        let title = page.then(|| {
+            host.visible_navigation_entry()
+                .filter(|e| CefString::from(&e.url()).to_string() == url)
+                .map(|e| CefString::from(&e.title()).to_string())
+                .unwrap_or_default()
+        });
         SAVE_REQUESTS.with_borrow_mut(|pending| {
-            pending.retain(|(_, _, start)| start.elapsed() < Duration::from_secs(60));
+            pending.retain(|request| request.start.elapsed() < Duration::from_secs(60));
             if pending.len() >= 16 {
                 pending.remove(0);
             }
-            pending.push((browser.identifier(), url.to_string(), Instant::now()));
+            pending.push(SaveRequest {
+                browser: browser.identifier(),
+                url: url.to_string(),
+                title,
+                start: Instant::now(),
+            });
         });
         host.start_download(Some(&CefString::from(url)));
     }
 }
-pub(in crate::engine) fn consume_save(browser: Option<&Browser>, item: &DownloadItem) -> bool {
+pub(in crate::engine) fn consume_save(
+    browser: Option<&Browser>,
+    item: &DownloadItem,
+    suggested: &mut String,
+) -> bool {
     let Some(browser) = browser else { return false };
     let original = CefString::from(&item.original_url()).to_string();
     let final_url = CefString::from(&item.url()).to_string();
     SAVE_REQUESTS.with_borrow_mut(|pending| {
-        pending.retain(|(_, _, start)| start.elapsed() < Duration::from_secs(60));
-        let index = pending.iter().position(|(id, url, _)| {
-            *id == browser.identifier() && (*url == original || *url == final_url)
+        pending.retain(|request| request.start.elapsed() < Duration::from_secs(60));
+        let index = pending.iter().position(|request| {
+            request.browser == browser.identifier()
+                && (request.url == original || request.url == final_url)
         });
         if let Some(index) = index {
-            pending.remove(index);
+            let request = pending.remove(index);
+            if let Some(title) = request.title {
+                let mime = CefString::from(&item.mime_type()).to_string();
+                let disposition = CefString::from(&item.content_disposition()).to_string();
+                if mime.eq_ignore_ascii_case("text/html")
+                    && !disposition.to_ascii_lowercase().starts_with("attachment")
+                {
+                    *suggested = html_name(&title, &request.url);
+                }
+            }
             #[cfg(all(target_os = "macos", debug_assertions))]
             if crate::mac::background_test() {
                 return false;
@@ -441,7 +513,7 @@ fn handle_media(browser: &mut Browser, command: i32, url: &str, page: &str) {
         OPEN_MEDIA => {
             route_link(Some(browser), url, false, true);
         }
-        SAVE_MEDIA => save_as(browser, url),
+        SAVE_MEDIA => save_as(browser, url, false),
         COPY_MEDIA => copy_text(id, url),
         COPY_IMAGE => {
             let Some(host) = browser.host() else { return };
@@ -602,7 +674,7 @@ wrap_context_menu_handler! {
                 OPEN_TAB | OPEN_WINDOW | SAVE_LINK | COPY_LINK => {
                     if let Some(url) = web_link(p) {
                         match command {
-                            SAVE_LINK => save_as(browser, &url),
+                            SAVE_LINK => save_as(browser, &url, false),
                             COPY_LINK => copy_text(id, &url),
                             _ => {
                                 route_link(
@@ -615,7 +687,7 @@ wrap_context_menu_handler! {
                         }
                     }
                 }
-                SAVE_PAGE if gesus_core::allowed_url(&page) => save_as(browser, &page),
+                SAVE_PAGE if gesus_core::allowed_url(&page) => save_as(browser, &page, true),
                 PAGE_QR if gesus_core::allowed_url(&page) => shell_event(id, "qr", &page),
                 OPEN_MEDIA..=IMAGE_SEARCH => {
                     let source = CefString::from(&p.source_url()).to_string();
@@ -665,6 +737,18 @@ wrap_context_menu_handler! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_html_has_a_safe_title_or_hostname() {
+        let url = "https://example.org/?token=secret";
+        assert_eq!(html_name("Example Domain", url), "Example Domain.html");
+        assert_eq!(html_name(url, url), "example.org.html");
+        assert_eq!(html_name("../..", url), "example.org.html");
+        assert_eq!(html_name("课程/介绍.HTML", url), "课程-介绍.html");
+        assert_eq!(html_name("CON", url), "_CON.html");
+        assert_eq!(html_name("a\u{202e}b", url), "ab.html");
+        assert!(html_name(&"长".repeat(500), url).len() <= 185);
+    }
+
     #[test]
     fn media_sources_and_preview_hosts_are_bounded() {
         let page = "https://www.bing.com/images/search?view=detailV2";

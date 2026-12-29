@@ -1,17 +1,24 @@
+import { campusOnly, campusRows } from "./campus-search";
 import { icon, escapeHTML as esc } from "./icons";
-import { locale, t } from "./i18n";
-import { api } from "./native";
+import { locale, t, tr } from "./i18n";
+import { api, pageSignal } from "./native";
 import { shortcuts, shortcutIcon } from "./shortcuts";
 import { applyTheme, appearance } from "./theme";
-import { suggest, onlineCandidate, type Suggestion } from "./suggestions";
-import type { BrowserState, Preferences } from "./types";
+import {
+  builtinSearch,
+  searchEngineName,
+  suggest,
+  onlineCandidate,
+  type Suggestion,
+} from "./suggestions";
+import type { BrowserState, Preferences, Tab } from "./types";
 
 // Use bundled campus artwork. Typing never requests favicons from visited sites.
 const campusIcons = new Map(
   shortcuts.map((site) => [new URL(site.url).origin, site.id]),
 );
 function suggestionIcon({ glyph, value }: Suggestion) {
-  if (glyph === "history" || glyph === "star") {
+  if (glyph === "history" || glyph === "star" || glyph === "courses") {
     const site = campusIcons.get(value.match(/^https?:\/\/[^/]+/i)?.[0] ?? "");
     if (site) return shortcutIcon(site);
   }
@@ -37,15 +44,22 @@ function renderRows(
   en: boolean,
 ) {
   const query = input.trim().toLowerCase();
+  const trSource = (zh: string, english: string) => (en ? english : zh);
   list.innerHTML = rows
-    .map(
-      ({ title, detail, value, tab, visit, completion }, i) =>
-        `<div id="address-option-${i}" role="option" aria-selected="false" data-index="${i}" title="${esc(value)}">
-      ${suggestionIcon(rows[i])}<span class="suggestion-title" dir="auto">${i || completion ? highlight(title, query) : esc(title)}</span>
+    .map(({ title, detail, value, tab, visit, completion, glyph }, i) => {
+      const source = tab
+        ? trSource("标签页", "Tab")
+        : glyph === "star"
+          ? trSource("书签", "Bookmark")
+          : visit
+            ? trSource("历史", "History")
+            : "";
+      return `<div id="address-option-${i}" role="option" aria-selected="false" data-index="${i}" title="${esc(value)}">
+      ${suggestionIcon(rows[i])}${source ? `<small class="suggestion-source">${source}</small>` : ""}<span class="suggestion-title" dir="auto">${i || completion ? highlight(title, query) : esc(title)}</span>
       ${detail ? `<span class="suggestion-detail">${i ? highlight(detail, query) : esc(detail)}</span>` : ""}
       ${tab ? `<button type="button" tabindex="-1" data-activate>${en ? "Switch to tab" : "切换到标签页"}</button>` : visit ? `<button type="button" tabindex="-1" data-forget title="${en ? "Remove visit" : "删除这条记录"}" aria-label="${en ? "Remove visit" : "删除这条记录"}">${icon("close")}</button>` : ""}
-    </div>`,
-    )
+    </div>`;
+    })
     .join("");
   list.scrollTop = 0;
 }
@@ -96,6 +110,7 @@ function addressChannel() {
 
 export function startAddressSurface() {
   const channel = addressChannel();
+  pageSignal.addEventListener("abort", () => channel.close(), { once: true });
   const list = document.createElement("div");
   list.id = "address-results";
   document.body.append(list);
@@ -199,7 +214,11 @@ export function installAddress(
       void command("browser.tabs", { action: "activate", tab_id: row.tab });
       return;
     }
-    const value = (row?.url ?? row?.value ?? input.value).trim();
+    const fallback =
+      !row && campusOnly(input.value)
+        ? campusRows(input.value, locale() === "en-US")[0]?.url
+        : undefined;
+    const value = (row?.url ?? row?.value ?? fallback ?? input.value).trim();
     if (!value) return;
     input.blur();
     void navigate(
@@ -231,6 +250,7 @@ export function installAddress(
     show();
     if (
       !prefs.search_suggestions ||
+      !builtinSearch(prefs.search_engine) ||
       !browser().native ||
       !onlineCandidate(typed)
     )
@@ -385,7 +405,18 @@ export function installAddress(
     e.preventDefault();
     if (!composing) choose(selected);
   });
-  window.addEventListener("blur", close);
+  window.addEventListener("blur", close, { signal: pageSignal });
+  pageSignal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(debounce);
+      clearTimeout(slowPageTimer);
+      revision++;
+      channel?.close();
+      channel = undefined;
+    },
+    { once: true },
+  );
   return {
     close,
     resize() {
@@ -396,4 +427,94 @@ export function installAddress(
       return true;
     },
   };
+}
+
+let loadingKey = "";
+let slowPageTimer = 0;
+
+export function addressStatus(
+  tab: Tab,
+  prefs: Preferences,
+  privateMode = false,
+) {
+  const indicator =
+    document.querySelector<HTMLButtonElement>(".site-indicator")!;
+  const status = document.getElementById("address-provider")!;
+  const engine = searchEngineName(prefs.search_engine, locale() === "en-US");
+  const builtin = builtinSearch(prefs.search_engine);
+  const enabled = builtin && !privateMode && prefs.search_suggestions;
+  status.textContent = enabled
+    ? tr(`${engine} 联网建议`, `${engine} suggestions`)
+    : (builtin ? "" : engine + " · ") + tr("联网建议已关", "Suggestions off");
+  indicator.title =
+    tr("网站信息", "Site information") + " · " + status.textContent;
+  indicator.setAttribute("aria-label", indicator.title);
+
+  const key = tab.loading ? [tab.id, tab.revision, tab.url].join("/") : "";
+  if (key === loadingKey) return;
+  loadingKey = key;
+  clearTimeout(slowPageTimer);
+  const retry = document.getElementById("slow-reload")!;
+  retry.hidden = true;
+  if (key)
+    slowPageTimer = window.setTimeout(() => {
+      retry.textContent = tr("加载较慢，重试", "Slow page · Retry");
+      retry.hidden = false;
+    }, 15000);
+}
+
+export async function siteInformation(
+  tab: Tab,
+  state: BrowserState,
+  prefs: Preferences,
+) {
+  const engine = esc(
+    searchEngineName(prefs.search_engine, locale() === "en-US"),
+  );
+  const search = !builtinSearch(prefs.search_engine)
+    ? `<p>${engine} · ${tr("自定义搜索引擎不使用联网搜索建议。", "Online suggestions are off for custom search engines.")}</p>`
+    : state.private
+      ? `<p>${tr("隐私窗口已停用联网搜索建议。", "Online search suggestions are off in private windows.")}</p>`
+      : `<label class="browser-setting"><span>${tr("联网搜索建议", "Online search suggestions")} · ${engine}</span><input type="checkbox" role="switch" data-pref="search_suggestions" ${prefs.search_suggestions ? "checked" : ""}></label>
+        <p class="micro">${tr(`开启后会在输入时向 ${engine} 发送搜索词。历史记录和书签仅在本机匹配。`, `When on, search terms go to ${engine} while you type. History and bookmarks are matched on this device.`)}</p>`;
+  if (!/^https?:\/\//i.test(tab.url))
+    return `<p>${tr("浏览器内部页面", "Internal browser page")}</p>${search}`;
+  const url = new URL(tab.url);
+  const info = state.native
+    ? await api("ui.site_info", { tab_id: tab.id }).catch(() => null)
+    : null;
+  const origin = `<b data-user-content dir="ltr">${esc(url.origin)}</b>`;
+  if (info?.origin !== url.origin)
+    return `${origin}<p>${tr("当前连接与权限信息暂不可用。", "Connection and permission details unavailable.")}</p>${search}`;
+  const cert = info.certificate;
+  const connection =
+    url.protocol === "http:"
+      ? tr("HTTP · 连接未加密", "HTTP · Unencrypted connection")
+      : cert
+        ? `${esc(cert.tls)} · ${tr("证书主体", "Certificate subject")} <bdi data-user-content>${esc(cert.subject || "—")}</bdi><br>${tr("签发者", "Issuer")} <bdi data-user-content>${esc(cert.issuer || "—")}</bdi>${cert.flags ? `<br>${tr("Chromium 证书状态码", "Chromium certificate status")} · ${cert.flags}` : ""}`
+        : tr(
+            "HTTPS · 证书信息暂不可用",
+            "HTTPS · Certificate details unavailable",
+          );
+  const permissions = [
+    ["camera", tr("相机", "Camera")],
+    ["microphone", tr("麦克风", "Microphone")],
+    ["notifications", tr("通知", "Notifications")],
+    ["popups", tr("弹出窗口", "Pop-ups")],
+  ]
+    .map(([key, label]) => {
+      const value = info.permissions?.[key];
+      const text =
+        value === "allow"
+          ? tr("允许", "Allow")
+          : value === "block"
+            ? tr("阻止", "Block")
+            : value === "ask"
+              ? tr("询问", "Ask")
+              : tr("默认", "Default");
+      return `<div><dt>${label}</dt><dd>${text}</dd></div>`;
+    })
+    .join("");
+  return `<section class="site-details">${origin}<p>${connection}</p>
+    <h3>${tr("站点权限 · 只读", "Site permissions · Read only")}</h3><dl>${permissions}</dl></section>${search}`;
 }

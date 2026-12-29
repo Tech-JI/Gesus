@@ -51,6 +51,7 @@ test("widget limits survive import and unavailable widgets stay out", () => {
       { id: "focus", width: 3, height: 20 },
       { id: "search", width: 1.6, height: -1 },
       { id: "card" },
+      { id: "unknown-widget" },
       { id: "schedule" },
       { id: "constructor" },
     ],
@@ -60,6 +61,7 @@ test("widget limits survive import and unavailable widgets stay out", () => {
     [
       ["focus", 2, 6],
       ["search", 2, 2],
+      ["card", 1, 3],
       ["schedule", 1, 5],
     ],
   );
@@ -92,4 +94,18 @@ test("split ratio and large panel position stay in bounds", () => {
   }).widgets;
   assert.equal(pack([task]).get("assignments").x, 4);
   assert.equal(task.split, 52);
+});
+
+test("campus card and mail survive layout import with separate sizing and visibility", () => {
+  const { widgets } = sanitizeLayout({
+    widgets: [
+      { id: "card", width: 3, height: 99 },
+      { id: "mail", width: 1, height: 1, enabled: false },
+      { id: "mail", width: 2 },
+    ],
+  });
+  assert.deepEqual(widgets, [
+    { id: "card", width: 2, height: 7, enabled: true },
+    { id: "mail", width: 1, height: 2, enabled: false },
+  ]);
 });

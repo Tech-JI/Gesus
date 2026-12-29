@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { checkMacWindow } from "./fixtures/mac-windows.mjs";
+import { reviewExtensionUpdate } from "./fixtures/extension-permissions.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -166,7 +167,21 @@ async function click(page, selector, surface = false) {
   });
 }
 async function nativeReady(prefix) {
-  await new Promise((r) => setTimeout(r, 650));
+  // CEF can register a native window while Playwright is reconnecting and
+  // leave it out of the attached pages. Wait for the page before connecting.
+  await until(async () => {
+    if (proc.signalCode || proc.exitCode !== null)
+      throw Error(
+        "Browser exited during " +
+          prefix +
+          " startup: " +
+          (proc.signalCode || proc.exitCode),
+      );
+    const targets = await fetch("http://127.0.0.1:" + port + "/json/list")
+      .then((r) => r.json())
+      .catch(() => []);
+    return targets.some((t) => t.type === "page" && t.url.startsWith(prefix));
+  }, prefix + " target registration");
   await attach();
   return until(() => pages().find((p) => p.url().startsWith(prefix)), prefix);
 }
@@ -383,22 +398,7 @@ async function x11Tools() {
   await api("browser.tabs", { action: "close", tab_id: other.tab_id });
   await shell.keyboard.press("F12");
   await detach();
-  await until(async () => {
-    if (proc.signalCode || proc.exitCode !== null)
-      throw Error(
-        "Browser exited during DevTools startup: " +
-          (proc.signalCode || proc.exitCode),
-      );
-    const targets = await fetch("http://127.0.0.1:" + port + "/json/list")
-      .then((r) => r.json())
-      .catch(() => []);
-    return targets.some((t) => t.url.startsWith("devtools://"));
-  }, "DevTools target registration");
-  await attach();
-  const inspector = await until(
-    () => pages().find((p) => p.url().startsWith("devtools://")),
-    "GC DevTools frontend",
-  );
+  const inspector = await nativeReady("devtools://");
   await inspector.locator("body").waitFor();
   await inspector.screenshot({ path: join(dir, "devtools-before.png") });
   await inspector.getByRole("tab", { name: "Elements", exact: true }).waitFor();
@@ -462,10 +462,7 @@ async function x11Tools() {
     ),
   );
   await manager.screenshot({ path: join(dir, "extension-manager.png") });
-  await api("browser.tabs", {
-    action: "close",
-    tab_id: (await api("state")).active,
-  });
+  await reviewExtensionUpdate({ api, extension, manager, shell, until });
   web = pages().find((p) => p.url() === origin + "/");
   await web.reload();
   await until(

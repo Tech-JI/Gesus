@@ -7,23 +7,27 @@ import { fileURLToPath } from "node:url";
 // this test. The sidebar + explicit native white backgrounds reproduce the
 // mixed light/dark page that a shadow-root-only test misses.
 export async function canvasSiteUI(browser, dir) {
-  const [init, grades, board, css, site, palette] = await Promise.all(
-    [
-      "canvas/canvas.js",
-      "canvas/grades.js",
-      "canvas/dashboard.js",
-      "canvas/canvas.css",
-      "canvas/site.css",
-      "../../../../desktop/src/palette.js",
-    ].map((file) =>
-      readFile(
-        new URL("../../crates/desktop/src/addons/" + file, import.meta.url),
-        "utf8",
+  const [init, grades, board, css, site, palette, archive, firstView] =
+    await Promise.all(
+      [
+        "canvas/canvas.js",
+        "canvas/grades.js",
+        "canvas/dashboard.js",
+        "canvas/canvas.css",
+        "canvas/site.css",
+        "../../../../desktop/src/palette.js",
+        "canvas/archive.js",
+        "first-view.js",
+      ].map((file) =>
+        readFile(
+          new URL("../../crates/desktop/src/addons/" + file, import.meta.url),
+          "utf8",
+        ),
       ),
-    ),
-  );
+    );
   const settings = {
     dashboard: true,
+    archive: true,
     grades: true,
     en: false,
     theme: "system",
@@ -33,7 +37,7 @@ export async function canvasSiteUI(browser, dir) {
     site: true,
   };
   const code = (changes) =>
-    `(${init})(${JSON.stringify({ ...settings, ...changes })},${grades},${board},${JSON.stringify(css)},${palette.replace("export default ", "")},${JSON.stringify(site)})`;
+    `(${init})(${JSON.stringify({ ...settings, ...changes })},${grades},${board},${JSON.stringify(css)},${palette.replace("export default ", "")},${JSON.stringify(site)},${archive})`;
   const ctx = await browser.newContext({
     colorScheme: "dark",
     reducedMotion: "reduce",
@@ -191,6 +195,68 @@ export async function canvasSiteUI(browser, dir) {
     assert.equal(await logo.innerText(), "");
     await main.locator(".grid article").first().waitFor();
     assert.equal((await tasks(main)).length, 5);
+    assert.match(
+      await main.locator(".course-read").innerText(),
+      /Canvas 课程.*UTC\+8/,
+    );
+    assert.match(
+      await main.locator(".week-read").innerText(),
+      /Canvas 计划.*UTC\+8/,
+    );
+    assert.match(
+      await main.locator(".scope").innerText(),
+      /整周统计.*Canvas 4.*本机 1/,
+    );
+    assert.match(await main.locator(".task label small").innerText(), /本机/);
+    assert.match(
+      await main.locator(".result").first().getAttribute("title"),
+      /当前成绩/,
+    );
+    await main.locator(".search input").fill("Discrete");
+    assert.equal(await main.locator(".matches").innerText(), "1 / 6");
+    await main.locator(".search input").fill("missing");
+    assert.equal(await main.locator(".matches").innerText(), "0 / 6");
+    assert(await main.locator(".grid .empty").isVisible());
+    await main.locator(".clear-search").click();
+    assert.equal(await main.locator(".grid article").count(), 6);
+    assert(
+      await main.locator(".search input").evaluate((e) => e.matches(":focus")),
+    );
+    await main.locator("#right-side").evaluate((side) =>
+      side.insertAdjacentHTML(
+        "beforeend",
+        `<ul class="todo-list">
+      <li id="duplicate"><a href="/courses/1/assignments/4">Problem Set 3</a></li>
+      <li id="unique"><a href="/courses/1/assignments/4">Problem Set 3</a><button>Dismiss</button></li></ul>`,
+      ),
+    );
+    assert(await main.locator("#duplicate").isHidden());
+    assert(await main.locator("#unique").isVisible());
+    await main.locator("#right-side-wrapper").evaluate((wrapper) => {
+      const replacement = wrapper.cloneNode(true);
+      replacement.querySelector("#gesus-plan").remove();
+      replacement
+        .querySelector("#duplicate")
+        .removeAttribute("data-gesus-duplicate");
+      wrapper.replaceWith(replacement);
+    });
+    await main.locator("#right-side #gesus-plan .task").first().waitFor();
+    assert(await main.locator("#duplicate").isHidden());
+    await main.locator("#duplicate a").evaluate((a) => {
+      a.textContent += " · due tomorrow";
+    });
+    assert(await main.locator("#duplicate").isVisible());
+    await main.locator("#duplicate a").evaluate((a) => {
+      a.textContent = "Problem Set 3";
+    });
+    assert(await main.locator("#duplicate").isHidden());
+    assert.equal(await main.locator(".ring").innerText(), "20%");
+    await main.locator("[data-filter=done]").click();
+    assert.equal(await main.locator(".ring").innerText(), "20%");
+    assert.equal((await tasks(main)).length, 1);
+    assert(await main.locator("#duplicate").isVisible());
+    await main.locator("[data-filter=all]").click();
+    assert(await main.locator("#duplicate").isHidden());
     assert.equal(await main.locator(".tasks a[href*='invalid']").count(), 0);
     for (const sel of [
       "html",
@@ -230,6 +296,56 @@ export async function canvasSiteUI(browser, dir) {
             .shadowRoot.querySelector(".canvas"),
         ).colorScheme === "dark",
     );
+    assert.equal(await main.locator(".outer-label").count(), 0);
+    await paint(main, { design: { outer_progress: "month" } });
+    await main
+      .locator(".outer-label")
+      .filter({ hasText: "2026-12 · 1 项待确认" })
+      .waitFor();
+    assert.equal((await tasks(main)).length, 5);
+    planner[0].submitted = false;
+    await main.route("**/planner/items?*", (route) => {
+      const q = new URL(route.request().url()).searchParams;
+      if (
+        q.get("start_date") === "2016-01-01" &&
+        q.get("end_date") === "2036-12-31"
+      )
+        return route.fulfill({
+          json: [
+            ...planner,
+            {
+              ...planner[1],
+              plannable_date: "2026-03-15T08:00:00Z",
+              html_url: "/courses/2/quizzes/2",
+            },
+          ],
+        });
+      return route.fallback();
+    });
+    await paint(main, { design: { outer_progress: "all" } });
+    await main
+      .locator(".outer-label")
+      .filter({ hasText: "全部计划 · 2 / 6" })
+      .waitFor();
+    await main.unroute("**/planner/items?*");
+    assert.equal((await tasks(main)).length, 5);
+    await main
+      .locator("#gesus-plan")
+      .screenshot({ path: join(dir, "canvas-double.png") });
+    await main.route("**/planner/items?*", (route) => {
+      const start = new URL(route.request().url()).searchParams.get(
+        "start_date",
+      );
+      return start === "2026-12-01"
+        ? route.fulfill({ status: 403 })
+        : route.fallback();
+    });
+    await paint(main, { design: { outer_progress: "month" } });
+    await main.locator(".outer-label").filter({ hasText: "不可用" }).waitFor();
+    await main.locator(".task").filter({ hasText: "Problem Set 3" }).waitFor();
+    await main.unroute("**/planner/items?*");
+    await paint(main, {});
+    await main.locator(".task").filter({ hasText: "Problem Set 3" }).waitFor();
     const newDesign = {
       accent: "sage",
       cover: "compact",
@@ -243,6 +359,8 @@ export async function canvasSiteUI(browser, dir) {
     assert(!(await main.locator(".search").first().isVisible()));
     assert(!(await main.locator(".due").first().isVisible()));
     assert.equal(await main.locator(".result").count(), 0);
+    assert(await main.locator("#recent_feedback").isHidden());
+    assert(await main.locator(".privacy").isDisabled());
     assert((await main.locator(".day-header").count()) > 0);
     assert.equal(
       await main.locator(".summary").getAttribute("data-progress"),
@@ -262,9 +380,16 @@ export async function canvasSiteUI(browser, dir) {
     await main.locator("#recent_feedback").waitFor();
     await main.locator(".original").click();
     await main.locator("#dashboard").waitFor();
+    assert(await main.locator("#duplicate").isVisible());
     assert(!(await main.locator("#gesus-plan").isVisible()));
     await main.locator(".original").click();
     await main.locator("#gesus-plan").waitFor();
+    await main.clock.fastForward(6 * 60000);
+    assert.match(
+      await main.locator(".course-read.warning").innerText(),
+      /过期/,
+    );
+    assert.match(await main.locator(".week-read.warning").innerText(), /过期/);
     const one = await create("/courses/1");
     assert.deepEqual(await tasks(one), ["Problem Set 3", "Office hours"]);
     await paint(one, { design: { course_plan: false } });
@@ -329,6 +454,10 @@ export async function canvasSiteUI(browser, dir) {
     failed = true;
     await one.locator(".refresh").click();
     await one.locator(".notice").filter({ hasText: "不可用" }).waitFor();
+    assert.match(
+      await one.locator(".week-read.warning").innerText(),
+      /读取失败.*上次成功/,
+    );
     assert.deepEqual(await tasks(one), [
       "Proof by induction",
       "Proof revision",
@@ -336,6 +465,7 @@ export async function canvasSiteUI(browser, dir) {
     failed = false;
     await one.locator(".refresh").click();
     await one.locator(".task").filter({ hasText: "Problem Set 3" }).waitFor();
+    assert.equal(await one.locator(".week-read.warning").count(), 0);
     await one.setViewportSize({ width: 720, height: 900 });
     await one.locator("#content #gesus-plan").waitFor();
     assert.equal(await one.locator("#gesus-plan").count(), 1);
@@ -369,14 +499,174 @@ export async function canvasSiteUI(browser, dir) {
     }
     assert.equal(requests.length, before, "unrelated pages never fetch a plan");
     await courseLayouts(one, dir, paint, bg);
+    await archiveChecks(ctx, origin, dir);
     await paint(main, { site: false });
     assert.equal(await bg(main, "#right-side"), "rgb(255, 255, 255)");
-    await paint(main, { site: false, grades: false, dashboard: false });
+    await paint(main, {
+      site: false,
+      grades: false,
+      dashboard: false,
+      archive: false,
+    });
     assert.equal(await main.locator("#gesus-plan,#gesus-dashboard").count(), 0);
     assert(await main.locator("#dashboard").isVisible());
+    await dashboardPaint(browser, firstView, code, dir);
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
+  }
+}
+
+// Execute only the renderer's first-view script at document creation, then
+// deliver the full adapter separately, as on a slow browser process.
+async function dashboardPaint(browser, firstView, code, dir) {
+  const page = await browser.newPage({
+    colorScheme: "dark",
+    reducedMotion: "reduce",
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.setDefaultTimeout(4000);
+  const origin = "https://oc.sjtu.edu.cn";
+  const url = origin + "/dashboard";
+  const native = page.locator("#dashboard");
+  const original = page.locator(".original");
+  const loading = page.locator(".placeholders");
+  const disable = () =>
+    page.evaluate(
+      code({ dashboard: false, grades: false, site: false, archive: false }),
+    );
+  const color = () =>
+    page
+      .locator("#application")
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let fail = true;
+  try {
+    await page.clock.install({ time: new Date("2026-12-23T08:00:00Z") });
+    await page.addInitScript({ content: `(${firstView})("system")` });
+    await page.route("**/*", async (route) => {
+      const request = route.request(),
+        target = new URL(request.url());
+      assert.equal(target.origin, origin);
+      assert.equal(request.method(), "GET");
+      if (target.pathname.startsWith("/api/")) {
+        if (!target.pathname.endsWith("/courses"))
+          return route.fulfill({ json: [] });
+        await gate;
+        return fail
+          ? route.fulfill({ status: 503 })
+          : route.fulfill({ json: [{ id: 1, name: "Example" }] });
+      }
+      return route.fulfill({
+        contentType: "text/html;charset=utf-8",
+        body: `<!doctype html>
+      <style>html,body,#application,#content{background:white;color:#111}</style>
+      <script>window.ENV={current_user_id:17}</script>
+      <div id="application"><header id="header">Navigation</header>
+      <div class="ic-Dashboard"><main id="content"><div id="dashboard">Native cards</div></main>
+      <aside id="right-side">Original announcements</aside></div>
+      <div class="ic-Dashboard"><form><button>Sign in</button></form></div></div>
+      <script>
+        window.initialStyles = [
+          getComputedStyle(document.querySelector('#application')).backgroundColor,
+          getComputedStyle(document.querySelector('#dashboard')).visibility
+        ];
+      </script>`,
+      });
+    });
+    for (const [scheme, background] of [
+      ["light", "rgb(242, 246, 252)"],
+      ["dark", "rgb(17, 28, 43)"],
+    ]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(url);
+      assert.deepEqual(await page.evaluate(() => window.initialStyles), [
+        background,
+        "hidden",
+      ]);
+      assert.equal(await color(), background);
+      assert(await native.isHidden());
+      for (const selector of ["#header", "#right-side", "form button"])
+        assert(await page.locator(selector).isVisible());
+      await disable();
+      assert(await native.isVisible());
+      assert.equal(await color(), "rgb(255, 255, 255)");
+    }
+    await page.goto(origin + "/courses/1");
+    assert(await native.isVisible());
+    assert.equal(await color(), "rgb(255, 255, 255)");
+    await page.goto(url);
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML("beforeend", '<input type="password">'),
+    );
+    assert(await native.isVisible());
+    assert.equal(await color(), "rgb(255, 255, 255)");
+    await page.evaluate(code());
+    assert(await native.isVisible());
+    assert.equal(await page.locator("#gesus-dashboard").count(), 0);
+    await page.goto(url);
+    await page.clock.fastForward(4100);
+    assert(
+      await native.isVisible(),
+      "Early styles expire if the adapter never arrives",
+    );
+    await page.goto(url);
+    await page.evaluate(() => delete window.ENV);
+    await page.evaluate(code({ site: false }));
+    assert.equal(await color(), "rgb(255, 255, 255)");
+    await page.clock.fastForward(8100);
+    assert(await native.isVisible(), "No account context, no curtain");
+    assert.equal(await page.locator("#gesus-dashboard").count(), 0);
+    await page.goto(url);
+    await page.evaluate(code());
+    await loading.waitFor();
+    assert(await native.isHidden());
+    assert(await original.isVisible());
+    await page.evaluate(() =>
+      document
+        .querySelector("#content")
+        .insertAdjacentHTML(
+          "beforeend",
+          '<div id="DashboardCard_Container">Late skeleton</div>',
+        ),
+    );
+    assert(await page.locator("#DashboardCard_Container").isHidden());
+    await page.clock.fastForward(8200);
+    assert(await native.isHidden(), "Slow course reads keep a single skeleton");
+    assert(await page.locator("#right-side").isVisible());
+    await page.screenshot({ path: join(dir, "canvas-loading.png") });
+    await original.click();
+    await native.waitFor();
+    assert(await loading.isHidden());
+    release();
+    await original.click();
+    await page.locator(".notice").filter({ hasText: "无法读取课程" }).waitFor();
+    assert(await native.isVisible());
+    assert(await loading.isHidden());
+    fail = false;
+    await page.locator(".refresh").click();
+    await page.locator(".grid article").waitFor();
+    assert(await native.isHidden());
+    await original.click();
+    await native.waitFor();
+    assert(await page.locator("#DashboardCard_Container").isVisible());
+    await page.reload();
+    await page.evaluate(code());
+    assert(await native.isVisible(), "Remember explicit original mode");
+    assert(await loading.isHidden());
+    await original.click();
+    await page.locator(".grid article").waitFor();
+    await disable();
+    assert(await native.isVisible());
+    assert.equal(await page.locator("#gesus-dashboard").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    release();
+    await page.close();
   }
 }
 
@@ -607,4 +897,115 @@ async function courseLayouts(page, dir, paint, bg) {
   await shot("canvas-grades-narrow");
   await paint(page, { site: false });
   assert.equal(await bg(page, ".summary td"), "rgb(255, 255, 255)");
+}
+
+async function archiveChecks(ctx, origin, dir) {
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(3500);
+  await page.setViewportSize({ width: 360, height: 680 });
+  let attempts = 0,
+    mode = "ok",
+    downloads = 0;
+  page.on("download", () => downloads++);
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.origin, origin);
+    const p = url.pathname;
+    if (p === "/courses/1/files")
+      return route.fulfill({
+        contentType: "text/html;charset=utf-8",
+        body: '<script>window.ENV={current_user_id:17}</script><main id="content"><a href="/courses/1/files/folder/labs">Labs</a></main>',
+      });
+    if (p.endsWith("/download")) {
+      attempts++;
+      if (mode === "denied") return route.fulfill({ status: 403 });
+      if (mode === "cancel") return route.abort();
+      return route.fulfill({
+        contentType: "application/octet-stream",
+        body: "abc",
+      });
+    }
+    if (p.endsWith("by_path")) return route.fulfill({ json: [{ id: 1 }] });
+    if (p.endsWith("by_path/labs"))
+      return route.fulfill({ json: [{ id: 1 }, { id: 2, name: "labs" }] });
+    if (p.endsWith("/1/folders"))
+      return route.fulfill({ json: [{ id: 2, name: "labs" }] });
+    if (p.endsWith("/2/folders"))
+      return route.fulfill({
+        json: [{ id: mode === "cycle" ? 2 : 3, name: "空" }],
+      });
+    if (p.endsWith("/2/files")) {
+      const second = url.searchParams.has("page");
+      return route.fulfill({
+        headers: second
+          ? {}
+          : { Link: "<" + origin + p + '?page=2>; rel="next"' },
+        json: [
+          {
+            id: second ? 5 : 4,
+            display_name: "../x.txt",
+            size: 3,
+            locked_for_user: mode === "locked",
+            url:
+              mode === "external"
+                ? "https://elsewhere.invalid/files/4/download"
+                : "/files/" + (second ? 5 : 4) + "/download?verifier=test",
+          },
+        ],
+      });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.goto(origin + "/courses/1/files");
+  const course = page.locator("#gesus-archive button"),
+    popup = page.locator("#gesus-pack");
+  const wait = page.waitForEvent("download");
+  await course.click();
+  const result = await wait;
+  await result.saveAs(join(dir, "Canvas-1.zip"));
+  assert.equal(result.suggestedFilename(), "Canvas-1.zip");
+  const bytes = await readFile(join(dir, "Canvas-1.zip"));
+  assert.equal(bytes.readUInt32LE(bytes.length - 22), 0x06054b50);
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 5);
+  let pos = bytes.readUInt32LE(bytes.length - 6);
+  for (const name of [
+    "Canvas-1/",
+    "Canvas-1/labs/",
+    "Canvas-1/labs/空/",
+    "Canvas-1/labs/.._x.txt",
+    "Canvas-1/labs/.._x (2).txt",
+  ]) {
+    assert.equal(bytes.readUInt32LE(pos), 0x02014b50);
+    const end = pos + 46 + bytes.readUInt16LE(pos + 28);
+    assert.equal(bytes.toString("utf8", pos + 46, end), name);
+    if (name.endsWith(".txt"))
+      assert.equal(bytes.readUInt32LE(pos + 16), 0x352441c2);
+    pos = end;
+  }
+  mode = "denied";
+  await page.locator("a").click({ button: "right" });
+  assert.equal(await popup.locator("strong").innerText(), "labs");
+  await page.screenshot({ path: join(dir, "canvas-folder.png") });
+  await popup.getByText("打包此文件夹").click();
+  await popup.getByText(/HTTP 403/).waitFor();
+  await page.screenshot({ path: join(dir, "canvas-folder-error.png") });
+  const before = attempts;
+  for (mode of ["locked", "external"]) {
+    await course.click();
+    await popup.getByText(/请检查权限/).waitFor();
+    assert.equal(attempts, before);
+  }
+  mode = "cycle";
+  await course.click();
+  await popup.getByText(/数据不完整/).waitFor();
+  mode = "cancel";
+  await page.route("**/folders/by_path?*", async (route) => {
+    assert(await course.isDisabled());
+    await popup.getByText("取消").click();
+    await route.abort();
+  });
+  await course.click();
+  await popup.getByText("已取消").waitFor();
+  assert.equal(downloads, 1);
+  await page.close();
 }

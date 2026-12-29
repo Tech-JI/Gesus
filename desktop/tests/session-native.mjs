@@ -418,6 +418,28 @@ try {
   assert.equal((await api("state")).tabs.length, 1);
   const consent = shell.locator("#campus-consent");
   await consent.waitFor();
+  await shell.emulateMedia({ forcedColors: "active" });
+  const consentTree = await consent.ariaSnapshot();
+  assert.match(
+    consentTree,
+    /dialog "(校园服务与隐私|Campus services and privacy)/i,
+  );
+  assert.match(consentTree, /checkbox/);
+  assert(
+    await consent
+      .locator('[value="cancel"]')
+      .evaluate((el) => el.matches(":focus")),
+  );
+  await shell.keyboard.press("Shift+Tab");
+  assert(
+    await consent
+      .locator("#consent-check")
+      .evaluate((el) => el.matches(":focus-visible")),
+  );
+  await shell.keyboard.press("Space");
+  assert(await consent.locator('[value="allow"]').isEnabled());
+  await shell.keyboard.press("Space");
+  await shell.emulateMedia({ forcedColors: "none" });
   assert(await consent.locator('[value="allow"]').isDisabled());
   assert.equal(profileReads, 0);
   await assert.rejects(api("auth.open"), /consent_required/);
@@ -440,6 +462,19 @@ try {
   await shell.locator("#campus-consent").waitFor({ state: "detached" });
 
   let cancelled = await loginView();
+  // A renderer exit must leave a usable retry action without replacing the
+  // account or replaying a login request.
+  const session = await cancelled.context().newCDPSession(cancelled);
+  const crashed = cancelled.waitForEvent("crash", { timeout: 5000 });
+  void session.send("Page.crash").catch(() => {});
+  await crashed;
+  await shell
+    .locator('#campus-login [role="alert"]')
+    .waitFor({ timeout: 5000 });
+  assert.equal((await api("debug.window")).auxiliary.at(-1).visible, false);
+  await physicalClick(shell, '[data-action="restart-login"]');
+  await until(() => cancelled.isClosed(), "discard crashed login");
+  cancelled = await loginView();
   if (process.platform === "darwin") {
     await cancelled.evaluate(() => {
       document.cookie = "old_attempt=1; path=/";
@@ -626,6 +661,48 @@ try {
     });
   } else {
     await api("browser.tabs", { action: "close", tab_id: created.tab_id });
+    await api("browser.navigate", {
+      tab_id: (await api("state")).active,
+      url: "gc://settings/privacy",
+    });
+    const manage = shell.locator("[data-action=campus-privacy]");
+    await manage.click();
+    const dialog = shell.locator("#campus-consent");
+    await dialog.waitFor();
+    assert.match(await dialog.ariaSnapshot(), /当前已授权|Currently enabled/);
+    await shell.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert(await manage.evaluate((el) => el.matches(":focus")));
+    assert.equal((await api("state")).prefs.campus_consent, true);
+    await manage.click();
+    await dialog.waitFor();
+    assert.equal(
+      await dialog.locator("#consent-check, [value=allow]").count(),
+      0,
+    );
+    assert.match(
+      await dialog.locator("header").innerText(),
+      /当前已授权|Currently enabled/,
+    );
+    await dialog.locator(".campus-scope summary").click();
+    assert.match(await dialog.innerText(), /degree.gc.sjtu.edu.cn/);
+    await dialog.locator("#clear-sync").check();
+    await dialog.locator("[value=cancel]").click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal((await api("state")).prefs.campus_consent, true);
+    await stat(join(profile, "canvas-cache.json"));
+    await manage.click();
+    await dialog.locator("[value=decline]").click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal((await api("state")).prefs.campus_consent, false);
+    for (const file of ["campus-credentials.json", "canvas-cache.json"])
+      await stat(join(profile, file));
+    await manage.click();
+    await dialog.locator("#clear-sync").check();
+    await dialog.locator("[value=decline]").click();
+    await dialog.waitFor({ state: "detached" });
+    for (const file of ["campus-credentials.json", "canvas-cache.json"])
+      await assert.rejects(stat(join(profile, file)), { code: "ENOENT" });
     await stop();
   }
   assert.deepEqual(errors, []);

@@ -126,6 +126,10 @@ button:disabled {
   outline-offset: 2px;
   z-index: 5;
 }
+nav button:focus-visible,
+.scroll button:focus-visible {
+  outline-offset: -3px;
+}
 input::placeholder,
 textarea::placeholder {
   color: var(--muted);
@@ -151,20 +155,47 @@ header {
   background: var(--card);
   border-bottom: 1px solid var(--line);
 }
+#snapshot:not(:empty) {
+  font-size: 13px;
+  color: var(--muted);
+  padding-bottom: 8px;
+}
+#snapshot.warning,
+#noSlot,
+#hours.warning {
+  color: var(--amber);
+  font-weight: 650;
+}
+#noSlot {
+  background: color-mix(in srgb, var(--amber) 8%, var(--card));
+  padding: 10px 17px;
+}
+#matches:not(:empty) {
+  font-size: 13px;
+  color: var(--muted);
+}
+#matches:empty {
+  display: none;
+}
 .bar {
   height: 62px;
   gap: 0;
 }
 h1 {
   font-size: 19px;
-  letter-spacing: 0.02em;
-  gap: 10px;
-  font-weight: 680;
+  gap: 9px;
+  font-weight: 650;
+}
+h1 svg {
+  color: var(--accent);
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.9;
 }
 nav {
   align-self: stretch;
-  margin-left: 42px;
-  gap: 12px;
+  margin-left: clamp(22px, 3vw, 42px);
+  gap: 8px;
 }
 nav button {
   font-size: 14px;
@@ -176,7 +207,7 @@ nav button {
   height: 100%;
 }
 nav [aria-pressed="true"] {
-  font-weight: 680;
+  font-weight: 650;
   color: var(--accent);
 }
 nav [aria-pressed="true"]::after {
@@ -207,8 +238,8 @@ nav [aria-pressed="true"]::after {
   height: 22px;
 }
 .month strong {
-  font-size: 18px;
-  letter-spacing: -0.02em;
+  font-size: 17px;
+  font-weight: 650;
 }
 #today {
   min-height: 29px;
@@ -420,7 +451,7 @@ nav [aria-pressed="true"]::after {
   border-bottom: 2px solid var(--accent);
 }
 .resource {
-  height: var(--step);
+  min-height: var(--step);
 }
 .resource:hover {
   background: var(--faint);
@@ -459,18 +490,18 @@ nav [aria-pressed="true"]::after {
 .name strong,
 .name small {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .name em {
   flex: none;
 }
 .name strong {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 620;
 }
 .name small {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--muted);
   margin-top: 2px;
 }
@@ -500,6 +531,9 @@ em {
   gap: 7px;
   flex: auto;
   padding: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .group > span svg {
   color: var(--accent);
@@ -513,11 +547,11 @@ em {
   padding-left: 19px;
 }
 .track {
-  height: 100%;
+  align-self: stretch;
   cursor: crosshair;
   user-select: none;
   touch-action: pan-y;
-  background: linear-gradient(to right, var(--line) 1px, transparent 1px)
+  background: linear-gradient(to right, var(--edge) 1px, transparent 1px)
     left/7.142857% 100%;
   box-shadow: 1px 0 0 var(--line);
 }
@@ -643,7 +677,7 @@ em {
     display: none;
   }
   .block.selected::before {
-    content: "已选";
+    content: attr(data-label);
     display: block;
     position: static;
     background: none;
@@ -999,9 +1033,6 @@ textarea {
   #days button {
     gap: 5px;
   }
-  .name strong {
-    font-size: 13px;
-  }
   .week {
     gap: 6px;
   }
@@ -1059,7 +1090,7 @@ textarea {
   }
   #days {
     grid-area: 2 / 1 / 3 / -1;
-    gap: 2px;
+    gap: 4px;
   }
   #days button {
     flex-direction: column;
@@ -1105,6 +1136,7 @@ textarea {
   }
   .mobile {
     display: flex;
+    flex: none;
     min-height: 30px;
     gap: 3px;
     font-size: 12px;
@@ -1117,7 +1149,7 @@ textarea {
     width: 14px;
   }
   .resource {
-    height: 60px;
+    min-height: 60px;
   }
   #float {
     display: flex;
@@ -1280,11 +1312,11 @@ textarea {
   border-radius: var(--action-radius);
 }
 :host([aria-busy="true"]) .workspace {
-  opacity: 0.5;
+  opacity: 0.7;
   pointer-events: none;
 }
 :host([data-compact]) .resource {
-  height: 46px;
+  min-height: 46px;
 }
 #frequent,
 #labInfo {
@@ -1355,5 +1387,39 @@ textarea {
   nav button {
     padding-inline: 3px;
     font-size: 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  button,
+  input,
+  select,
+  .track,
+  .block {
+    border: 1px solid ButtonText;
+  }
+  .block.busy,
+  .block.own,
+  .block.invited {
+    border: 3px double CanvasText;
+  }
+  .block.pending,
+  .window.occupied {
+    border: 2px dashed CanvasText;
+  }
+  .block.selected,
+  button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+    text-decoration: underline;
+    font-weight: bold;
+  }
+  button:disabled {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: 0;
   }
 }

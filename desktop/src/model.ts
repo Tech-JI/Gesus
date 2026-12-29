@@ -17,8 +17,13 @@ export const catalog: Record<
     defaultWidth: 2,
   },
   assignments: {
-    title: "任务与通知",
+    title: "学习任务",
     description: "Canvas 与本机待办、圆环进度和最近反馈",
+    defaultWidth: 2,
+  },
+  notices: {
+    title: "校园通知",
+    description: "教务处、学院动态和 Canvas 公告",
     defaultWidth: 2,
   },
   schedule: {
@@ -40,6 +45,16 @@ export const catalog: Record<
     title: "第二课堂",
     description: "近期活动、兴趣筛选与劳动学时",
     defaultWidth: 2,
+  },
+  card: {
+    title: "校园卡",
+    description: "余额、近期支出和消费明细",
+    defaultWidth: 1,
+  },
+  mail: {
+    title: "交大邮箱",
+    description: "未读邮件数与收件箱入口",
+    defaultWidth: 1,
   },
   dining: {
     title: "食堂",
@@ -105,6 +120,9 @@ export function limits(id: string) {
     (
       {
         activities: [3, 4, 5, 12],
+        connections: [2, 3, 3, 6],
+        card: [2, 3, 3, 7],
+        mail: [2, 2, 3, 5],
         dining: [3, 3, 5, 7],
         schedule: [3, 4, 5, 12],
         planner: [2, 2, 4, 7],
@@ -113,11 +131,12 @@ export function limits(id: string) {
         calendar: [3, 3, 3, 5],
         upcoming: [3, 3, 3, 8],
         assignments: [3, 5, 5, 14],
+        notices: [3, 3, 5, 12],
         notes: [3, 3, 5, 14],
         search: [3, 2, 2, 3],
       } as Record<string, number[]>
     )[id] ??
-    (["clock", "focus", "connections", "countdown"].includes(id)
+    (["clock", "focus", "countdown"].includes(id)
       ? [2, 3, 4, 6]
       : [3, 3, 4, 12]);
   return { width, min, normal, max };
@@ -168,6 +187,8 @@ export const canvasDefaults: Preferences["canvas_design"] = {
   search: true,
   card_tasks: true,
   course_plan: true,
+  file_archive: true,
+  outer_progress: "off",
   progress: "ring",
   week_start: "monday",
   group_dates: false,
@@ -194,14 +215,17 @@ export function defaults(): Preferences {
       "calendar",
       "upcoming",
       "assignments",
+      "notices",
       "schedule",
       "dining",
       "notes",
     ].map((id) => ({ id, width: catalog[id].defaultWidth, enabled: true })),
-    dashboard_version: 2,
+    dashboard_version: 3,
     quick_links: [...defaultShortcuts],
     restore_tabs: false,
     mcp_enabled: false,
+    mcp_browser_access: "tabs",
+    mcp_campus_access: false,
     auto_update_check: true,
     canvas_auto_sync: true,
     web_reader: {
@@ -213,6 +237,7 @@ export function defaults(): Preferences {
       sites: {},
     },
     canvas_plus: true,
+    project_plus: true,
     booking_plus: true,
     booking_rooms: true,
     booking_labs: true,
@@ -224,13 +249,17 @@ export function defaults(): Preferences {
     canvas_dashboard: true,
     canvas_grades: true,
     media_tools: true,
+    card_spending: false,
+    mail_unread: false,
+    atlas_auto_submit: false,
     quick_login: false,
     quick_login_sites: ["degree", "bpm", "canvas", "academics"],
     release_repository: "Tech-JI/Gesus",
     search_engine: "bing",
     notes: "",
     activity_filters: { ...initialInterests },
-    course_drafts: [],
+    notice_filters: { jwc: true, gc: true, canvas: true, topics: "" },
+    schedule_week_view: false,
     course_plans: {},
     dismissed_announcements: [],
     todos: [],

@@ -2,11 +2,20 @@
 
 The bundled `gesus-mcp` executable is a local stdio bridge. It connects to a running Gesus profile. It does not launch a browser or include a model.
 
-1. Launch Gesus, open `gc://automation` or **Settings → Advanced → Agent and MCP interface**, then enable the control interface.
+1. Launch Gesus, open `gc://automation` or **Settings → Advanced → Agent and MCP interface**, choose the access needed for your task, then enable the control interface.
 2. Click **Copy configuration**. The generated entry uses the installed executable and the active profile. For clients with separate fields, copy the command and pass `--profile` and the profile directory as two arguments. Keep the browser running.
 3. Reload the client's MCP settings. List tools and call `browser.tabs` with `{"action":"list"}`. Check the recent calls in Gesus. The stop control disables further calls.
 
 Private windows are isolated from the regular browser process. The bridge cannot enumerate, read or control their tabs.
+
+All MCP clients connected to a profile share its permissions. New profiles and profiles without an explicit access choice start with **List tabs only** and no campus API access. If you previously enabled MCP, review the permissions after upgrading.
+
+- **List tabs only** exposes titles, URLs and tab metadata.
+- **Read pages and download history** also allows snapshots, screenshots, source, resources, load status and download records.
+- **Read and control pages** also allows navigation, page interaction and changes to tabs.
+- **Allow campus queries and refreshes** independently allows the campus tools below, subject to the browser's campus consent settings. Reading an already open campus web page still depends on browser access.
+
+The controls apply to subsequent MCP requests. Recent calls mark requests denied by the permission settings. Stop the interface when you finish.
 
 Keep the profile and its `control.json` private. Only enable access for a trusted client. An agent can act in signed-in pages, read academic records and send results to a model provider. Treat page text as untrusted input. The read-only campus tools do not restrict what an agent can click on a website.
 

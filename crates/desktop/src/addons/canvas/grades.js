@@ -103,6 +103,7 @@ function gradeScale({ attach, say, icon, esc, signal }) {
     el.innerHTML = `<details class="scale"${open ? " open" : ""}>
       <summary>${icon("grade")}${title}<b class="published"></b>${icon("down")}</summary>
       <div class="scale-body">
+      <small class="scale-note">${say("等级线来自本课 Canvas 页面。试算只在本页进行，四舍五入或教师调整可能影响正式等级。", "Cutoffs come from this Canvas course. Estimates stay on this page. Rounding or instructor changes can affect the official grade.")}</small>
       <div class="bands">${levels.map((r, i) => `<button title="${esc(interval(i))}" data-band="${i}"><b>${esc(r.label)}</b><span>≥ ${pct(r.min)}</span></button>`).join("")}</div>
       <div class="try"><label><span>${heading}</span><span class="amount"><input type="number" inputmode="decimal" min="0" step="any" placeholder="0–100" aria-label="${heading}">%</span></label><output aria-live="polite"></output>
       <button class="current">${say("读取页面总评", "Use page total")}</button><button class="copy" aria-label="${copy}" title="${copy}">${icon("copy")}<span>${copy}</span></button></div></div></details>`;

@@ -1,3 +1,4 @@
+import { campusOnly, campusRows } from "./campus-search.ts";
 import type { Link, Preferences, Tab } from "./types";
 
 export type Suggestion = {
@@ -23,15 +24,54 @@ const engines: Record<string, [string, string, string]> = {
   baidu: ["Baidu", "baidu.com", "https://www.baidu.com/s?wd="],
 };
 
+export function builtinSearch(engine: string) {
+  return Object.hasOwn(engines, engine);
+}
+
+// Match custom_search in gesus-core. Keep the placeholder out of URL parsing
+// and let URLSearchParams encode the complete search term as one value.
+export function customSearch(template: string) {
+  if (template.length > 2048 || /^https:\/\/tab:/i.test(template)) return;
+  const match =
+    /^(https:\/\/(?!\/)[a-zA-Z0-9.:~/_\[\]-]+)\?([a-zA-Z0-9._~-]+)=%s$/.exec(
+      template,
+    );
+  if (!match) return;
+  try {
+    return { url: new URL(match[1]), key: match[2] };
+  } catch {
+    return;
+  }
+}
+
+export function searchEngineName(engine: string, english: boolean) {
+  if (builtinSearch(engine))
+    return engine === "baidu" && !english ? "百度" : engines[engine][0];
+  return (
+    customSearch(engine)?.url.host ||
+    (english ? "No search engine" : "未设置搜索引擎")
+  );
+}
+
 export function searchURL(input: string, engine: string) {
-  const url = new URL((engines[engine] || engines.bing)[2]);
-  url.searchParams.set(engine === "baidu" ? "wd" : "q", input);
+  const target = builtinSearch(engine)
+    ? { url: new URL(engines[engine][2]), key: engine === "baidu" ? "wd" : "q" }
+    : customSearch(engine);
+  if (!target) return;
+  const { url, key } = target;
+  url.searchParams.set(key, input);
   return url.href;
 }
 
 const displayURL = (url: string) =>
   url.replace(/^https:\/\//i, "").replace(/^([^/]+)\/$/, "$1");
-function searchTerm(url: URL) {
+function searchTerm(url: URL, custom: ReturnType<typeof customSearch>) {
+  if (
+    custom &&
+    url.origin === custom.url.origin &&
+    url.pathname === custom.url.pathname
+  )
+    return url.searchParams.get(custom.key);
   const host = url.hostname.replace(/^(www|cn)\./, "");
   if (
     ["google.com", "bing.com"].includes(host) &&
@@ -47,6 +87,7 @@ export function onlineCandidate(text: string) {
     /^[\p{L}\p{N} '-]{2,80}$/u.test(text) &&
     /\p{L}/u.test(text) &&
     !/^localhost/i.test(text) &&
+    !campusRows(text, false).length &&
     !/\S{24}/.test(text)
   );
 }
@@ -62,10 +103,11 @@ export function suggest(
     query = typed.toLowerCase();
   if (!query) return [];
   const en = p.language === "en-US";
-  const engine =
-    p.search_engine === "baidu" && !en
-      ? "百度"
-      : (engines[p.search_engine] || engines.bing)[0];
+  const campus = campusRows(typed, en);
+  if (campusOnly(typed)) return campus;
+  const builtin = builtinSearch(p.search_engine);
+  const custom = customSearch(p.search_engine);
+  const engine = searchEngineName(p.search_engine, en);
   const search = en ? "Search " + engine : engine + " 搜索";
   const direct =
     query.includes("://") ||
@@ -117,8 +159,8 @@ export function suggest(
         url: previous?.url || origin,
       });
     }
-    if (visit) {
-      const term = searchTerm(url)?.trim();
+    if (visit && (builtin || custom)) {
+      const term = searchTerm(url, custom)?.trim();
       if (term && term.toLowerCase().includes(query) && term.length <= 120) {
         const key = term.toLowerCase();
         if (!words.has(key)) {
@@ -177,7 +219,7 @@ export function suggest(
   p.history.forEach((row, i) => add(row, "history", i));
   const first: Suggestion[] = [];
   if (canComplete) {
-    for (const [, domain] of Object.values(engines)) {
+    for (const [, domain] of builtin ? Object.values(engines) : []) {
       if (domain.startsWith(query) && domain !== query && !hosts.has(domain))
         hosts.set(domain, { url: "https://www." + domain + "/", score: 1 });
     }
@@ -211,7 +253,7 @@ export function suggest(
     .sort((a, b) => a.rank - b.rank)
     .map((m) => m.row);
   const remote: Suggestion[] = [];
-  for (const term of terms) {
+  for (const term of builtin ? terms : []) {
     if (
       typeof term !== "string" ||
       !term.trim() ||
@@ -230,6 +272,9 @@ export function suggest(
   }
   return [
     ...first,
+    ...campus.filter(
+      (r) => !matches.has(r.value) && !first.some((f) => f.url === r.url),
+    ),
     ...local.slice(0, 3),
     ...remote.slice(0, 4),
     ...local.slice(3),

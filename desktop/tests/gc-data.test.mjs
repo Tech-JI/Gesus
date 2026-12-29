@@ -5,6 +5,8 @@ import {
   parseCalendar,
   parsePreview,
   atlasTarget,
+  courseCatalog,
+  courseFacts,
 } from "../src/gc-data.ts";
 const meeting = {
   termId: "term",
@@ -97,4 +99,37 @@ test("partial matches do not select Atlas IDs, exact unique matches do", () => {
       atlasTarget("AI1201", r),
       "https://atlas.gcers.org/courses?code=AI1201",
     );
+});
+
+test("course references use only complete, unambiguous exact matches", () => {
+  const catalog = [{ code: "MATH1560J", id: 232 }];
+  const body = {
+    count: 1,
+    next: false,
+    results: [
+      {
+        course_code: "MATH1560J",
+        id: 218,
+        last_offered: "25FA",
+        review_count: 17,
+      },
+    ],
+  };
+  assert.deepEqual(courseFacts("math1560j", body, catalog), {
+    directory: courseCatalog + "course-info/?id=232",
+    reviews: 17,
+    offered: "25FA",
+  });
+  assert.deepEqual(courseFacts("MATH1560", body, catalog), {
+    directory: courseCatalog,
+    reviews: null,
+    offered: "",
+  });
+  assert.deepEqual(
+    courseFacts("MATH1560J", { ...body, next: true }, [
+      ...catalog,
+      { code: "MATH1560J", id: 99 },
+    ]),
+    { directory: courseCatalog, reviews: null, offered: "" },
+  );
 });

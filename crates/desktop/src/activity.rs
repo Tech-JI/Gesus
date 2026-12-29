@@ -116,7 +116,7 @@ impl Portal {
             };
             for x in v["data"].as_array().unwrap().iter().rev() {
                 if let Some(id) = number(&x["id"]) {
-                    items.push(json!({"id":id,"name":x["name"],"sponsor":x["sponsor"],"place":x["address"],"time":x["activity_time"],"window":x["registration_time"],"capacity":x["person_num"],"taken":x["signed_up_num"]}));
+                    items.push(json!({"id":id.to_string(),"name":x["name"],"sponsor":x["sponsor"],"place":x["address"],"time":x["activity_time"],"window":x["registration_time"],"capacity":x["person_num"],"taken":x["signed_up_num"]}));
                 }
             }
         }

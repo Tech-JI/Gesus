@@ -14,7 +14,8 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const { strokes, leaves, dust } = geometry;
   let paused = manual ?? reduced.matches,
-    visible = false,
+    // Paint a paused canvas on first resize. Start animation only once in view.
+    visible = paused,
     frame = 0,
     tick = 0,
     last = 0;
@@ -47,7 +48,7 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   }
   label();
   function request() {
-    if (visible && !frame && (dirty || !paused))
+    if (!signal.aborted && visible && !frame && (dirty || !paused))
       frame = requestAnimationFrame(draw);
   }
   function resize() {
@@ -68,7 +69,7 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   }
   function draw(time: number) {
     frame = 0;
-    if (!visible || !width || !height) return;
+    if (signal.aborted || !visible || !width || !height) return;
     const w = Math.round(width * ratio),
       h = Math.round(height * ratio);
     if (
@@ -184,16 +185,24 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   }
   content.addEventListener("scroll", scroll, { passive: true, signal });
   scroll();
-  canvas.addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "mouse" || paused) return;
-    hover = (e.offsetX / width) * 2 - 1;
-    tilt = (e.offsetY / height) * 2 - 1;
-    request();
-  });
-  canvas.addEventListener("pointerleave", () => {
-    hover = tilt = 0;
-    request();
-  });
+  canvas.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerType !== "mouse" || paused) return;
+      hover = (e.offsetX / width) * 2 - 1;
+      tilt = (e.offsetY / height) * 2 - 1;
+      request();
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    "pointerleave",
+    () => {
+      hover = tilt = 0;
+      request();
+    },
+    { signal },
+  );
   function pause(value: boolean) {
     paused = value;
     label();
@@ -201,7 +210,7 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
     request();
   }
 
-  button.onclick = () => pause((manual = !paused));
+  button.addEventListener("click", () => pause((manual = !paused)), { signal });
   reduced.addEventListener(
     "change",
     () => {

@@ -224,7 +224,7 @@
 }
 .cp-gauge {
   font-weight: 600;
-  color: var(--cp-green);
+  color: var(--cp-accent);
   display: grid;
   place-items: center;
   width: 54px;
@@ -232,7 +232,7 @@
   border-radius: 50%;
   background:
     radial-gradient(closest-side, var(--cp-bg) 77%, transparent 79%),
-    conic-gradient(var(--cp-green) 50%, var(--cp-edge) 50%);
+    conic-gradient(var(--cp-accent) 50%, var(--cp-edge) 50%);
 }
 .cp-task {
   margin: 7px 0;
@@ -316,4 +316,52 @@
   .canvas-swatches {
     grid-template-columns: 1fr 1fr;
   }
+}
+.canvas-preview[data-progress="ring"] .cp-gauge.double {
+  position: relative;
+  margin: 8px;
+}
+.canvas-preview[data-progress="ring"] .cp-gauge.double::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: conic-gradient(var(--cp-green) 37.5%, var(--cp-edge) 0);
+  mask: radial-gradient(closest-side, transparent 85%, #000 88%);
+}
+
+#canvas-options .micro {
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 6px 0 12px;
+}
+.canvas-preview[data-progress="ring"] .cp-plan:has(.double) small {
+  color: var(--cp-accent);
+  margin-top: 3px;
+}
+.canvas-preview[data-progress="ring"] .cp-plan:has(.double) small:last-child {
+  color: var(--cp-green);
+}
+.canvas-preview[data-progress="ring"] .cp-plan:has(.double) small::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin: 0 6px 2px 0;
+  background: currentColor;
+}
+.canvas-preview[data-cover="course"] .cp-card .cp-cover {
+  background:
+    linear-gradient(142deg, transparent 48%, #184758 49% 69%, transparent 70%) 0
+      100% / 100% 60% no-repeat,
+    linear-gradient(32deg, #41767c 40%, transparent 41%) 0 100% / 100% 70%
+      no-repeat,
+    radial-gradient(circle at 62% 35%, #fee09d 0 9%, transparent 10%),
+    linear-gradient(170deg, #7eafd3, #cfe5ed);
+}
+.canvas-preview[data-cover="course"] .cp-card:last-child .cp-cover {
+  background:
+    repeating-linear-gradient(122deg, #18284c55 0 8%, transparent 9% 13%),
+    linear-gradient(55deg, #485889, #ae97bc);
 }

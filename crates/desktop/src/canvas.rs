@@ -74,29 +74,74 @@ impl LoginPage {
 }
 
 impl CanvasAdapter {
+    // A disk snapshot and a worker reply must meet the same contract. Older
+    // snapshots can lack the optional feedback and announcement sections.
+    pub fn accepts(&self, data: &Value) -> bool {
+        use cookie::time::{
+            format_description::well_known::{Iso8601, Rfc3339},
+            Date, OffsetDateTime,
+        };
+
+        let row = |v: &Value| {
+            v["id"].as_str().is_some_and(|s| !s.trim().is_empty()) && v["title"].is_string()
+        };
+        data["user_id"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+            && data["user_id"] == self.source["user_id"]
+            && data["events"].as_array().is_some_and(|events| {
+                events.iter().all(|event| {
+                    row(event)
+                        && ["start", "end"].iter().all(|key| {
+                            event[*key].as_str().is_some_and(|date| {
+                                if event["all_day"] == true {
+                                    Date::parse(date, &Iso8601::DATE).is_ok()
+                                } else {
+                                    OffsetDateTime::parse(date, &Rfc3339).is_ok()
+                                }
+                            })
+                        })
+                })
+            })
+            && data["assignments"]
+                .as_array()
+                .is_some_and(|tasks| tasks.iter().all(row))
+            && ["announcements", "feedback"].iter().all(|key| {
+                data.get(*key)
+                    .is_none_or(|value| value.as_array().is_some_and(|items| items.iter().all(row)))
+            })
+    }
     pub fn load(profile: &std::path::Path, enabled: bool) -> Self {
         let path = profile.join("canvas-cache.json");
-        let saved: Value = enabled
+        let mut saved: Value = enabled
             .then(|| fs::read(&path).ok())
             .flatten()
             .and_then(|v| serde_json::from_slice(&v).ok())
             .unwrap_or(json!({}));
-        Self {
-            source: saved["source"].clone(),
-            data: saved["data"].clone(),
-            status: if saved["data"].is_null() {
-                "not_connected"
-            } else {
-                "cached"
-            }
-            .into(),
+        let mut adapter = Self {
+            source: saved.get_mut("source").map(Value::take).unwrap_or_default(),
+            data: Value::Null,
+            status: "not_connected".into(),
             message: String::new(),
             revision: 1,
             receiver: None,
             attempted: None,
             retry: None,
             path,
+        };
+        if adapter.accepts(&saved["data"]) {
+            adapter.data = saved["data"].take();
+            adapter.status = "cached".into();
+        } else if !saved["data"].is_null() {
+            adapter.source = Value::Null;
         }
+        adapter
+    }
+    pub fn reload(&mut self, profile: &std::path::Path, enabled: bool) {
+        // A worker may still be normalizing the previous consent period.
+        let revision = self.revision + 1;
+        *self = Self::load(profile, enabled);
+        self.revision = revision;
     }
     pub fn meta(&self) -> Value {
         json!({"status":self.status,"message":self.message,"revision":self.revision,"subscribed":self.source["feed_url"].is_string(),"ics_updated_at":self.source["ics_updated_at"],"api_updated_at":self.source["api_updated_at"],"warnings":self.source["warnings"],"range":self.source["range"]})
@@ -242,6 +287,47 @@ impl CanvasAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restored_cache_requires_matching_identity_and_renderable_rows() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("canvas-cache.json");
+        let data = json!({"user_id":"fixture-a","events":[],"assignments":[]});
+        let saved = json!({"source":{"user_id":"fixture-a"},"data":data});
+        fs::write(&path, saved.to_string()).unwrap();
+        let mut adapter = CanvasAdapter::load(folder.path(), true);
+        assert_eq!(adapter.data, data);
+        adapter.revision = 10;
+        adapter.reload(folder.path(), false);
+        assert!(adapter.data.is_null());
+        assert_eq!(adapter.revision, 11);
+        adapter.reload(folder.path(), true);
+        assert_eq!(adapter.revision, 12);
+        assert_eq!(adapter.data, data);
+        for (field, value) in [
+            ("user_id", json!("fixture-b")),
+            ("user_id", Value::Null),
+            ("events", json!([{"id":"event","title":"Missing time"}])),
+            (
+                "events",
+                json!([{"id":"event","title":"Bad time","start":"invalid","end":"invalid"}]),
+            ),
+            ("events", Value::Null),
+            ("assignments", json!([null])),
+            ("announcements", json!({})),
+            ("feedback", json!([false])),
+        ] {
+            let mut invalid = saved.clone();
+            invalid["data"][field] = value;
+            let encoded = invalid.to_string();
+            fs::write(&path, &encoded).unwrap();
+            let adapter = CanvasAdapter::load(folder.path(), true);
+            assert!(adapter.data.is_null(), "accepted invalid {field}");
+            assert_ne!(adapter.status, "cached");
+            assert_eq!(fs::read_to_string(&path).unwrap(), encoded);
+        }
+        fs::write(&path, r#"{"source":{"user_id":"fixture-a"},"data":"#).unwrap();
+        assert!(CanvasAdapter::load(folder.path(), true).data.is_null());
+    }
     #[test]
     fn only_a_completed_canvas_navigation_can_start_sync() {
         let callback = format!("{}/login/oauth2/callback", origin());

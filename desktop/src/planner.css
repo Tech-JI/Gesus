@@ -43,14 +43,14 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   gap: 9px;
   min-width: 0;
   width: 100%;
-  font-size: 12px;
+  font-size: 13px;
 }
 .cp-empty {
   flex: 1;
   justify-content: center;
   padding: 4px 10px;
+  color: var(--muted);
   border-radius: 9px;
-  background: var(--surface);
   line-height: 1.5;
 }
 .cp-empty span {
@@ -67,9 +67,13 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   font-weight: 600;
 }
 .cp-entry small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   flex: none;
+}
+.cp-entry .cp-source {
+  line-height: 1.4;
+  padding-inline: 4px;
 }
 .cp-receipts {
   width: 100%;
@@ -172,7 +176,34 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   flex-wrap: wrap;
 }
 .cp-toolbar {
-  margin-bottom: 15px;
+  margin-bottom: 6px;
+}
+.cp-boundary {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.cp-boundary button {
+  padding: 1px 4px;
+  min-height: 26px;
+}
+.cp-search {
+  display: flex;
+  gap: 6px;
+}
+.cp-search input {
+  flex: 1;
+}
+.cp-hint {
+  padding: 4px 8px 8px;
+}
+.cp-block:focus-visible {
+  outline: 2px solid currentColor;
+  z-index: 1;
 }
 .cp-toolbar select {
   max-width: min(100%, 425px);
@@ -203,7 +234,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   display: grid;
   grid-template-columns: minmax(0, 1.56fr) minmax(342px, 1fr);
   border-block: 1px solid var(--edge);
-  height: clamp(315px, calc(94vh - 218px), 720px);
+  height: clamp(315px, calc(94vh - 270px), 720px);
 }
 .cp-week,
 .cp-browser {
@@ -263,8 +294,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   scrollbar-width: thin;
 }
 .cp-grid {
-  min-width: calc(50px + var(--count) * 72px);
-  height: max(100%, calc(45px + var(--periods) * 51px));
+  height: max(100%, calc(45px + var(--periods) * 59px));
   display: flex;
   flex-direction: column;
   font-variant-numeric: tabular-nums;
@@ -272,7 +302,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
 .cp-dates,
 .cp-times {
   display: grid;
-  grid-template-columns: 48px repeat(var(--count), minmax(0, 1fr));
+  grid-template-columns: 48px var(--days);
 }
 .cp-dates {
   background: var(--card);
@@ -292,7 +322,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   position: absolute;
   left: 0;
   width: 100%;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 0;
   color: var(--muted);
   border-top: 1px dashed var(--edge);
@@ -332,8 +362,12 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.cp-block small {
-  font-size: 11px;
+.cp-block.long small {
+  white-space: normal;
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .cp-block.existing {
   background: color-mix(in srgb, var(--muted) 10%, var(--card));
@@ -349,15 +383,14 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   border: 1px dashed currentColor;
 }
 .cp-block.overlap {
+  padding-inline: 1px;
+  border-inline-start: 2px solid var(--problem);
   color: var(--problem);
   background: repeating-linear-gradient(
     135deg,
     color-mix(in srgb, var(--problem) 9%, var(--card)) 0 5px,
     color-mix(in srgb, var(--problem) 17%, var(--card)) 5px 8px
   );
-}
-.cp-block.overlap b {
-  font-size: 11px;
 }
 .cp-panel .cp-warning {
   color: var(--problem);
@@ -384,17 +417,11 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   font-size: 12px;
 }
 .cp-group {
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  background: var(--card);
-  margin-bottom: 9px;
-}
-.cp-group.cp-expanded {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--edge));
+  border-bottom: 1px solid var(--edge);
 }
 .cp-expanded .cp-head {
   background: color-mix(in srgb, var(--soft) 65%, var(--card));
-  border-radius: 11px 11px 0 0;
+  border-radius: 8px;
   border-bottom: 1px solid var(--edge);
 }
 .cp-panel .cp-head {
@@ -427,7 +454,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
 }
 .cp-title small {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .cp-panel [data-plan="atlas"],
 .cp-saved button {
@@ -440,8 +467,6 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   align-items: center;
   gap: 4px;
   padding: 5px 8px;
-  border: 1px solid var(--edge);
-  background: var(--card);
   min-height: 28px;
 }
 .cp-head [data-plan="atlas"] .ui-icon {
@@ -462,12 +487,35 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
 .cp-sections {
   padding: 6px;
 }
-.cp-panel .cp-compare {
-  font-size: 12px;
-  margin-bottom: 5px;
-  background: var(--surface);
-  width: 100%;
+.cp-research,
+.cp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
 }
+.cp-research {
+  padding: 2px 6px 6px;
+}
+.cp-research button {
+  flex: 1 1 auto;
+  font-size: 13px;
+  background: var(--surface);
+}
+.cp-facts {
+  flex: 1 1 auto;
+}
+.cp-facts button {
+  flex: 0 1 auto;
+}
+.cp-facts small {
+  flex: 1 1 180px;
+  overflow-wrap: anywhere;
+}
+.cp-section-info small {
+  overflow-wrap: anywhere;
+}
+
 .cp-panel .cp-section {
   width: 100%;
   text-align: left;
@@ -493,21 +541,19 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
 }
 .cp-section-meta b {
   color: var(--accent);
-  background: var(--soft);
-  border-radius: 5px;
-  padding: 2px 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .cp-capacity {
   color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
+  font-size: 12px;
 }
 .cp-section-info small {
   margin-top: 5px;
   font-variant-numeric: tabular-nums;
 }
 .cp-section-action {
+  max-width: 42%;
+  overflow-wrap: anywhere;
   flex: none;
   text-align: right;
   font-size: 12px;
@@ -518,10 +564,6 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
 .cp-section[aria-pressed="true"] {
   background: var(--soft);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));
-}
-.cp-section[aria-pressed="true"] .cp-section-meta b {
-  background: var(--accent);
-  color: var(--on);
 }
 .cp-footer {
   padding-top: 14px;
@@ -550,7 +592,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   }
   .cp-main {
     display: block;
-    height: clamp(280px, calc(92dvh - 325px), 570px);
+    height: clamp(280px, calc(92dvh - 392px), 570px);
   }
   .cp-panel:not(.cp-show-week) .cp-week,
   .cp-show-week .cp-browser {
@@ -586,13 +628,14 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
     gap: 5px;
   }
   .cp-toolbar select {
-    width: 100%;
-  }
-  .cp-toolbar span {
     flex: 1;
   }
+  .cp-toolbar span {
+    order: 1;
+    flex-basis: 100%;
+  }
   .cp-legend {
-    font-size: 11px;
+    font-size: 12px;
     gap: 5px 10px;
   }
   .cp-panel .cp-footer > div:last-child {
@@ -618,20 +661,20 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
     gap: 0;
   }
   .cp-empty {
-    font-size: 11px;
+    font-size: 12px;
     gap: 6px;
   }
   .cp-count {
     padding: 2px 5px;
-    font-size: 11px;
+    font-size: 12px;
   }
   .cp-receipt {
     padding: 3px 0;
-    font-size: 11px;
+    font-size: 12px;
   }
   .cp-empty-list {
     margin-top: 3px;
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 .cp-section .cp-clear {

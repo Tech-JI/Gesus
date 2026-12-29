@@ -6,14 +6,6 @@ function bookingPage(lab, clock) {
   const text = (el) => el?.textContent.replace(/\s+/g, " ").trim() || "";
   const rect = (el) => el.getBoundingClientRect();
   const dayList = () => nodes("ul[class*='date-step-list'] > li");
-  const route = () => {
-    const path = location.pathname.replace(/\/$/, "");
-    if (path === (lab ? "/v6/booking/lab" : "/web/resource/ROOM/blocks"))
-      return "board";
-    if (path === (lab ? "/v6/booking/lab-form" : "/web/resource/ROOM/bookings"))
-      return "form";
-    return "";
-  };
   function status(el) {
     const classes = el.classList;
     if (classes.contains("child-booking") || classes.contains("unavailable"))
@@ -241,5 +233,5 @@ function bookingPage(lab, clock) {
     send(to, "mouseup");
     return true;
   }
-  return { read, route, handoff };
+  return { read, handoff };
 }

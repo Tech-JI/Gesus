@@ -1,3 +1,8 @@
+/* Keep the calendar measurable for handoff without scrolling the native
+   page behind the fixed board. Release it during native hit testing. */
+html[data-gesus-booking]:has(#gesus-booking[data-view="board"]:not([hidden])) {
+  overflow: hidden !important;
+}
 /* The original application owns form controls, pickers, editors, validation,
    frequent contacts and submission. Only adjust presentation on form routes. */
 html[data-gesus-booking]:has(#gesus-booking[data-view="form"]) {
