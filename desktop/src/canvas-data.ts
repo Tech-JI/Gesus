@@ -52,6 +52,8 @@ export interface CanvasData {
   warnings: string[];
   range: { start: string; end: string };
   normalized_at: number;
+  api_updated_at?: number;
+  ics_updated_at?: number;
 }
 const text = (s: unknown, max = 500) => String(s ?? "").slice(0, max);
 export function canvasUrl(value: unknown, origin = "https://oc.sjtu.edu.cn") {
@@ -253,6 +255,8 @@ export function normalizeCanvas(
       end: addDays(today, 65),
     },
     normalized_at: Date.now(),
+    api_updated_at: source.api_updated_at,
+    ics_updated_at: source.ics_updated_at,
   };
 }
 function parseIcs(
@@ -432,6 +436,23 @@ export function periodRange(day: string, mode: "day" | "week" | "month") {
   const start = addDays(day, -offset);
   return { start, end: addDays(start, 7) };
 }
+// Compare calendar days in Shanghai. A date-only task has no deadline within
+// its day, so timed tasks on that day appear first.
+export function dueOrder(a: CanvasTask, b: CanvasTask) {
+  const due = (t: CanvasTask) =>
+    t.due_at
+      ? Date.parse(
+          t.due_at.length === 10 ? t.due_at + "T23:59:59.999+08:00" : t.due_at,
+        )
+      : Number.POSITIVE_INFINITY;
+  const left = due(a),
+    right = due(b);
+  return (
+    Number(!!b.missing) - Number(!!a.missing) ||
+    (left === right ? 0 : left - right)
+  );
+}
+
 export function progress(tasks: CanvasTask[]) {
   const done = tasks.filter((t) => t.done === true).length,
     unknown = tasks.filter((t) => t.done === null).length;

@@ -88,8 +88,10 @@ pub fn preferences() -> Preferences {
         prefs.language = "en-US".into();
     }
     if let Ok(engine) = std::env::var("GESUS_PRIVATE_SEARCH") {
-        if matches!(engine.as_str(), "google" | "baidu" | "bing") {
+        if gesus_core::valid_search_engine(&engine) {
             prefs.search_engine = engine;
+        } else {
+            prefs.search_engine.clear();
         }
     }
     prefs
@@ -120,6 +122,7 @@ pub fn allowed_command(method: &str, params: &Value) -> bool {
         | "browser.find"
         | "browser.edit"
         | "browser.devtools"
+        | "ui.site_info"
         | "ui.save_page"
         | "browser.print"
         | "browser.downloads" => true,
@@ -171,6 +174,7 @@ mod tests {
             "updates.check",
             "ui.extensions.open",
             "ui.extensions.list",
+            "ui.extensions.permissions",
             "ui.media",
             "browser.snapshot",
             "future.api",

@@ -294,8 +294,15 @@ mod tests {
         let data = json!({"user_id":"fixture-a","events":[],"assignments":[]});
         let saved = json!({"source":{"user_id":"fixture-a"},"data":data});
         fs::write(&path, saved.to_string()).unwrap();
-        assert_eq!(CanvasAdapter::load(folder.path(), true).data, data);
-        assert!(CanvasAdapter::load(folder.path(), false).data.is_null());
+        let mut adapter = CanvasAdapter::load(folder.path(), true);
+        assert_eq!(adapter.data, data);
+        adapter.revision = 10;
+        adapter.reload(folder.path(), false);
+        assert!(adapter.data.is_null());
+        assert_eq!(adapter.revision, 11);
+        adapter.reload(folder.path(), true);
+        assert_eq!(adapter.revision, 12);
+        assert_eq!(adapter.data, data);
         for (field, value) in [
             ("user_id", json!("fixture-b")),
             ("user_id", Value::Null),

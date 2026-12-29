@@ -1153,7 +1153,108 @@ dialog::backdrop {
   -webkit-app-region: no-drag;
 }
 
-/* The shared month grid keeps the calendar useful on the dashboard and its own page. */
+/* Calendar text needs a solid surface even over a custom dashboard photo. */
+.calendar-page .panel {
+  background: var(--card);
+}
+[data-background="photo"] .calendar-page > :is(.pagehead, .micro) {
+  background: var(--card);
+  border-radius: var(--radius, 14px);
+  padding: 16px 22px;
+}
+.calendar-page .micro,
+.calendar-page .textbutton {
+  font-size: 12px;
+}
+.calendar-page .textbutton {
+  min-height: 32px;
+}
+.calendar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.calendar-controls select {
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 8px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+#calendar-filter {
+  flex: 1 1 160px;
+}
+.calendar-scroll {
+  overflow: auto;
+  margin-top: 12px;
+  max-height: max(520px, 75vh);
+  scrollbar-width: thin;
+}
+.calendar-scroll > div:has(.month-grid) {
+  min-width: 385px;
+}
+.calendar-list-day {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+  text-align: left;
+  padding: 12px;
+  border-top: 1px solid var(--edge);
+}
+.calendar-list-day[aria-pressed="true"],
+.calendar-list-day:hover {
+  background: var(--soft);
+}
+.calendar-list-day[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.calendar-list-day time {
+  font-weight: 600;
+}
+.calendar-list-day small {
+  display: block;
+  color: var(--muted);
+}
+.calendar-list-day,
+.calendar-agenda,
+.calendar-agenda button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.calendar-scroll button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+.calendar-scroll [aria-current="date"] time {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.calendar-scroll [aria-pressed="true"] time {
+  font-weight: 700;
+}
+@media (prefers-contrast: more) {
+  .calendar-page :is(.micro, small),
+  .calendar-month .month-day.outside:not([aria-pressed="true"]) {
+    color: var(--ink);
+  }
+  .calendar-month .month-day[aria-pressed="true"] small {
+    color: inherit;
+  }
+}
+@media (forced-colors: active) {
+  .calendar-page .calendar-scroll button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+  }
+  .calendar-page .calendar-scroll button:focus-visible {
+    outline-offset: -5px;
+  }
+  .calendar-page .event-dot {
+    border: 2px solid ButtonText;
+  }
+}
+
 .calendar-nav {
   display: flex;
   align-items: center;
@@ -1162,13 +1263,14 @@ dialog::backdrop {
 }
 .calendar-nav h2 {
   flex: 1;
+  margin: 0;
   font-size: 16px;
   letter-spacing: 0;
 }
 .calendar-nav > button:not(.tonal) {
   border-radius: 10px;
-  width: 30px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   font-size: 24px;
 }
 .calendar-nav > button:hover {
@@ -1186,7 +1288,7 @@ dialog::backdrop {
 .month-weekdays {
   color: var(--muted);
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   margin-bottom: 6px;
 }
 .month-day {
@@ -1203,14 +1305,14 @@ dialog::backdrop {
 }
 .month-day time {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 14px;
 }
 .month-day:hover {
   background: var(--soft);
 }
 .month-day.outside {
   color: var(--muted);
-  opacity: 0.5;
+  background: var(--surface);
 }
 .month-day.is-today {
   border-color: var(--accent);
@@ -1245,7 +1347,7 @@ dialog::backdrop {
 }
 .calendar-selected-heading span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .calendar-empty {
   font-size: 12px;
@@ -1258,12 +1360,12 @@ dialog::backdrop {
   padding: 8px 0;
 }
 .day-event b {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
 }
 .day-event small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .calendar-expand {
   margin-top: 12px;
@@ -1274,7 +1376,7 @@ dialog::backdrop {
   gap: 6px 15px;
   font-size: 12px;
   color: var(--muted);
-  margin-top: 16px;
+  margin-top: 0;
   align-items: baseline;
 }
 .calendar-source .textbutton {
@@ -1303,12 +1405,13 @@ dialog::backdrop {
   border-color: var(--accent);
 }
 .calendar-month .month-day small {
-  font: 12px/1.5 var(--font);
-  margin-top: 10px;
+  font: 12px/1.4 var(--font);
+  overflow-wrap: anywhere;
+  margin-top: 5px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 .calendar-month .event-dot {
   right: 8px;
@@ -1347,12 +1450,12 @@ dialog::backdrop {
 .upcoming-events small {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 3px;
 }
 @media (max-width: 1100px) {
   .academic-calendar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .calendar-agenda {
     grid-template-columns: 1fr 1fr;
@@ -1367,7 +1470,7 @@ dialog::backdrop {
     height: 70px;
   }
   .calendar-month .month-day small {
-    font-size: 9px;
+    -webkit-line-clamp: 2;
   }
   .weekpair {
     gap: 16px;
@@ -1716,12 +1819,13 @@ dialog::backdrop {
   gap: 10px 16px;
   flex-wrap: wrap;
   align-items: center;
-  margin-top: 14px;
-  font-size: 10px;
-  color: var(--muted);
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink);
 }
-.calendar-personal-status span:nth-child(2) {
-  color: var(--green);
+.calendar-personal-status .warning {
+  color: light-dark(#903b08, #ffbe80);
+  font-weight: 600;
 }
 .canvas-day-event {
   border-left: 3px solid var(--green);

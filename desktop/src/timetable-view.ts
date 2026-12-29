@@ -1,6 +1,6 @@
 import { tr, locale } from "./i18n";
 import { escapeHTML as esc, icon } from "./icons";
-import { clockTime, lessonTime } from "./lesson-time";
+import { clockTime, lessonTime, lessonLabel } from "./lesson-time";
 import type { groupLessons, ClassSlot } from "./study";
 import "./timetable.css";
 
@@ -45,28 +45,42 @@ function dayName(d: TimetableDay, index: number) {
     .filter(Boolean)
     .join(" ");
 }
+function dayDescription(d: TimetableDay, index: number) {
+  const weekday = tr(
+    "星期" + "一二三四五六日"[index],
+    [
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday",
+    ][index],
+  );
+  return [d.date, weekday].filter(Boolean).join(" · ");
+}
 function dayHeading(d: TimetableDay, index: number, selected?: number) {
   const n = d.groups.reduce(
     (sum, g) => sum + g.lessons.length,
     d.unknown.length,
   );
   const label =
-    dayName(d, index) +
+    dayDescription(d, index) +
     " · " +
     tr(n + " 次课", n + (n === 1 ? " class" : " classes"));
   const text = `<span>${weekday(index)}</span>${d.date ? `<b>${+d.date.slice(-2)}</b>` : ""}`;
   const attrs = `class="tt-date" ${d.today ? 'aria-current="date"' : ""} title="${label}"`;
   return selected === undefined
     ? `<div ${attrs}>${text}</div>`
-    : `<button ${attrs} data-study="day" data-day="${index + 1}" aria-label="${label}" aria-pressed="${selected === index + 1}" data-occupied="${n > 0}">${text}</button>`;
+    : `<button ${attrs} data-study="day" data-day="${index + 1}" ${selected ? `tabindex="${selected === index + 1 ? 0 : -1}" aria-controls="study-day-classes"` : ""} aria-label="${label}" aria-pressed="${selected === index + 1}" data-occupied="${n > 0}">${text}</button>`;
 }
-function lessonLabel(c: ClassSlot) {
-  const time = lessonTime(c.period);
+function lessonDescription(c: ClassSlot) {
   return [
-    time ? clockTime(time.from) + "–" + clockTime(time.to) : "",
+    lessonLabel(c.period),
     c.period ? c.period + tr(" 节", "") : "",
-    c.title,
     c.code,
+    c.title,
     c.room,
     c.teacher,
     c.weeks,
@@ -96,9 +110,9 @@ function lessonRow(
   const id = `tt-${index}-${position}`;
   const tag = expanded ? "div" : "button";
   const attr = expanded
-    ? `id="${id}"`
+    ? `id="${id}" role="group" tabindex="-1"`
     : `data-study="expand" data-lesson="${id}" aria-haspopup="dialog"`;
-  const desc = esc(lessonLabel(c));
+  const desc = esc(lessonDescription(c));
   const warning = tr("冲突", "Clash");
   return `<${tag} class="tt-row" data-user-content ${attr} title="${desc}" aria-label="${clash ? warning + " · " : ""}${desc}">
    <span class="tt-time">${time}<small>${period}</small></span>
@@ -125,7 +139,7 @@ export function dayView(
   const empty =
     status || (day.notice ? "" : tr("这天没有排课", "No classes on this day"));
   return `<div class="tt-strip">${days.map((d, i) => dayHeading(d, i, selected)).join("")}</div>
-    <div class="study-list">${day.notice}${list || (empty ? `<div class="campus-state">${empty}</div>` : "")}</div>`;
+    <div class="study-list" id="study-day-classes" aria-live="polite">${day.notice}${list || (empty ? `<div class="campus-state">${empty}</div>` : "")}</div>`;
 }
 
 function blockTitle(c: ClassSlot) {
@@ -149,6 +163,7 @@ export function weekGrid(days: TimetableDay[], expanded = false) {
   const cells = days
     .map((d, i) => {
       const col = i + 2;
+      let position = 0;
       const bg = `<div class="tt-track" style="grid-column:${col}"></div>`;
       return (
         bg +
@@ -163,16 +178,19 @@ export function weekGrid(days: TimetableDay[], expanded = false) {
               g.lessons.length + " clashes",
             );
             const title = esc(
-              dayName(d, i) + " · " + g.lessons.map(lessonLabel).join(" / "),
+              dayDescription(d, i) +
+                " · " +
+                g.lessons.map(lessonDescription).join(" / "),
             );
-            const tag = expanded ? "div" : "button";
+            const id = `tt-${i}-${position}`;
+            position += g.lessons.length;
             const attrs = expanded
-              ? ""
-              : `data-study="day" data-day="${i + 1}" aria-label="${title}"`;
-            return `<${tag} class="tt-block" data-user-content data-tone="${clash ? "clash" : tones.get(key)}" style="grid-column:${col};grid-row:${g.start + 1}/${g.end + 2}" title="${title}" ${attrs}>
+              ? `data-study="show-slot" data-lesson="${id}" aria-controls="${id}"`
+              : `data-study="day" data-day="${i + 1}"`;
+            return `<button class="tt-block" aria-label="${title}" data-user-content data-tone="${clash ? "clash" : tones.get(key)}" style="grid-column:${col};grid-row:${g.start + 1}/${g.end + 2}" title="${title}" ${attrs}>
         <b>${clash ? warning : esc(blockTitle(c))}</b>
         <small>${clash ? esc(g.lessons.map((c) => c.code || c.title).join(" / ")) : esc(c.room)}</small>
-       </${tag}>`;
+       </button>`;
           })
           .join("")
       );
@@ -190,7 +208,7 @@ export function weekNotes(days: TimetableDay[], expanded = false) {
           ? `<button class="textbutton" data-study="day" data-day="${i + 1}">${tr("节次待核对", "Check periods")} · ${day.unknown.map((c) => esc(c.title)).join(" / ")}</button>`
           : "";
       if (!day.notice && !extra) return "";
-      return `<div class="tt-note"><b>${dayName(day, i)}</b><div>${day.notice}${extra}</div></div>`;
+      return `<div class="tt-note"><b>${expanded && day.date ? day.date : dayName(day, i)}</b><div>${day.notice}${extra}</div></div>`;
     })
     .join("");
 }

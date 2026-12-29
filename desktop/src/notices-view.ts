@@ -56,7 +56,7 @@ export function syncNotices() {
         )
       )
         throw Error("Invalid notice feed");
-      return result;
+      return { result };
     }, 15 * minute);
     void request?.then(() => {
       if (publicFeeds[key] === resource) host.paint();

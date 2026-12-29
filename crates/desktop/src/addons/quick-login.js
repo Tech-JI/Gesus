@@ -8,6 +8,8 @@ function quickLogin(site) {
   )
     return;
   const host = location.hostname;
+  const status = { path: location.pathname, state: "skipped" };
+  window[Symbol.for("gesus.quick-login")] = status;
   const gcApps = host === "i.gc.sjtu.edu.cn";
   const routes = {
     degree: [
@@ -74,8 +76,10 @@ function quickLogin(site) {
     return;
   }
   const controller = new AbortController();
+  status.state = "watching";
   const { signal } = controller;
   const stop = () => {
+    status.state = "stopped";
     controller.abort();
     clearTimeout(timer);
     observer.disconnect();
@@ -138,6 +142,8 @@ function quickLogin(site) {
       } catch {
         return;
       }
+      status.path = location.pathname;
+      status.state = "selected";
       entry.click();
       return;
     }

@@ -116,6 +116,15 @@ impl Engine {
         true
     }
 
+    pub(super) fn is_active_tab(&self, tab: &Tab) -> bool {
+        if tab.window_id == self.current_window {
+            return self.active == tab.id;
+        }
+        self.other_windows
+            .get(&tab.window_id)
+            .is_some_and(|w| w.active == tab.id)
+    }
+
     pub(super) fn browser_window(&self, browser_id: i32) -> Option<u32> {
         let matches = |view: &Option<BrowserView>| {
             view.as_ref()
@@ -213,7 +222,9 @@ impl Engine {
                 let detail = json!(notice
                     .filter(|(owner, _)| *owner == window)
                     .map(|(_, id)| id));
-                let script = format!("window.dispatchEvent(new CustomEvent('gesus:downloads-changed',{{detail:{detail}}}))");
+                let script = format!(
+                    "window.dispatchEvent(new CustomEvent('gesus:downloads-changed',{{detail:{detail}}}))"
+                );
                 frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
             }
         }
@@ -564,9 +575,16 @@ fn initial_viewport(client: &Rect, prefs: &Preferences) -> Rect {
         height: i32,
     }
     #[derive(serde::Deserialize)]
+    struct CompactTabs {
+        below: i32,
+        width: i32,
+    }
+    #[derive(serde::Deserialize)]
     struct Metrics {
         title: i32,
         tabs: Size,
+        #[serde(rename = "compactTabs")]
+        compact_tabs: CompactTabs,
         toolbar: Size,
         sidebar: Size,
         bookmarks: i32,
@@ -597,9 +615,14 @@ fn initial_viewport(client: &Rect, prefs: &Preferences) -> Rect {
         }
         match dock.edge {
             Edge::Left | Edge::Right => {
-                rect.width -= size.width;
+                let width = if in_title && client.width < SIZES.compact_tabs.below {
+                    SIZES.compact_tabs.width
+                } else {
+                    size.width
+                };
+                rect.width -= width;
                 if dock.edge == Edge::Left {
-                    rect.x += size.width;
+                    rect.x += width;
                 }
             }
             Edge::Top | Edge::Bottom => {
@@ -1115,6 +1138,14 @@ mod tests {
         prefs.sidebar.edge = Edge::Right;
         prefs.show_bookmarks_bar = true;
         assert_eq!(area(&prefs), (192, 70, 678, 548));
+        let narrow = initial_viewport(
+            &Rect {
+                width: 800,
+                ..window
+            },
+            &prefs,
+        );
+        assert_eq!((narrow.x, narrow.width), (88, 644));
         prefs.toolbar.visible = false;
         prefs.tabs.edge = Edge::Bottom;
         prefs.sidebar.edge = Edge::Top;

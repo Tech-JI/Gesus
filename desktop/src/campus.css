@@ -469,7 +469,14 @@
   top: -22px;
   justify-content: flex-start;
   background: var(--bg);
-  z-index: 2;
+  z-index: 4;
+}
+.week-detail .study-line .textbutton {
+  min-height: 36px;
+}
+.week-detail .study-line [aria-pressed="true"] {
+  background: var(--soft);
+  border-bottom: 2px solid currentColor;
 }
 .credit-rules {
   font-size: 12px;
@@ -530,7 +537,7 @@
 dialog:has(.week-detail) {
   width: min(800px, 94vw);
 }
-.week-detail .study-line:first-child button {
+.week-detail .study-line:first-child [data-study="today"] {
   margin-left: auto;
 }
 :is(.study, .week-detail, .gc-log) :is(.study-line, .textbutton, .micro) {
@@ -540,4 +547,13 @@ dialog:has(.week-detail) {
   border-inline-start: 3px solid var(--accent);
   padding-inline-start: 10px;
   line-height: 1.5;
+}
+.credit-report .course-line span {
+  white-space: normal;
+}
+.credit-widget .study-line {
+  flex-wrap: wrap;
+}
+.credit-widget .study-line button {
+  min-height: 24px;
 }

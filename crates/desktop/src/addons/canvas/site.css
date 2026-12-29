@@ -30,7 +30,19 @@
   background: var(--gesus-scene) var(--gesus-bg) fixed !important;
   color: var(--gesus-ink) !important;
   accent-color: var(--gesus-accent);
-  scrollbar-color: var(--gesus-edge) var(--gesus-bg);
+  scrollbar-color: var(--gesus-muted) var(--gesus-bg);
+}
+:root[data-gesus-canvas="dark"]
+  :is(
+    body,
+    #wrapper,
+    #content,
+    #right-side,
+    #right-side-wrapper,
+    .ic-Layout-contentAside,
+    .ic-app-main-content
+  ) {
+  scrollbar-color: var(--gesus-muted) var(--gesus-bg) !important;
 }
 html[data-gesus-canvas] {
   & body,

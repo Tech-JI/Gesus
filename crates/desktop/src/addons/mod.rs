@@ -5,6 +5,7 @@ pub(crate) mod prepaint;
 pub(super) use atlas::AtlasFlow;
 mod project;
 mod reader;
+mod status;
 
 fn login_site(url: &Url) -> Option<&'static str> {
     if url.scheme() != "https"
@@ -178,28 +179,30 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
             };
             run(frame, &format!("({handler})({mode})"));
         }
-        if site == "canvas"
-            && p.canvas_plus
-            && (p.canvas_theme
-                || p.canvas_grades
-                || ((p.canvas_dashboard || p.canvas_design.file_archive) && e.campus_enabled()))
-        {
+        if site == "canvas" && e.canvas_enabled() {
             canvas(frame, e);
         }
     });
 }
 
 impl Engine {
-    pub(super) fn refresh_canvas_addons(&self) {
+    fn canvas_enabled(&self) -> bool {
+        let p = &self.prefs;
+        p.canvas_plus
+            && (p.canvas_theme
+                || p.canvas_grades
+                || ((p.canvas_dashboard || p.canvas_design.file_archive) && self.campus_enabled()))
+    }
+
+    pub(super) fn refresh_canvas_addons(&mut self) {
         if self.bridge.private {
             return;
         }
-        for frame in self
-            .tabs
-            .values()
-            .filter_map(Tab::browser)
-            .filter_map(|b| b.main_frame())
-        {
+        for id in self.tabs.keys().copied().collect::<Vec<_>>() {
+            self.sync_canvas_style(id);
+            let Some(frame) = self.tabs[&id].browser().and_then(|b| b.main_frame()) else {
+                continue;
+            };
             if CefString::from(&frame.url())
                 .to_string()
                 .starts_with("https://oc.sjtu.edu.cn/")
@@ -237,6 +240,7 @@ impl Engine {
         {
             self.refresh_canvas_addons();
         }
+        let p = &self.prefs;
         let refresh_project = p.project_plus != previous.project_plus
             || (p.project_plus
                 && (p.theme != previous.theme

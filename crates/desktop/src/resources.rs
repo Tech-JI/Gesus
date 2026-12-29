@@ -3,6 +3,8 @@ use super::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 pub(super) enum Read {
     Standard,
+    AddonStatus(u32, u64),
+    Prepaint(u32, i32, &'static str),
     Image(u32, u64, i32),
     Enable(u32, Option<String>, usize),
     Tree(u32, Option<String>, usize),
@@ -22,6 +24,33 @@ pub(super) fn complete(e: &mut Engine, p: Pending, success: bool, value: Json) {
     } else {
         match p.read {
             Read::Image(..) => unreachable!(),
+            Read::Prepaint(id, bid, mode) => {
+                if let (Some(tab), Some(identifier)) = (
+                    e.tabs
+                        .get_mut(&id)
+                        .filter(|t| t.browser().is_some_and(|b| b.identifier() == bid)),
+                    value["identifier"].as_str(),
+                ) {
+                    tab.prepaint = Some(addons::prepaint::Script {
+                        mode,
+                        identifier: identifier.to_owned(),
+                    });
+                    e.sync_canvas_style(id);
+                }
+                return;
+            }
+            Read::AddonStatus(id, revision) => {
+                let report = &value["result"]["value"];
+                if e.tabs.get(&id).is_some_and(|tab| {
+                    e.is_active_tab(tab)
+                        && tab.revision == revision
+                        && report["href"].as_str() == Some(tab.url.as_str())
+                }) {
+                    json!({"result":report["statuses"]})
+                } else {
+                    json!({"error":"stale document"})
+                }
+            }
             Read::Enable(tab, key, offset) => {
                 e.read_cdp(
                     tab,

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   normalizeCanvas,
+  dueOrder,
   eventOnDay,
   eventDays,
   progress,
@@ -50,6 +51,20 @@ test("unavailable Canvas sections can fail independently", () => {
     if (section !== "feedback") assert.equal(data.feedback.length, 1);
     if (section !== "ics") assert(data.events.length > 0);
   }
+});
+
+test("local and Canvas tasks share Shanghai deadline order with missing first and undated last", () => {
+  const tasks = [
+    { id: "undated", due_at: null },
+    { id: "later", due_at: "2026-12-25T00:00:00+08:00" },
+    { id: "all-day", due_at: "2026-12-24" },
+    { id: "timed", due_at: "2026-12-24T15:00:00Z" },
+    { id: "missing", missing: true, due_at: null },
+  ];
+  assert.deepEqual(
+    tasks.sort(dueOrder).map((t) => t.id),
+    ["missing", "timed", "all-day", "later", "undated"],
+  );
 });
 
 test("Canvas ICS merges assignments without duplicates and shows true 8/8 completion", () => {

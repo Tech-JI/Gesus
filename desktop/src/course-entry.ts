@@ -1,3 +1,4 @@
+import { syncLabel } from "./sync-status";
 import { canReadCampus } from "./campus-account";
 import { api } from "./native";
 import { tr } from "./i18n";
@@ -19,6 +20,8 @@ import {
   type Preview,
 } from "./planner";
 import "./planner.css";
+
+const cacheLifetime = 300_000;
 
 type Options = {
   state: () => BrowserState;
@@ -85,28 +88,31 @@ export function courseEntry(o: Options) {
         el.innerHTML = contents();
       });
   }
+  function sourceLabel() {
+    if (!latest) return "";
+    return syncLabel({
+      updatedAt: latest.at,
+      expiresAt: latest.at + cacheLifetime,
+      failed: status === "busy" || status === "unavailable",
+      busy: status === "loading",
+      partial: !latest.data.confirmed,
+    });
+  }
   function contents() {
     if (!latest) {
-      return `<span class="cp-empty">${icon("calendar")}<span>${entryText(status, tr)}</span>${icon("forward")}</span>`;
+      return `<span class="cp-empty">${icon("calendar")}<span>GC · ${entryText(status, tr)}</span>${icon("forward")}</span>`;
     }
-    const { data, at } = latest;
+    const { data } = latest;
     const enrolled = data.existing.filter((row) =>
       data.confirmed?.includes(row.id),
     );
     const count = data.confirmed
       ? tr(`本轮已录取 ${enrolled.length} 个班`, `${enrolled.length} confirmed`)
       : tr("录取结果待核对", "Results unavailable");
-    const updated = new Date(at).toTimeString().slice(0, 5);
-    const label =
-      status === "busy" || status === "unavailable"
-        ? tr("上次更新 ", "Last read ") + updated
-        : status === "loading"
-          ? tr("更新中…", "Loading…")
-          : data.term + " · " + updated;
     const rows = enrolled
       .map((row) => {
         const section = sectionNumber(row, data.term);
-        return `<span class="cp-receipt">${icon("check")}<b>${esc(row.title)}</b><small>${esc(row.code)}${section ? " · " + esc(section) : ""}</small></span>`;
+        return `<span class="cp-receipt">${icon("check")}<b title="${esc(row.title)}" data-user-content>${esc(row.title)}</b><small>${esc(row.code)}${section ? " · " + esc(section) : ""}</small></span>`;
       })
       .join("");
     const message = !data.confirmed
@@ -115,7 +121,8 @@ export function courseEntry(o: Options) {
           "Results incomplete. Browse sections",
         )
       : tr("暂无确认录取的班次，点击试排", "Plan a section while you wait");
-    return `<span class="cp-count"><strong>${esc(count)}</strong><small>${esc(label)}</small></span>
+    return `<span class="cp-count"><strong>GC · ${esc(count)}</strong><small>${esc(data.term)}</small></span>
+       <small class="cp-source"><span data-planner-status>${esc(sourceLabel())}</span> · ${tr("不含本机方案", "Excludes local plans")}</small>
        <span class="cp-receipts">${rows || `<span class="cp-empty-list">${tr(`本轮 ${data.classes.length} 个教学班`, `${data.classes.length} sections`)} · ${message}</span>`}</span>`;
   }
   function widget() {
@@ -158,6 +165,12 @@ export function courseEntry(o: Options) {
     return data ? { rounds, round, data, at: Date.now() } : null;
   }
   async function check() {
+    if (latest) {
+      const label = sourceLabel();
+      for (const el of document.querySelectorAll("[data-planner-status]")) {
+        if (el.textContent !== label) el.textContent = label;
+      }
+    }
     if (
       document.hidden ||
       status !== "idle" ||
@@ -194,7 +207,8 @@ export function courseEntry(o: Options) {
     let initial =
       pending ??
       (latest &&
-      Date.now() - latest.at < 300_000 &&
+      status === "ready" &&
+      Date.now() - latest.at < cacheLifetime &&
       visibleRounds(latest.rounds).some((r) => r.id === latest!.round)
         ? Promise.resolve(latest)
         : undefined);
@@ -210,6 +224,7 @@ export function courseEntry(o: Options) {
     const view = new PlannerView(
       panel,
       {
+        sourceLabel,
         async rounds() {
           if (initial) {
             const first = initial;

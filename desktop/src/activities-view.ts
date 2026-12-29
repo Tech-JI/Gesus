@@ -5,6 +5,7 @@ import {
   type Activity,
   type Interests,
 } from "./activities";
+import { paintSources, type SyncState } from "./sync-status";
 import { paintWidget } from "./dashboard-render";
 import { WidgetData, minute, objectRows } from "./widget-data";
 import { campusSession, canReadCampus } from "./campus-account";
@@ -148,7 +149,30 @@ type Host = {
   login: () => Promise<void>;
 };
 let host: Host;
+export function activitySources() {
+  const sources: (SyncState & { name: string })[] = [
+    { name: tr("GC 活动", "GC events"), ...gc, partial: gc.value?.partial },
+  ];
+  if (canReadCampus(host.state())) {
+    sources.unshift({
+      name: tr("交大活动", "SJTU events"),
+      ...events,
+      partial: events.value?.partial,
+    });
+    sources.push({ name: tr("二课成绩单", "Transcript"), ...hours });
+  }
+  paintSources(
+    "activities",
+    sources,
+    tr(
+      "交大与 GC 活动列表每 15 分钟刷新。劳动学时为二课成绩单每日总览中的官方合计，分布按记录分类，报名请到原站。",
+      "SJTU and GC events refresh every 15 minutes. The daily transcript supplies total labor hours. Categories sum individual records. Register on the official site.",
+    ),
+    activitySession(host.state()) ? "" : tr("请登录", "Sign in"),
+  );
+}
 function paint() {
+  activitySources();
   const body = document.querySelector<HTMLElement>(
     '[data-widget="activities"] .widget-body',
   );
@@ -163,12 +187,11 @@ export function syncActivity(force = false) {
     gc = new WidgetData<Feed>();
     hours = new WidgetData<Report>();
     paintAt = 0;
-    if (
-      document.querySelector(
-        "dialog[open] :is(.activity-report,.activity-browse)",
+    document
+      .querySelector<HTMLDialogElement>(
+        "dialog[open]:has(.activity-report,.activity-browse)",
       )
-    )
-      document.querySelector("dialog")?.close();
+      ?.close();
     paint();
   }
   if (
@@ -179,7 +202,7 @@ export function syncActivity(force = false) {
     return;
   const current = events;
   const read = async (service: string) => {
-    const { result } = await api("campus.query", { service, force });
+    const { result, checked } = await api("campus.query", { service, force });
     if (service !== "second_class") {
       if (
         !objectRows(result?.items) ||
@@ -202,7 +225,7 @@ export function syncActivity(force = false) {
       )
     )
       throw Error("Invalid transcript");
-    return result;
+    return { result, checked };
   };
   const tasks = [gc.load(() => read("gc_events"), 15 * minute, force)];
   if (canReadCampus(s))
@@ -217,7 +240,7 @@ export function syncActivity(force = false) {
     }
     return;
   }
-  if ((!hours.value && !events.value) || force) paint();
+  paint();
   for (const task of tasks)
     void task?.then(() => {
       if (current !== events || key !== activitySession(host.state())) return;

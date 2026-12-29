@@ -66,7 +66,7 @@ For a disposable test profile, set `GESUS_PROFILE` to a new directory outside th
 
 ## Privacy and automation
 
-Choose **New private window** in the browser menu, press **Ctrl+Shift+N**, or run `python3 scripts/run.py --private`. Each window starts blank, with a [shield in the toolbar](docs/screenshots/private-info.png). Tabs in that window can share temporary website sign-ins. Closing the window ends the session. Private windows do not import your regular profile, save visits, sync campus accounts, run extensions or publish an MCP endpoint. Downloads you save remain on disk. Websites and network operators can still observe your activity.
+Choose **New private window** in the browser menu, press **Ctrl+Shift+N**, or run `python3 scripts/run.py --private`. Each window opens with a privacy overview and a [shield in the toolbar](docs/screenshots/private-info.png). Tabs in that window can share temporary website sign-ins. Closing the window ends the session. Private windows do not import your regular profile, save visits, sync campus accounts, run extensions or publish an MCP endpoint. Downloads you save remain on disk. Websites and network operators can still observe your activity.
 
 In regular windows, history, saved campus sessions, calendar subscriptions, downloads metadata, notes and preferences live in your browser profile. Treat that directory as private. Campus sync contacts the relevant services. The optional local MCP bridge is off by default. Enabling it lets connected clients operate tabs and read page contents. Gesus does not bundle a model.
 

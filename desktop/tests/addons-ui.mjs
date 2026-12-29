@@ -188,7 +188,7 @@ export async function addonsUI(browser, url, dir) {
   assert.equal(await studentOptions.count(), 0);
   assert.match(
     await page.locator(".settings-detail").innerText(),
-    /Quick sign-in/,
+    /Choose jAccount automatically/,
   );
   await page.locator('[data-settings-open="canvas"]').click();
   await plusSettings.waitFor();
@@ -575,6 +575,14 @@ export async function addonsUI(browser, url, dir) {
   await school.reload();
   await school.locator(".notice").filter({ hasText: "无法读取课程" }).waitFor();
   assert(await school.locator("#dashboard").isVisible());
+  assert.match(
+    await school.locator(".course-read.warning").innerText(),
+    /登录状态与访问权限/,
+  );
+  unavailable = false;
+  await school.locator(".refresh").click();
+  await school.locator(".grid article").first().waitFor();
+  assert.equal(await school.locator(".course-read.warning").count(), 0);
   await school.close();
 
   const check = async (site, path, html, expected = 1) => {

@@ -52,6 +52,8 @@ export interface Preferences {
   quick_links: string[];
   restore_tabs: boolean;
   mcp_enabled: boolean;
+  mcp_browser_access: "tabs" | "read" | "control";
+  mcp_campus_access: boolean;
   auto_update_check: boolean;
   campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
@@ -175,10 +177,14 @@ export interface BrowserState {
     complete: boolean;
     canceled: boolean;
     interrupted: boolean;
+    path?: string;
+    reason?: number;
+    retryable?: boolean;
+    missing?: boolean;
     paused: boolean;
     in_progress: boolean;
   }[];
-  events: { time: number; method: string; tab_id: number }[];
+  events: { time: number; method: string; tab_id: number; denied?: boolean }[];
   find?: { count: number; active: number };
   fullscreen?: boolean;
 }

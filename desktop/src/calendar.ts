@@ -253,14 +253,14 @@ export function monthDays(month: string) {
   const offset = (new Date(first + "T00:00:00Z").getUTCDay() + 6) % 7;
   return Array.from({ length: 42 }, (_, i) => addDays(first, i - offset));
 }
+export function calendarEvents() {
+  return calendars().flatMap((y) => y.events);
+}
 export function eventsOn(day: string) {
-  return calendars()
-    .flatMap((y) => y.events)
-    .filter(([from, until]) => from <= day && day < until);
+  return calendarEvents().filter(([from, until]) => from <= day && day < until);
 }
 export function upcomingEvents(day: string) {
-  return calendars()
-    .flatMap((y) => y.events)
+  return calendarEvents()
     .filter(([, until]) => until > day)
     .sort((a, b) => a[0].localeCompare(b[0]));
 }
@@ -326,6 +326,7 @@ export function mainCampusRule(day: string): Rule | undefined {
     )
       return { ...base, week: 0, weekday: 0 };
   }
+  if (year !== "2027") return;
   const published = "2026-12-10";
   const source = "https://www.sjtu.edu.cn/tg/20261210/228451.html";
   const shifts: Record<string, number> = {
@@ -351,4 +352,36 @@ export function mainCampusRule(day: string): Rule | undefined {
     ].some(([a, b]) => day >= "2027-" + a && day <= "2027-" + b)
   )
     return { source, published, weekday: 0, week: 0 };
+}
+
+export function calendarMove(day: string, key: string) {
+  const weekday = (new Date(day + "T00:00:00Z").getUTCDay() + 6) % 7;
+  switch (key) {
+    case "ArrowLeft":
+      return addDays(day, -1);
+    case "ArrowRight":
+      return addDays(day, 1);
+    case "ArrowUp":
+      return addDays(day, -7);
+    case "ArrowDown":
+      return addDays(day, 7);
+    case "Home":
+      return addDays(day, -weekday);
+    case "End":
+      return addDays(day, 6 - weekday);
+    case "PageUp":
+    case "PageDown":
+      return shiftMonth(day.slice(0, 7), key === "PageUp" ? -1 : 1) + "-01";
+  }
+}
+
+export function teachingWeekStart(year: number, term: number, week: number) {
+  const school = term === 16 ? "GC" : "SJTU";
+  const name = term === 3 ? "fall" : term === 12 ? "spring" : "summer";
+  const data = calendars().find((y) => y.year === year);
+  if (!data) return;
+  const first = data.terms[school].find(([, t]) => t === name)?.[0];
+  if (!first || week < 1) return;
+  const start = addDays(first, 7 * (week - 1));
+  if (start < data.end && termAt(school, start)?.name === name) return start;
 }

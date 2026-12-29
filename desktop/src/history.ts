@@ -1,23 +1,23 @@
-import { t, tr } from "./i18n";
+import { escapeHTML as esc } from "./icons";
+import { t, tr, timeFormat } from "./i18n";
 import { api } from "./native";
 import type { Link } from "./types";
 type Visit = { index: number; url: string; time: number };
 const boxes = () => [
   ...document.querySelectorAll<HTMLInputElement>("[data-visit]"),
 ];
-function selected(): Visit[] {
-  return boxes()
-    .filter((el) => el.checked)
-    .map((el) => {
-      const row = el
-        .closest("article")!
-        .querySelector<HTMLElement>("[data-delete-history]")!;
-      return {
-        index: Number(el.dataset.visit),
-        url: row.dataset.deleteHistory!,
-        time: Number(row.dataset.time),
-      };
-    });
+function visible(el: HTMLInputElement) {
+  return !el.closest("article[hidden],details:not([open])");
+}
+function visit(el: HTMLInputElement): Visit {
+  const row = el
+    .closest("article")!
+    .querySelector<HTMLElement>("[data-delete-history]")!;
+  return {
+    index: Number(el.dataset.visit),
+    url: row.dataset.deleteHistory!,
+    time: Number(row.dataset.time),
+  };
 }
 export function bulkActions() {
   return `<div class="history-actions"><label><input type="checkbox" id="all-visits"> ${tr("全选当前结果", "Select visible")}</label><button class="textbutton" id="history-selected" disabled>${tr("删除所选", "Delete selected")}</button></div>`;
@@ -31,12 +31,15 @@ export function installHistory(
   function sync() {
     const all = document.querySelector<HTMLInputElement>("#all-visits");
     if (!all) return;
-    const visible = boxes().filter((el) => !el.closest("article")?.hidden);
-    const count = visible.filter((el) => el.checked).length,
-      n = selected().length;
-    all.disabled = !visible.length;
-    all.checked = count > 0 && count === visible.length;
-    all.indeterminate = count > 0 && count < visible.length;
+    const displayed = boxes().filter((box) => {
+      if (visible(box)) return true;
+      box.checked = false;
+      return false;
+    });
+    const n = displayed.filter((el) => el.checked).length;
+    all.disabled = !displayed.length;
+    all.checked = n > 0 && n === displayed.length;
+    all.indeterminate = n > 0 && n < displayed.length;
     const remove =
       document.querySelector<HTMLButtonElement>("#history-selected")!;
     remove.disabled = !n;
@@ -46,25 +49,45 @@ export function installHistory(
   document.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === "all-visits")
-      for (const box of boxes())
-        if (!box.closest("article")?.hidden) box.checked = el.checked;
+      for (const box of boxes()) if (visible(box)) box.checked = el.checked;
     if (el.id === "all-visits" || el.hasAttribute("data-visit")) sync();
   });
   document.addEventListener("input", (e) => {
-    if ((e.target as HTMLElement).id === "manager-search") {
-      for (const box of boxes())
-        if (box.closest("article")?.hidden) box.checked = false;
-      sync();
-    }
+    if ((e.target as HTMLElement).id === "manager-search") sync();
   });
+  let pending = 0;
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      if (!pending && (event.target as Element).matches(".history-day"))
+        pending = requestAnimationFrame(() => {
+          pending = 0;
+          sync();
+        });
+    },
+    true,
+  );
   document.addEventListener("click", (e) => {
     const el = (e.target as Element).closest("button");
     if (
+      !el?.dataset.deleteHistory &&
       el?.id !== "history-selected" &&
       el?.dataset.action !== "confirm-clear-history"
     )
       return;
-    const selection = el.id === "history-selected" ? selected() : null;
+    const selection = el.dataset.deleteHistory
+      ? [
+          visit(
+            el
+              .closest("article")!
+              .querySelector<HTMLInputElement>("[data-visit]")!,
+          ),
+        ]
+      : el.id === "history-selected"
+        ? boxes()
+            .filter((box) => box.checked && visible(box))
+            .map(visit)
+        : null;
     const title = selection
       ? tr("删除所选记录", "Delete selected visits")
       : t("清除历史记录");
@@ -73,8 +96,10 @@ export function installHistory(
       `<form class="history-range">
  ${
    selection
-     ? ""
-     : `<label>${tr("时间范围", "Time range")} <select id="history-period">
+     ? selection.length === 1
+       ? `<p class="visit-preview" data-user-content>${esc(selection[0].url)}<br>${timeFormat("device", { year: "numeric", month: "2-digit", day: "2-digit", second: "2-digit" }).format(selection[0].time * 1000)} · ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>`
+       : ""
+     : `<p class="micro">${tr("将清除所选时间范围内所有站点的记录，包括搜索结果之外及已折叠的记录。", "This clears all sites in the selected period, including hidden and collapsed visits.")}</p><label>${tr("时间范围", "Time range")} <select id="history-period">
  ${[
    ["1", tr("最近一小时", "Last hour")],
    ["24", tr("最近一天", "Last 24 hours")],
@@ -114,7 +139,7 @@ export function installHistory(
       submit.disabled = !n;
       submit.textContent = tr(
         "删除 " + n + " 条记录",
-        "Delete " + n + " visits",
+        "Delete " + n + (n === 1 ? " visit" : " visits"),
       );
     }
     form.oninput = update;

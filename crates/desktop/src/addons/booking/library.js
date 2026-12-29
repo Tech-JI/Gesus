@@ -10,6 +10,8 @@ function bookingLibrary({
   esc,
   appearance,
   preload,
+  sample,
+  now,
   signal,
 }) {
   const all = (sel, node = document) => Array.from(node.querySelectorAll(sel));
@@ -27,6 +29,10 @@ function bookingLibrary({
     view,
     signature = "",
     seatSignature = "",
+    shownPeriod = "",
+    previousQuery = "",
+    previousSeats = [],
+    waitingForMap = false,
     areas = [],
     branches = [],
     notices = [],
@@ -143,7 +149,7 @@ function bookingLibrary({
      }
    </aside>
    <section class="lib-card lib-zones">
-     <div class="lib-zone-head"><h2>${esc(short(b.name))}</h2><h2 class="results">${t("搜索结果", "Search results")}</h2><span>${t("当前空闲", "Free now")} <b>${b.free ?? "–"}</b></span>
+     <div class="lib-zone-head"><h2>${esc(short(b.name))}</h2><h2 class="results" role="status" id="area-count"></h2><span>${t("当前空闲", "Free now")} <b>${b.free ?? "–"}</b></span>
      <button class="outline" id="sort" aria-pressed="${sort}">${icon("down")}${t("余座优先", "Most free")}</button></div>
      <div class="floor-row">${["", ...floors].map((name, i) => `<button data-floor="${i}" aria-pressed="${floor === name}">${esc(name || t("全部楼层", "All floors"))}</button>`).join("")}</div>
      <div id="area-list"></div>
@@ -166,6 +172,7 @@ function bookingLibrary({
     );
     if (sort) list.sort((a, b) => (b.free ?? -1) - (a.free ?? -1));
     get("library-home").classList.toggle("searching", !!q);
+    get("area-count").textContent = list.length + t(" 个区域", " areas");
     get("area-list").innerHTML =
       list
         .map((r) => {
@@ -183,15 +190,106 @@ function bookingLibrary({
   // Element UI moves the dropdown to body when opened. Keep its association
   // with this selector so a duration can never target the application form.
   const menus = new WeakMap();
+  const minutes = (value) => {
+    if (value === "24:00") return 1440;
+    if (!/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(value)) return NaN;
+    const [h, m] = value.split(":").map(Number);
+    return h * 60 + m;
+  };
+  function openingHours(date) {
+    // Read the area's own notice, never infer opening hours from the time
+    // dropdown (it may list options past closing) or from another branch.
+    const info = text(view.querySelector(".day_info"));
+    const blocks = [
+      info,
+      text(view.querySelector(".seatOperation")),
+      text(view.querySelector(".content .ql-editor")),
+    ].map((s) => s.replaceAll("：", ":"));
+    if (
+      (!date || date === now().date) &&
+      blocks.some((s) =>
+        /(?:今天|今日)\s*(?:闭馆|不开放)|closed today/i.test(s),
+      )
+    )
+      return [];
+    // A reservation window or check-in deadline can follow the hours in
+    // the same pane. Consume consecutive intervals only, up to the next label.
+    const field =
+      /(?<!预约|预订|不)(?:(?:开放|开馆|营业)(?:时间|时段)?|(?:opening|open) hours)\s*:?\s*/i;
+    const range =
+      /^(\d{1,2}:\d\d)\s*(?:[-–—~～至到]+|to)\s*(\d{1,2}:\d\d)(?!\d)/i;
+    for (const block of blocks) {
+      const match = field.exec(block);
+      if (!match && block !== blocks[0]) continue;
+      let value = match ? block.slice(match.index + match[0].length) : block;
+      if (/^(?:闭馆|不开放|closed)/i.test(value)) return [];
+      const ranges = [];
+      for (let part; (part = range.exec(value)); ) {
+        const [, a, b] = part;
+        if (!(minutes(a) < minutes(b))) return;
+        ranges.push([a, b]);
+        value = value.slice(part[0].length).replace(/^[\s,，、;；|/]+/, "");
+      }
+      if (ranges.length) return ranges;
+    }
+  }
   function period() {
     const fields = all(".seatOperation .time-container .el-select", view);
     const [start, end] = fields.map((el) => el.querySelector("input")?.value);
     const picker = fields[1];
     const menu = picker?.querySelector(".el-select-dropdown");
     if (menu) menus.set(picker, menu);
-    return { start, end, menu: menus.get(picker) };
+    const rawDate = view
+      .querySelector(".seatOperation .el-date-editor input")
+      ?.value?.trim();
+    const match = rawDate?.match(
+      /^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})(?!\d)/,
+    );
+    const date = match
+      ? match
+          .slice(1)
+          .map((v) => v.padStart(2, "0"))
+          .join("-")
+      : rawDate;
+    return {
+      date,
+      start,
+      end,
+      hours: openingHours(date),
+      menu: menus.get(picker),
+    };
   }
-  function durations({ start, end, menu }) {
+  function problem({ date, start, end, hours }) {
+    const a = minutes(start),
+      b = minutes(end);
+    if (!(a < b))
+      return t(
+        "请在同一天内选择有效的起止时间。",
+        "Choose a valid start and end on the same day.",
+      );
+    if (hours && !hours.some(([x, y]) => minutes(x) <= a && b <= minutes(y)))
+      return hours.length
+        ? t(
+            "所选时段超出开放时间，请调整。",
+            "Outside opening hours. Adjust the time.",
+          )
+        : t(
+            "该区域暂未开放，请选择其他区域或日期。",
+            "This area is closed. Choose another area or date.",
+          );
+    const current = now();
+    if (
+      /^\d{4}-\d\d-\d\d$/.test(date) &&
+      (date < current.date ||
+        (date === current.date && a < Math.floor(current.time * 60)))
+    )
+      return t(
+        "所选开始时间已过，请调整。",
+        "Start time has passed. Choose a later time.",
+      );
+  }
+  function durations(interval) {
+    const { start, end, menu } = interval;
     if (
       !menu?.isConnected ||
       !/^\d\d:\d\d$/.test(start) ||
@@ -209,7 +307,11 @@ function bookingLibrary({
       const time = [h + hours, m]
         .map((n) => String(n).padStart(2, "0"))
         .join(":");
-      return { hours, time, el: items.get(time) };
+      return {
+        hours,
+        time,
+        el: problem({ ...interval, end: time }) ? undefined : items.get(time),
+      };
     });
   }
   function state(el) {
@@ -241,37 +343,105 @@ function bookingLibrary({
     seats = [];
     selection = "";
     seatSignature = "";
+    shownPeriod = "";
+    previousQuery = "";
+    previousSeats = [];
+    waitingForMap = false;
     side.remove();
   }
+  const periodKey = ({ date, start, end, hours }) =>
+    JSON.stringify([date, start, end, hours]);
   function readSeats() {
     const map = view.querySelector(".seat-area .grid");
-    get("plan-colors").hidden = !map?.querySelector(":scope > img");
-    if (!map?.getClientRects().length) {
-      resetSeats();
-      return;
-    }
-    const { start, end, menu } = period();
+    const interval = period();
+    const { date, start, end, hours, menu } = interval;
     const loading = all(".el-loading-mask", view).some(
       (e) => e.getClientRects().length,
     );
-    seats = loading
-      ? []
-      : all(".draggable[title]", map)
-          .map((el, i) => ({ el, i, name: el.title.trim(), state: state(el) }))
-          .filter((s) => s.name);
-    const key = JSON.stringify([
+    const dots =
+      !map || loading
+        ? []
+        : all(".draggable[title]", map)
+            .map((el, i) => ({
+              el,
+              i,
+              name: el.title.trim(),
+              state: state(el),
+            }))
+            .filter((s) => s.name);
+    // A changed picker is not proof the library has replaced its old map.
+    // Re-enable the list after a loading cycle or a visible map change.
+    const query = JSON.stringify([date, start, end]);
+    if (previousQuery && previousQuery !== query) {
+      selection = "";
+      mark();
+      waitingForMap = true;
+    }
+    if (
+      loading ||
+      dots.length !== previousSeats.length ||
+      dots.some(
+        ({ el, name, state }, i) =>
+          el !== previousSeats[i].el ||
+          name !== previousSeats[i].name ||
+          state !== previousSeats[i].state,
+      )
+    )
+      waitingForMap = false;
+    previousSeats = dots;
+    previousQuery = query;
+    const issue =
+      problem(interval) ||
+      (waitingForMap &&
+        t(
+          "尚未确认原图已更新，请等待或切回原站核对。",
+          "Map update not confirmed. Wait or check the original site.",
+        ));
+    const notice = get("hours");
+    notice.classList.toggle("warning", !!issue || !hours);
+    const message = [
+      hours?.length
+        ? t("开放时间 ", "Hours ") + hours.map((r) => r.join("–")).join(", ")
+        : !hours
+          ? t(
+              "未识别开放时间，请在原站核对。",
+              "Hours unknown. Verify on the original site.",
+            )
+          : "",
+      issue ||
+        t(
+          "座位状态仅为所选时段的查询结果，预约以原站确认为准。",
+          "These are query results for this period. Only the library can confirm a booking.",
+        ),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    if (notice.textContent !== message) notice.textContent = message;
+    get("plan-colors").hidden = !map?.querySelector(":scope > img");
+    if (!map?.getClientRects().length) {
+      resetSeats();
+      sample(undefined, true);
+      return;
+    }
+    seats = issue ? [] : dots;
+    shownPeriod = periodKey(interval);
+    const dataKey = JSON.stringify([
       location.hash,
-      start,
-      end,
+      shownPeriod,
+      seats.map((s) => [s.name, s.state]),
+    ]);
+    sample(seats.length ? dataKey : undefined, loading);
+    const key = JSON.stringify([
+      dataKey,
+      issue,
       !!menu?.isConnected,
       menu?.getElementsByTagName("li").length,
       text(menu?.querySelector(".selected")),
       loading,
-      seats.map((s) => [s.name, s.state]),
     ]);
     if (side.parentElement !== wrap) wrap.append(side);
     if (key === seatSignature) {
-      if (selection && !highlight?.isConnected)
+      if (selection && !find("show-seat") && !highlight?.isConnected)
         mark(seats.find((s) => s.name === selection)?.el);
       return;
     }
@@ -280,26 +450,30 @@ function bookingLibrary({
       panel.innerHTML = `<section class="lib-card lib-finder">
        <div id="interval"></div>
        ${search("seat-query", t("搜索座号，如 056", "Search seat, e.g. 056"), seatFilter)}
-       <div id="states"></div>
+       <div id="states" role="group" aria-label="${t("筛选座位状态", "Filter seats by status")}"></div>
+       <small id="seat-count" role="status"></small>
        <div id="seat-choice" aria-live="polite"></div>
-       <div id="seat-list"></div>
+       <div id="seat-list" role="group" aria-label="${t("座位列表，方向键移动，回车定位", "Seats. Use arrow keys to move and Enter to locate.")}"></div>
      </section>`;
     }
-    const choices = durations({ start, end, menu });
+    const choices = durations(interval);
     find("interval").innerHTML =
-      `<strong>${t("按时段找座", "Find a seat")}</strong><b>${esc(start)} – ${esc(end)}</b>
+      `<strong>${t("按时段找座", "Find a seat")}</strong><b>${esc(date)} ${esc(start)} – ${esc(end)}</b>
     ${choices.some((r) => r.el) ? `<div class="lengths">${choices.map((r) => `<button data-length="${r.hours}" ${r.el ? "" : "disabled"} aria-pressed="${end === r.time}">${r.hours} ${t("小时", "h")}</button>`).join("")}</div>` : ""}`;
+    find("seat-query").disabled = !seats.length;
     if (!seats.length) {
       selection = "";
       mark();
       find("states").innerHTML = find("seat-choice").innerHTML = "";
+      find("seat-count").textContent = issue || "";
       find("seat-list").innerHTML =
-        `<div class="lib-empty">${loading ? t("正在更新座位图…", "Updating…") : t("请在原图查看座位", "Check the map for seats")}</div>`;
+        `<div class="lib-empty">${issue || (loading ? t("正在更新座位图…", "Updating…") : t("未读取到座位，请刷新或切回原站。", "Could not read seats. Refresh or use the original site."))}</div>`;
       return;
     }
     updateSeats();
   }
   function updateSeats() {
+    const previousFocus = panel.activeElement?.getAttribute("data-seat");
     const q = seatFilter.trim().toLowerCase();
     const list = seats.filter(
       (s) =>
@@ -313,25 +487,88 @@ function bookingLibrary({
       )
       .join("");
     const selected = list.find((s) => s.name === selection);
-    if (!selected) selection = "";
+    const count = list.length + t(" 个座位", " seats");
+    if (find("seat-count").textContent !== count)
+      find("seat-count").textContent = count;
+    if (!seats.some((s) => s.name === selection)) selection = "";
     mark(selected?.el);
     find("seat-choice").innerHTML = selected
       ? `<div><strong>${esc(selected.name)}</strong><small>${label(selected.state)}</small></div>${["free", "partial"].includes(selected.state) ? `<button class="primary" id="view-seat">${t("查看详情", "Details")}${icon("forward")}</button>` : ""}`
-      : `<small>${t("点击座号在图上定位，再查看详情。", "Select a number to locate it on the map.")}</small>`;
+      : selection
+        ? `<small>${esc(selection)} · ${t("已被筛选隐藏", "Hidden by filters")}</small><button class="link" id="show-seat">${t("定位", "Show")}</button>`
+        : `<small>${t("点击座号在图上定位，再查看详情。", "Select a number to locate it on the map.")}</small>`;
     const suffix = (s) => s.name.match(/\d+$/)?.[0];
     const compact =
       seats.every((s) => suffix(s)) &&
       new Set(seats.map(suffix)).size === seats.length;
     find("seat-list").classList.toggle("full", !compact);
+    const tabStop =
+      list.find((s) => String(s.i) === previousFocus) || selected || list[0];
     find("seat-list").innerHTML =
       list
         .map(
           (s) =>
-            `<button data-seat="${s.i}" data-kind="${s.state}" title="${esc(s.name)} · ${label(s.state)}" aria-label="${esc(s.name)} ${label(s.state)}" aria-pressed="${s === selected}">${esc(compact ? suffix(s) : s.name)}</button>`,
+            `<button data-seat="${s.i}" data-kind="${s.state}" data-label="${label(s.state)}" tabindex="${s === tabStop ? 0 : -1}" title="${esc(s.name)} · ${label(s.state)}" aria-label="${esc(s.name)} ${label(s.state)}" aria-pressed="${s === selected}">${esc(compact ? suffix(s) : s.name)}</button>`,
         )
         .join("") ||
       `<div class="lib-empty">${t("当前条件下无匹配座位", "No matching seats")}</div>`;
+    if (previousFocus != null)
+      (
+        panel.querySelector('[data-seat][tabindex="0"]') || find("seat-query")
+      ).focus({ preventScroll: true });
   }
+  // Make the whole map one Tab stop, even in a room with hundreds of seats.
+  panel.addEventListener(
+    "focusin",
+    (e) => {
+      if (!e.target.matches("[data-seat]")) return;
+      const old = panel.querySelector('[data-seat][tabindex="0"]');
+      if (old && old !== e.target) old.tabIndex = -1;
+      e.target.tabIndex = 0;
+    },
+    { signal },
+  );
+  panel.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.target.id === "seat-query" && e.key === "Enter" && !e.isComposing)
+        panel.querySelector("[data-seat]")?.click();
+      if (
+        !e.target.matches("[data-seat]") ||
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey
+      )
+        return;
+      if (
+        ![
+          "ArrowLeft",
+          "ArrowRight",
+          "ArrowUp",
+          "ArrowDown",
+          "Home",
+          "End",
+        ].includes(e.key)
+      )
+        return;
+      const buttons = all("[data-seat]", panel);
+      const index = buttons.indexOf(e.target);
+      const columns = getComputedStyle(
+        find("seat-list"),
+      ).gridTemplateColumns.split(" ").length;
+      const position = {
+        ArrowLeft: index - 1,
+        ArrowRight: index + 1,
+        ArrowUp: index - columns,
+        ArrowDown: index + columns,
+        Home: 0,
+        End: buttons.length - 1,
+      }[e.key];
+      e.preventDefault();
+      buttons[position]?.focus();
+    },
+    { signal },
+  );
   panel.addEventListener(
     "input",
     (e) => {
@@ -369,6 +606,12 @@ function bookingLibrary({
         panel
           .querySelector(`[data-status="${status}"]`)
           ?.focus({ preventScroll: true });
+      } else if (btn.id === "show-seat") {
+        status = "all";
+        seatFilter = find("seat-query").value = "";
+        updateSeats();
+        panel.querySelector("[data-seat][aria-pressed=true]")?.focus();
+        highlight?.scrollIntoView({ block: "nearest", inline: "nearest" });
       } else if (d.seat !== undefined) {
         const seat = seats.find((s) => s.i === Number(d.seat));
         if (!seat) return;
@@ -381,6 +624,15 @@ function bookingLibrary({
       } else if (btn.id === "view-seat") {
         // Only forward a deliberate details click to a still matching map dot.
         const el = highlight;
+        const current = period();
+        if (
+          problem(current) ||
+          periodKey(current) !== shownPeriod ||
+          !navigator.onLine
+        ) {
+          schedule();
+          return;
+        }
         if (
           el &&
           view.contains(el) &&
@@ -425,6 +677,7 @@ function bookingLibrary({
      )
      .join("")}
    </select>
+   <button class="outline" id="zoom" aria-pressed="${host.hasAttribute("data-zoom")}">${icon("search")}${t("放大地图", "Zoom map")} 150%</button>
    <button class="outline" id="plan-colors" aria-pressed="${host.hasAttribute("data-original-plan")}">
      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
      ${t("原色底图", "Original plan")}
@@ -455,7 +708,13 @@ function bookingLibrary({
       const d = button.dataset;
       if (d.url !== undefined) location.assign(urls[Number(d.url)]);
       else if (button.id === "refresh") location.reload();
-      else if (button.id === "plan-colors") {
+      else if (button.id === "zoom") {
+        button.setAttribute(
+          "aria-pressed",
+          String(host.toggleAttribute("data-zoom")),
+        );
+        highlight?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      } else if (button.id === "plan-colors") {
         button.setAttribute(
           "aria-pressed",
           String(host.toggleAttribute("data-original-plan")),
@@ -572,7 +831,7 @@ function bookingLibrary({
             )
           : `<button class="outline" data-url="2">${icon("back")}${t("全部区域", "All areas")}</button>${page === "map" ? areaPicker(active) : ""}`;
       host.dataset.view = page;
-      root.innerHTML = `<div class="app">${header()}<div class="wrap lib-tools">${tools}<div class="lib-links">${shortcuts(nav)}</div></div>${page === "home" ? '<main class="wrap" id="library-home"></main>' : ""}</div>`;
+      root.innerHTML = `<div class="app">${header()}<div class="wrap lib-tools">${tools}<div class="lib-links">${shortcuts(nav)}</div></div>${page === "home" ? '<main class="wrap" id="library-home"></main>' : page === "map" ? '<div class="wrap" id="hours" role="status"></div>' : ""}</div>`;
       if (page === "home") renderHome();
       if (focused) get("area-query")?.focus({ preventScroll: true });
       signature = key;
@@ -581,7 +840,10 @@ function bookingLibrary({
     appearance(true);
     preload.mounted();
     if (page === "map") readSeats();
-    else resetSeats();
+    else {
+      sample(key);
+      resetSeats();
+    }
   }
   function schedule() {
     if (!frame)
@@ -628,12 +890,17 @@ function bookingLibrary({
   });
   for (const event of ["hashchange", "popstate"])
     window.addEventListener(event, navigate, { signal });
-  window.addEventListener("change", schedule, { signal });
+  for (const event of ["change", "input", "visibilitychange"])
+    window.addEventListener(event, schedule, { signal });
+  const tick = setInterval(() => {
+    if (page === "map" && !document.hidden && !original) schedule();
+  }, 60000);
   schedule();
   return {
     refresh,
     stop() {
       observer.disconnect();
+      clearInterval(tick);
       cancelAnimationFrame(frame);
       clear();
     },

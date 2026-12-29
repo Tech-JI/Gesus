@@ -22,3 +22,7 @@ export function clockTime(n: number) {
     String(n % 60).padStart(2, "0")
   );
 }
+export function lessonLabel(period: string) {
+  const times = lessonTime(period);
+  return times ? clockTime(times.from) + "–" + clockTime(times.to) : "";
+}

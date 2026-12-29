@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { checkMacWindow } from "./fixtures/mac-windows.mjs";
+import { reviewExtensionUpdate } from "./fixtures/extension-permissions.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -462,10 +463,7 @@ async function x11Tools() {
     ),
   );
   await manager.screenshot({ path: join(dir, "extension-manager.png") });
-  await api("browser.tabs", {
-    action: "close",
-    tab_id: (await api("state")).active,
-  });
+  await reviewExtensionUpdate({ api, extension, manager, shell, until });
   web = pages().find((p) => p.url() === origin + "/");
   await web.reload();
   await until(

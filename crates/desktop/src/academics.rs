@@ -395,8 +395,24 @@ pub fn read(cookies: Vec<CampusCookie>, params: &Value) -> Value {
     };
     match data {
         Ok(v) => json!({"result":v}),
-        Err(_) => {
-            json!({"error":"教务数据暂不可用，请检查校园登录或稍后重试。","status":"unavailable"})
+        Err(error) => {
+            // Report only a category. A transport error can contain a private URL.
+            let status = if let Some(http) = error.downcast_ref::<reqwest::Error>() {
+                if http.is_timeout() {
+                    "timeout"
+                } else if http.is_connect() {
+                    "offline"
+                } else {
+                    "unavailable"
+                }
+            } else {
+                match error.to_string().as_str() {
+                    "timeout" => "timeout",
+                    "sign in required" | "login required" => "needs_login",
+                    _ => "unavailable",
+                }
+            };
+            json!({"error":"教务数据暂不可用，请检查校园登录或稍后重试。","status":status})
         }
     }
 }

@@ -440,7 +440,31 @@ button.tt-block:hover {
     container: date / inline-size;
   }
 }
+@container widget (height < 211px) {
+  .widget-grid .widget-head:has(+ [data-sync-info="schedule"]) {
+    margin: 0 28px 3px 0;
+  }
+  .widget-grid [data-sync-info="schedule"] {
+    position: absolute;
+    top: 13px;
+    right: 17px;
+    width: 24px;
+    font-size: 0;
+    padding: 0;
+    text-align: center;
+  }
+  [data-sync-info="schedule"]::before {
+    content: "ⓘ";
+    font-size: 16px;
+  }
+}
 @container widget (width < 276px) and (height < 211px) {
+  .widget-grid .widget-head:has(+ [data-sync-info="schedule"]) {
+    margin-inline: -12px 16px;
+  }
+  .widget-grid [data-sync-info="schedule"] {
+    right: 5px;
+  }
   .tt-grid {
     grid-template-rows: 20px repeat(var(--tt-periods), minmax(0, 1fr));
   }
@@ -475,5 +499,32 @@ button.tt-block:hover {
 @container controls (width < 180px) {
   .tt-nav button:not([data-study="today"]) {
     display: none;
+  }
+}
+
+.tt-details .tt-row:focus,
+.tt-strip button:focus-visible,
+.tt-block:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+@media (prefers-contrast: more) {
+  .tt-row :is(time, small),
+  .week-detail .micro {
+    color: var(--ink);
+  }
+}
+@media (forced-colors: active) {
+  .tt-grid .tt-block {
+    border: 2px solid Highlight;
+  }
+  .tt-strip [data-occupied="true"]::after {
+    background: ButtonText;
+  }
+}
+@media (max-width: 560px) {
+  .tt-details .tt-row {
+    flex-wrap: wrap;
+    gap: 6px;
   }
 }

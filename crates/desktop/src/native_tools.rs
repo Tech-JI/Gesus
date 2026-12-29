@@ -1,6 +1,22 @@
 use super::*;
 
 impl Engine {
+    pub(super) fn extension_permissions(&mut self, params: Json, reply: Reply) {
+        // Paths originate only from Chromium's manager, and never leave the
+        // native process. Read the small manifests off the browser UI thread.
+        let profile = self.bridge.profile.clone();
+        let (tx, rx) = mpsc::channel();
+        self.extension_command(include_str!("extension-permissions.js"), tx);
+        std::thread::spawn(move || {
+            let response = rx.recv_timeout(Duration::from_secs(16)).unwrap_or_default();
+            let result = extension_permissions::check(&profile, &response["result"], &params)
+                .unwrap_or_else(
+                    |_| json!({"error":"扩展权限检查暂不可用 / Extension permissions unavailable"}),
+                );
+            let _ = reply.send(result);
+        });
+    }
+
     pub(super) fn list_extensions(&mut self, reply: Reply) {
         let expression = r#"new Promise(resolve => chrome.developerPrivate.getExtensionsInfo(
             {includeDisabled: false, includeTerminated: false},

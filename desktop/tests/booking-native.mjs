@@ -133,6 +133,16 @@ export async function bookingNative(page, api) {
     await find(`#days [data-day="${day}"][aria-pressed=true]`).waitFor();
   }
   await checkFrames(page);
+  assert.match(
+    await find("#snapshot").innerText(),
+    /booking\.gc\.sjtu\.edu\.cn.*UTC\+8/,
+  );
+  await find("#query").fill("326B");
+  assert.equal(await find("#matches").innerText(), "1 项结果");
+  assert(await find("#hiddenSelection").isVisible());
+  assert(await find("#review").isDisabled());
+  await find("#reveal").click();
+  assert.equal(await find("#query").inputValue(), "");
   await find("#start").selectOption("11.25");
   assert(await find("#review").isDisabled());
   assert.match(await find("#conflict").innerText(), /12:00–12:15/);
@@ -229,7 +239,80 @@ export async function bookingNative(page, api) {
   await page.goto(lab + "?login");
   await page.locator('input[type="password"]').click({ timeout: 1000 });
   assert.equal(await host.count(), 0);
+  await bookingTimes(page, api, site, lab);
   await libraryNative(page, api);
+}
+
+async function bookingTimes(page, api, site, lab) {
+  await api("preferences.patch", { booking_rooms: true });
+  const find = (selector) => page.locator("#gesus-booking").locator(selector);
+  async function load(url, html, time) {
+    const target = url + "?time=" + time;
+    await page.route(target, (route) =>
+      route.fulfill({
+        contentType: "text/html;charset=utf-8",
+        body: html.replace(
+          '<meta charset="utf-8">',
+          `<meta charset="utf-8"><script>Date.now=()=>Date.parse("${date}T${time}:00+08:00")</script>`,
+        ),
+      }),
+    );
+    await page.goto(target);
+    await find("#start").waitFor({ timeout: 5000 });
+  }
+  await load(site, rooms(), "11:46");
+  // The 12:00 slot is occupied. Wait for the next continuous hour.
+  assert.equal(await find("#start").inputValue(), "12.25");
+  assert.equal(await find("#end").inputValue(), "13.25");
+  assert(await find("#review").isEnabled());
+  // The tab may have stayed in the background overnight.
+  await page.evaluate(() => {
+    Date.now = () => Date.parse("2099-12-28T08:50:00+08:00");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  assert(await find("#today").isDisabled());
+  assert.equal(await find("#today").getAttribute("data-day"), "1");
+  assert(await find("#review").isDisabled());
+  assert.match(await find("#snapshot").innerText(), /排期可能已变化/);
+  await load(site, rooms(), "21:00");
+  assert.equal(await find("#start").inputValue(), "21");
+  assert.equal(await find("#end").inputValue(), "22");
+  await load(site, rooms(), "21:01");
+  assert(await find("#noSlot").isVisible());
+  assert(await find("#review").isDisabled());
+  await find("#start").selectOption("21.25");
+  assert.equal(await find("#end").inputValue(), "22");
+  assert.match(await find("#error").innerText(), /上限/);
+  await load(
+    site,
+    rooms().replace("room-meetings-item ", "room-meetings-item disabled"),
+    "09:15",
+  );
+  assert.match(await find("#noSlot").innerText(), /没有连续/);
+  assert(await find("#review").isDisabled());
+  assert.equal(await find("#count").innerText(), "0");
+  for (const [url, html] of [
+    [site, rooms()],
+    [lab, labs()],
+  ]) {
+    await load(url, html, "22:14");
+    assert.match(await find("#noSlot").innerText(), /下一开放日/);
+    assert(await find("#start").isDisabled());
+    assert(await find("#end").isDisabled());
+    assert.equal(await find("#start").inputValue(), "0");
+    assert.equal(await find(".block.selected").count(), 0);
+    assert(await find("#review").isDisabled());
+    if (url === site) assert(await find("#frequent").isDisabled());
+  }
+  const name = "118 Advanced Electromechanical Systems Laboratory Station B";
+  await load(lab, labs().replace("228 Optics Lab", name), "07:30");
+  assert.equal(await find("#start").inputValue(), "8.5");
+  assert((await find(".name").getAttribute("aria-label")).includes(name));
+  assert(
+    await find(".name strong").evaluate(
+      (el) => el.scrollWidth <= el.clientWidth,
+    ),
+  );
 }
 
 // Only local HTML is served here, including the final form. A native dot
@@ -246,8 +329,10 @@ async function libraryNative(page, api) {
  <button class="el-menu-item pleft60 is-disabled"><span>C200<span class="corner">(2/2)</span></span></button>
  </div></div>
 </div><div class="innerWrap">首页</div></div></div></div>
-<template id="map"><div class="seat"><section class="seatOperation"><div class="time-container">
-<div class="el-select"><input value="09:45"></div>
+<template id="map"><div class="seat">
+<div class="day_info"><div class="pane"><span>开放时间：</span><span id="hours">08:00–22:30</span></div></div>
+<section class="seatOperation"><div class="el-date-editor"><input value="${date}"></div><div class="time-container">
+<div class="el-select"><input id="begin" value="09:45"></div>
 <div class="el-select"><input id="end" value="10:45"><ul class="el-select-dropdown" hidden>
 <li class="el-select-dropdown__item selected">10:45</li>
 <li class="el-select-dropdown__item" onclick="extend(this)">11:45</li>
@@ -299,6 +384,7 @@ function extend(item){
   await q("#sort").click();
   assert(await q(".zone").first().isDisabled());
   await q("#area-query").fill("B200");
+  assert.equal(await q("#area-count").innerText(), "1 个区域");
   assert.equal(await q(".zone").count(), 1);
   await q(".zone").click();
   const plan = page.locator(".grid > img");
@@ -308,6 +394,11 @@ function extend(item){
   await checkFrames(page);
   assert.equal(await blend(), "multiply");
   const dot = page.locator(".grid .green");
+  assert.match(await q("#hours").innerText(), /08:00–22:30/);
+  const width = (await plan.boundingBox()).width;
+  await q("#zoom").click();
+  assert.equal((await plan.boundingBox()).width, width * 1.5);
+  await q("#zoom").click();
   await api("preferences.patch", { theme: "dark" });
   await page.locator("#gesus-booking[data-dark]").waitFor();
   assert.equal(await blend(), "screen");
@@ -341,6 +432,40 @@ function extend(item){
   assert.equal(await seat("[data-seat]").innerText(), "057");
   await seat("[data-status=all]").click();
   assert.equal(await seat("[data-seat]").count(), 3);
+  await page.emulateMedia({ forcedColors: "active" });
+  const first = seat('[data-seat="0"]');
+  assert.match(await seat("#seat-list").ariaSnapshot(), /LB2-M-056 全程空闲/);
+  assert.match(await seat("#seat-list").ariaSnapshot(), /LB2-M-057 半空闲/);
+  assert.match(await seat("#seat-list").ariaSnapshot(), /LB2-M-058 使用中/);
+  assert.equal(await seat('[data-seat][tabindex="0"]').count(), 1);
+  assert.match(
+    await first.evaluate((el) => getComputedStyle(el, "::after").content),
+    /全程空闲/,
+  );
+  const outlines = await page
+    .locator(".seat-area .draggable")
+    .evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).outlineStyle));
+  assert.deepEqual(outlines, ["solid", "dashed", "double"]);
+  await first.focus();
+  await page.keyboard.press("ArrowRight");
+  assert(
+    await seat('[data-seat="1"]').evaluate((el) =>
+      el.matches(":focus-visible"),
+    ),
+  );
+  await page.keyboard.press("End");
+  assert(await seat('[data-seat="2"]').evaluate((el) => el.matches(":focus")));
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  assert(
+    await first.evaluate(
+      (el) =>
+        el.matches(":focus") && el.getAttribute("aria-pressed") === "true",
+    ),
+  );
+  assert.equal(await seat('[data-seat][tabindex="0"]').count(), 1);
+  assert(await page.locator("#application").isHidden());
+  await page.emulateMedia({ forcedColors: "none" });
   assert(await seat('[data-length="3"]').isDisabled());
   await seat('[data-length="2"]').click();
   await seat('[data-length="2"][aria-pressed=true]').waitFor();
@@ -348,12 +473,97 @@ function extend(item){
   assert.equal(await page.locator("#form-time").inputValue(), "10:45");
   assert.equal(await seat("[data-status=partial] b").innerText(), "0");
   await seat("#seat-query").fill("056");
-  await seat("[data-seat]").click();
+  assert.equal(await seat("#seat-count").innerText(), "1 个座位");
+  await seat("#seat-query").press("Enter");
+  assert(await page.locator(".green[data-gesus-located]").isVisible());
+  await seat("#seat-query").fill("057");
+  await seat("#show-seat").click();
   assert(await page.locator(".green[data-gesus-located]").isVisible());
   assert(await page.locator("#application").isHidden());
   await seat("#view-seat").click();
   await page.locator("#cancel").click();
   assert.equal(await page.evaluate(() => !!window.submitted), false);
+  await page.evaluate(() => {
+    document.querySelector("#begin").value = "14:15";
+    document.querySelector("#end").value = "15:15";
+    window.dispatchEvent(new Event("change"));
+  });
+  await q("#hours.warning").filter({ hasText: "尚未确认" }).waitFor();
+  assert.equal(await seat("#view-seat,[data-seat]").count(), 0);
+  assert.equal(await page.locator(".green[data-gesus-located]").count(), 0);
+  await page.evaluate(() => {
+    document.querySelector(".green").className = "draggable yellow";
+  });
+  await seat('[data-seat="0"][data-kind=busy]').waitFor();
+  assert.equal(await seat("#view-seat").count(), 0);
+  async function interval(start, end, valid) {
+    await page.evaluate(
+      ([start, end]) => {
+        document.querySelector("#begin").value = start;
+        document.querySelector("#end").value = end;
+        const dot = document.querySelector(".draggable");
+        dot.className = "draggable green";
+        dot.replaceWith(dot.cloneNode(true));
+        document
+          .querySelector("#end")
+          .dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      [start, end],
+    );
+    await seat("#interval b").filter({ hasText: end }).waitFor();
+    await seat("#interval b").filter({ hasText: start }).waitFor();
+    if (valid) {
+      assert((await seat("[data-seat]").count()) > 0);
+      assert.equal(await q("#hours.warning").count(), 0);
+    } else {
+      assert(await q("#hours.warning").isVisible());
+      assert.equal(await seat("[data-seat],#view-seat").count(), 0);
+      assert.equal(await page.locator(".green[data-gesus-located]").count(), 0);
+    }
+  }
+  await page.evaluate(() => {
+    document.querySelector("#hours").textContent =
+      "08:00–22:30 预约时间：08:00–23:59";
+  });
+  await interval("22:14", "23:30", false);
+  assert.match(await q("#hours").innerText(), /超出开放时间/);
+  await interval("22:14", "22:30", true);
+  await interval("07:45", "08:45", false);
+  await interval("08:00", "09:00", true);
+  await interval("22:14", "00:30", false);
+  assert.match(await q("#hours").innerText(), /同一天/);
+  await page.evaluate(() => {
+    document.querySelector(".el-date-editor input").value = "2020/1/2";
+  });
+  await interval("09:00", "10:00", false);
+  assert.match(await q("#hours").innerText(), /开始时间已过/);
+  await page.evaluate(() => {
+    Date.now = () => Date.parse("2099-12-26T08:00:00+08:00");
+    document.querySelector(".el-date-editor input").value = "2099-12-26";
+    document.querySelector(".day_info .pane").firstElementChild.textContent =
+      "今日闭馆，常规开放时间：";
+  });
+  await interval("09:30", "10:30", false);
+  assert.match(await q("#hours").innerText(), /暂未开放/);
+  await page.evaluate(() => {
+    document.querySelector(".el-date-editor input").value = "2099-12-27";
+    document.querySelector("#hours").textContent = "08:00–12:00，14:00–22:30";
+  });
+  await interval("11:00", "14:30", false);
+  assert.match(await q("#hours").innerText(), /超出开放时间/);
+  await interval("09:45", "11:45", true);
+  await seat('[data-seat="0"]').click();
+  // The native page can change between the selection and the next frame.
+  await page.evaluate(() => {
+    document.querySelector("#hours").textContent = "闭馆";
+    document
+      .querySelector("#gesus-library-seats")
+      .shadowRoot.getElementById("view-seat")
+      .click();
+  });
+  await q("#hours.warning").waitFor();
+  assert(await page.locator("#application").isHidden());
+  assert.equal(await seat("#view-seat").count(), 0);
   await q("#original").click();
   await q("#return").waitFor();
   assert.equal(await blend(), "normal");

@@ -218,6 +218,7 @@ async function identity({ page, replies, state, calls }, url) {
   const update = () =>
     page.evaluate(() => window.dispatchEvent(new Event("gesus:tab-transfer")));
   // Same cookie count, no Canvas identity, and the dashboard editor has focus.
+  const previous = { ...calls };
   state.auth.revision++;
   replies.set("schedule", (route, _, json) => {
     for (const row of json.result.classes) row.title = "New account";
@@ -226,6 +227,8 @@ async function identity({ page, replies, state, calls }, url) {
   await update();
   await page.locator(".study").filter({ hasText: "New account" }).waitFor();
   await pending.release();
+  for (const key of ["degree", "mydegree", "second_class", "schedule"])
+    assert.equal(calls[key], previous[key] + 1, key);
   await page.locator(showWeek).click();
   await page
     .locator(".week-detail")
@@ -364,6 +367,7 @@ async function malformed({ page, replies }, url) {
     .getByText("Dining service unavailable", { exact: false })
     .waitFor();
   await page.locator("[data-study=report]").click();
+  await page.locator(".credit-report [data-study=toggle-grades]").click();
   await page.locator(".credit-report").filter({ hasText: "✓ A" }).waitFor();
   await page.keyboard.press("Escape");
   await page.locator(showWeek).click();
@@ -395,7 +399,7 @@ async function malformed({ page, replies }, url) {
 }
 
 async function calendarSnapshots({ page, prefs, replies, state }, url) {
-  prefs.widgets = ["assignments", "notices"].map((id) =>
+  prefs.widgets = ["assignments", "notices", "upcoming"].map((id) =>
     sizeWidget({ id, width: 2 }),
   );
   // A malformed public channel must not prevent Canvas notices from updating.
@@ -448,9 +452,19 @@ async function calendarSnapshots({ page, prefs, replies, state }, url) {
   await count.filter({ hasText: "2/2" }).waitFor();
   await notice.filter({ hasText: "Updated notice" }).waitFor();
   // Clearing a different account's tasks must not discard a local draft.
+  await page.locator('[data-canvas-tab="done"]').click();
+  const task = page
+    .locator(".bc-task-list")
+    .filter({ hasText: data.assignments[0].title });
+  const event = page.locator(".upcoming-list").filter({ hasText: "两天活动" });
+  await task.waitFor();
+  await event.waitFor();
   await page.locator('[data-action="canvas-add"]').click();
   const draft = page.locator('#canvas-add-task [name="title"]');
+  const date = page.locator('#canvas-add-task [name="date"]');
+  await date.fill("2027-03-02");
   await draft.fill("work in progress");
+  await draft.evaluate((el) => el.setSelectionRange(2, 6));
   data.user_id = "offline-user-8";
   data.assignments.length = 1;
   data.announcements = [];
@@ -464,7 +478,17 @@ async function calendarSnapshots({ page, prefs, replies, state }, url) {
   await refresh();
   await count.filter({ hasText: "0/0" }).waitFor();
   assert.equal(await draft.inputValue(), "work in progress");
-  assert(await draft.evaluate((el) => el === document.activeElement));
+  await task.waitFor({ state: "detached" });
+  await event.waitFor({ state: "detached" });
+  assert.equal(await date.inputValue(), "2027-03-02");
+  assert.deepEqual(
+    await draft.evaluate((el) => [
+      document.activeElement === el,
+      el.selectionStart,
+      el.selectionEnd,
+    ]),
+    [true, 2, 6],
+  );
 }
 
 async function canvasChange({ page, replies, state }, url) {

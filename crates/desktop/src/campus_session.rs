@@ -373,6 +373,8 @@ impl Engine {
                 {
                     self.vault.revision += 1;
                     self.canvas_generation = self.vault.revision;
+                    // Card and mail otherwise reuse slots keyed by the login cookies.
+                    self.services = Default::default();
                 }
                 self.canvas.authenticated(&user_id, name);
                 if self.canvas.data.is_null() {

@@ -8,7 +8,7 @@ function canvasTools(
   archive,
 ) {
   if (window !== top || location.origin !== "https://oc.sjtu.edu.cn") return;
-  window[Symbol.for("gesus.first-view")]?.();
+  window[Symbol.for("gesus.canvas.first-view")]?.();
   const design = {
     search: true,
     card_tasks: true,
@@ -101,11 +101,17 @@ function canvasTools(
         },
         { capture: true, signal },
       );
-    if (!document.documentElement)
-      document.addEventListener("DOMContentLoaded", paint, {
-        once: true,
-        signal,
+    if (!document.documentElement) {
+      // Apply the palette as soon as the root appears, before the rest of
+      // the document and any slow dashboard scripts finish loading.
+      const root = new MutationObserver(() => {
+        if (!document.documentElement) return;
+        root.disconnect();
+        paint();
       });
+      root.observe(document, { childList: true });
+      signal.addEventListener("abort", () => root.disconnect());
+    }
     if (options.theme === "system")
       media.addEventListener("change", paint, { signal });
     signal.addEventListener(
@@ -214,37 +220,34 @@ function canvasTools(
     mounted.push(host);
     return { el, host };
   }
-
-  // Install before parsing the dashboard. Only mask known Canvas regions,
-  // never the app shell, authentication prompts or unrelated course pages.
+  // Keep the dashboard's own skeleton out of the handoff, including when
+  // Canvas replaces its cards after mount. Do not touch native inline styles.
   const homeRoute = /^\/(?:dashboard\/?)?$/;
+  const safeRegion =
+    ':not(body, form, :has(form, dialog, [role="dialog"], #header, #right-side, #right-side-wrapper, #gesus-dashboard))';
+  const regions =
+    "#dashboard,#dashboard_page,#DashboardCard_Container,.ic-Dashboard";
+  const mountTimeout = 8000;
   const curtain = new CSSStyleSheet();
   let fallback;
-  function cover(on) {
+  function cover(on, timeout = 0) {
     clearTimeout(fallback);
     curtain.replaceSync(
       on
-        ? "@media screen { html:not(:has(input[type=password])) :is(#dashboard,#dashboard_page,#DashboardCard_Container,#dashboard_header_container,.ic-Dashboard):not(:has(#gesus-dashboard)) {display:none!important} }"
+        ? `@media screen { html:not(:has(input[type=password])) :is(${regions},#dashboard_header_container)${safeRegion} {display:none!important} }`
         : "",
     );
-  }
-  function waitForBoard() {
-    cover(true);
-    fallback = setTimeout(() => cover(false), 8000);
+    if (on && timeout) fallback = setTimeout(() => cover(false), timeout);
   }
   if (options.dashboard) {
     document.adoptedStyleSheets.push(curtain);
-    if (homeRoute.test(location.pathname)) waitForBoard();
-    signal.addEventListener(
-      "abort",
-      () => {
-        cover(false);
-        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-          (s) => s !== curtain,
-        );
-      },
-      { once: true },
-    );
+    if (homeRoute.test(location.pathname)) cover(true, mountTimeout);
+    signal.addEventListener("abort", () => {
+      clearTimeout(fallback);
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== curtain,
+      );
+    });
   }
   function mount() {
     if (signal.aborted || !document.body) return;
@@ -263,8 +266,7 @@ function canvasTools(
     const grades =
       options.grades && /^\/courses\/\d+\/grades(?:\/\d+)?\/?$/.test(route);
     const home = options.dashboard && homeRoute.test(route);
-    if (home) waitForBoard();
-    else cover(false);
+    if (options.dashboard) cover(home, mountTimeout);
     const courseId =
       options.dashboard &&
       design.course_plan &&
@@ -278,21 +280,26 @@ function canvasTools(
       life.addEventListener("abort", () => cover(false), { once: true });
     const common = { say, icon, esc, signal: life, en: options.en };
     // Some Canvas views mount after DOMContentLoaded. Wait only for missing
-    // mount points, then release the dashboard if Canvas never initializes.
+    // mount points. The dashboard handles fallback if the API isn't ready.
     let timer, frame;
-    const until = Date.now() + 8000;
+    const until = Date.now() + mountTimeout;
     function attach() {
       if (life.aborted) return;
       const findTarget = () =>
         home
-          ? document.querySelector(
-              "#dashboard,#dashboard_page,#DashboardCard_Container,.ic-Dashboard",
-            ) || document.querySelector("#content")
+          ? document.querySelector(`:is(${regions})${safeRegion}`) ||
+            document.querySelector("#content")
           : document.querySelector(
               "#content, #grades_summary, #grade-summary-content, main",
             );
       const target = findTarget();
-      if (!target || (!grades && !window.ENV?.current_user_id)) {
+      // CSS exposes sign-in immediately. A transient prompt must not cancel
+      // the bounded wait for the dashboard after the prompt is dismissed.
+      if (
+        !target ||
+        (!grades && !window.ENV?.current_user_id) ||
+        (home && document.querySelector("input[type=password]"))
+      ) {
         if (Date.now() < until) timer = setTimeout(attach, 200);
         return;
       }
@@ -328,6 +335,7 @@ function canvasTools(
       if (board) insert(board.host);
       const plan = make("plan", life);
       const dock = () => {
+        watchSidebar?.();
         const side =
           document.querySelector("#right-side") ||
           document.querySelector("#right-side-wrapper");
@@ -349,7 +357,7 @@ function canvasTools(
         else if (parent) parent.append(plan.host);
         else insert(plan.host);
       };
-      dashboard({
+      const watchSidebar = dashboard({
         ...common,
         ...board,
         cover,

@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { suggest, onlineCandidate, searchURL } from "../src/suggestions.ts";
+import {
+  suggest,
+  onlineCandidate,
+  searchURL,
+  customSearch,
+} from "../src/suggestions.ts";
 import palette from "../src/palette.js";
 import { depth, frontage, longbin } from "../src/longbin.ts";
 
@@ -75,6 +80,49 @@ test("Bookmarks, visits and open tabs merge, provider text cannot navigate", () 
   ])
     assert(!onlineCandidate(q));
   assert(onlineCandidate("上海交大"));
+});
+test("Custom HTTPS search encodes one query and ignores remote completions", () => {
+  const template = "https://search.example.org/lookup?term=%s";
+  const url = searchURL("课程 & x=1#2", template);
+  assert.equal(
+    url,
+    "https://search.example.org/lookup?term=%E8%AF%BE%E7%A8%8B+%26+x%3D1%232",
+  );
+  assert.equal(
+    searchURL("https://example.org/", "https://search.test?q=%s"),
+    "https://search.test/?q=https%3A%2F%2Fexample.org%2F",
+  );
+  const rows = suggest(
+    "课程",
+    {
+      ...p,
+      search_engine: template,
+      history: [{ url, title: "History", time: 1 }],
+    },
+    [],
+    ["课程 news"],
+  );
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].detail, "search.example.org 搜索");
+  assert.equal(rows[1].url, url);
+  assert.equal(rows[1].title, "课程 & x=1#2");
+  for (const invalid of [
+    "custom",
+    "constructor",
+    "http://example.org/?q=%s",
+    "https://me@example.org/?q=%s",
+    "https://example.org/?x=fixed&q=%s",
+    "https://example.org/?q=%s&x=%s",
+    "https://example.org/?q=%s#ref",
+    "https://example.org/%s?q=%s",
+    "https://example.org/?=%s",
+    "https://example.org/?q=prefix%s",
+    "https:///example.org/?q=%s",
+    "https://tab:1/?q=%s",
+  ]) {
+    assert.equal(customSearch(invalid), undefined, invalid);
+    assert.equal(searchURL("private", invalid), undefined, invalid);
+  }
 });
 function brightness(hex) {
   return [1, 3, 5].reduce((sum, i, index) => {

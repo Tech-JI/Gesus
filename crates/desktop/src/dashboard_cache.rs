@@ -85,10 +85,12 @@ pub(crate) struct Slot {
     state: Arc<Mutex<SlotState>>,
 }
 
+type SharedRead = Arc<OnceLock<(Value, bool)>>;
+
 #[derive(Default)]
 struct SlotState {
     saved: Option<(u64, Value)>,
-    pending: Option<(u64, Arc<OnceLock<Value>>)>,
+    pending: Option<(u64, SharedRead)>,
 }
 
 fn now() -> u64 {
@@ -147,12 +149,13 @@ impl Slot {
         clock: impl Fn() -> u64,
         fetch: impl FnOnce() -> Value,
     ) -> Value {
-        let (date, pending) = {
+        let (started, pending) = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             // Scope even in-flight reads to the day when they started.
-            let date = day(clock());
+            let started = clock();
+            let date = day(started);
             if let Some((_, request)) = state.pending.as_ref().filter(|(d, _)| *d == date) {
-                (date, request.clone())
+                (started, request.clone())
             } else {
                 if let Some((_, cached)) =
                     state.saved.as_ref().filter(|(d, _)| !force && *d == date)
@@ -161,12 +164,20 @@ impl Slot {
                 }
                 let request = Arc::new(OnceLock::new());
                 state.pending = Some((date, request.clone()));
-                (date, request)
+                (started, request)
             }
         };
         // No network I/O under the slot lock. A concurrent refresh shares
         // this attempt, including failures, without caching a failed result.
-        let result = pending.get_or_init(fetch);
+        let (result, valid) = pending.get_or_init(|| {
+            let mut result = fetch();
+            let valid = self.resource.accepts(&result);
+            if valid {
+                // Widget expiry must use the same day as this slot across midnight.
+                result["checked"] = Value::from(started * 1000);
+            }
+            (result, valid)
+        });
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state
             .pending
@@ -174,8 +185,8 @@ impl Slot {
             .is_some_and(|(_, active)| Arc::ptr_eq(active, &pending))
         {
             state.pending = None;
-            if self.resource.accepts(result) {
-                state.saved = Some((date, result.clone()));
+            if *valid {
+                state.saved = Some((day(started), result.clone()));
             }
         }
         result.clone()
@@ -218,8 +229,8 @@ mod tests {
         let mut cache = DashboardCache::default();
         let mut args = json!({"service":"schedule","year":2026,"term":3});
         let first = cache.slot(1, &args).unwrap();
-        let saved = json!({"result":{"classes":[]}});
-        first.read(false, || saved.clone());
+        let saved = first.read(false, || json!({"result":{"classes":[]}}));
+        assert!(saved["checked"].as_u64().unwrap() > 0);
         assert_eq!(
             cache.slot(1, &args).unwrap().read(false, || panic!()),
             saved
@@ -241,12 +252,18 @@ mod tests {
             .unwrap();
         let now = std::cell::Cell::new(MIDNIGHT - 1);
         let clock = || now.get();
-        slot.read_with_clock(false, clock, || {
+        let old = slot.read_with_clock(false, clock, || {
             now.set(now.get() + 1);
             json!({"result":{"classes":[],"day":"old"}})
         });
-        let fresh = json!({"result":{"classes":[],"day":"new"}});
-        assert_eq!(slot.read_with_clock(false, clock, || fresh.clone()), fresh);
+        assert_eq!(old["checked"], (MIDNIGHT - 1) * 1000);
+        let fresh = slot.read_with_clock(
+            false,
+            clock,
+            || json!({"result":{"classes":[],"day":"new"}}),
+        );
+        assert_eq!(fresh["result"]["day"], "new");
+        assert_eq!(fresh["checked"], MIDNIGHT * 1000);
     }
 
     #[test]
@@ -259,9 +276,9 @@ mod tests {
         let (release, old) = blocked_read(slot.clone(), MIDNIGHT - 1, yesterday.clone());
         let fresh = slot.read_with_clock(false, || MIDNIGHT, || today.clone());
         release.send(()).unwrap();
-        assert_eq!(old.join().unwrap(), yesterday);
-        assert_eq!(fresh, today);
-        assert_eq!(slot.read_with_clock(false, || MIDNIGHT, || panic!()), today);
+        assert_eq!(old.join().unwrap()["result"], yesterday["result"]);
+        assert_eq!(fresh["result"], today["result"]);
+        assert_eq!(slot.read_with_clock(false, || MIDNIGHT, || panic!()), fresh);
     }
 
     #[test]
@@ -312,8 +329,7 @@ mod tests {
             let slot = cache
                 .slot(1, &json!({"service":service,"year":2026,"term":3}))
                 .unwrap();
-            let saved = json!({"result":good});
-            slot.read(true, || saved.clone());
+            let saved = slot.read(true, || json!({"result":good}));
             slot.read(true, || json!({"result":bad}));
             assert_eq!(
                 slot.read(false, || panic!("lost valid data")),
@@ -332,13 +348,19 @@ mod tests {
             blocked_read(old, MIDNIGHT, json!({"result":{"classes":[],"tag":"old"}}));
         let clock = || MIDNIGHT;
         let current = cache.slot(8, &args).unwrap();
-        let new = json!({"result":{"classes":[],"tag":"new"}});
-        current.read_with_clock(false, clock, || new.clone());
+        let new = current.read_with_clock(
+            false,
+            clock,
+            || json!({"result":{"classes":[],"tag":"new"}}),
+        );
         let spring = cache
             .slot(8, &json!({"service":"schedule","year":2026,"term":12}))
             .unwrap();
-        let other = json!({"result":{"classes":[],"tag":"spring"}});
-        spring.read_with_clock(false, clock, || other.clone());
+        let other = spring.read_with_clock(
+            false,
+            clock,
+            || json!({"result":{"classes":[],"tag":"spring"}}),
+        );
         release.send(()).unwrap();
         worker.join().unwrap();
         assert_eq!(
@@ -356,8 +378,7 @@ mod tests {
         let slot = DashboardCache::default()
             .slot(3, &json!({"service":"degree"}))
             .unwrap();
-        let saved = json!({"result":{"grades":[]}});
-        slot.read_with_clock(false, || MIDNIGHT, || saved.clone());
+        let saved = slot.read_with_clock(false, || MIDNIGHT, || json!({"result":{"grades":[]}}));
         let (release, worker) = blocked_read(slot.clone(), MIDNIGHT, json!({"error":"timeout"}));
         let (joined, registered) = mpsc::channel();
         let second = slot.clone();
@@ -378,7 +399,7 @@ mod tests {
         assert_eq!(worker.join().unwrap(), follower.join().unwrap());
         joined.unwrap();
         assert_eq!(slot.read_with_clock(false, || MIDNIGHT, || panic!()), saved);
-        let next = json!({"result":{"grades":[],"new":true}});
-        assert_eq!(slot.read(true, || next.clone()), next);
+        let next = slot.read(true, || json!({"result":{"grades":[],"new":true}}));
+        assert_eq!(next["result"]["new"], true);
     }
 }

@@ -71,6 +71,10 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   color: var(--muted);
   flex: none;
 }
+.cp-entry .cp-source {
+  line-height: 1.4;
+  padding-inline: 4px;
+}
 .cp-receipts {
   width: 100%;
   min-height: 0;
@@ -172,7 +176,34 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   flex-wrap: wrap;
 }
 .cp-toolbar {
-  margin-bottom: 15px;
+  margin-bottom: 6px;
+}
+.cp-boundary {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.cp-boundary button {
+  padding: 1px 4px;
+  min-height: 26px;
+}
+.cp-search {
+  display: flex;
+  gap: 6px;
+}
+.cp-search input {
+  flex: 1;
+}
+.cp-hint {
+  padding: 4px 8px 8px;
+}
+.cp-block:focus-visible {
+  outline: 2px solid currentColor;
+  z-index: 1;
 }
 .cp-toolbar select {
   max-width: min(100%, 425px);
@@ -203,7 +234,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   display: grid;
   grid-template-columns: minmax(0, 1.56fr) minmax(342px, 1fr);
   border-block: 1px solid var(--edge);
-  height: clamp(315px, calc(94vh - 218px), 720px);
+  height: clamp(315px, calc(94vh - 270px), 720px);
 }
 .cp-week,
 .cp-browser {
@@ -515,7 +546,6 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
 .cp-capacity {
   color: var(--muted);
   font-size: 12px;
-  white-space: nowrap;
 }
 .cp-section-info small {
   margin-top: 5px;
@@ -562,7 +592,7 @@ dialog:has(.cp-panel):not(:has(.cp-main)) {
   }
   .cp-main {
     display: block;
-    height: clamp(280px, calc(92dvh - 325px), 570px);
+    height: clamp(280px, calc(92dvh - 392px), 570px);
   }
   .cp-panel:not(.cp-show-week) .cp-week,
   .cp-show-week .cp-browser {

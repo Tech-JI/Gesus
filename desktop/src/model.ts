@@ -224,6 +224,8 @@ export function defaults(): Preferences {
     quick_links: [...defaultShortcuts],
     restore_tabs: false,
     mcp_enabled: false,
+    mcp_browser_access: "tabs",
+    mcp_campus_access: false,
     auto_update_check: true,
     canvas_auto_sync: true,
     web_reader: {
