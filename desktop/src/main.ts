@@ -889,6 +889,10 @@ async function refresh() {
     appliedSequence = sequence;
     const samePrefs = next.prefs === appliedPrefs;
     const sessionChanged = campusSession(next) !== campusSession(state);
+    const canvasOwnerChanged =
+      next.prefs.campus_consent !== state.prefs.campus_consent ||
+      next.campus?.canvas?.data?.user_id !==
+        state.campus?.canvas?.data?.user_id;
     if (
       state.active !== next.active &&
       document.activeElement?.id === "address"
@@ -980,6 +984,22 @@ async function refresh() {
     if (sessionChanged) {
       syncStudy();
       syncActivity();
+    }
+    if (canvasOwnerChanged) {
+      // An open task form defers the full redraw. Retire the previous user's
+      // data now and keep the local form, including its selection and date.
+      syncNotices();
+      const draft = document.getElementById("canvas-add-task");
+      const field = document.activeElement;
+      for (const widget of document.querySelectorAll<HTMLElement>(
+        '.widget:is([data-widget="assignments"],[data-widget="upcoming"],[data-widget="notices"])',
+      ))
+        updateWidget(widget, widgetInputs, renderWidget);
+      if (draft && !draft.isConnected) {
+        document.getElementById("canvas-add-task")?.replaceWith(draft);
+        if (field instanceof HTMLElement && draft.contains(field))
+          field.focus({ preventScroll: true });
+      }
     }
     if (route === "settings" && settingsSection === "addons")
       syncAddonSettings(prefs);

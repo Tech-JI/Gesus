@@ -429,11 +429,24 @@ async function calendarSnapshots({ page, prefs, replies, state }, url) {
   await refresh();
   await count.filter({ hasText: "2/2" }).waitFor();
   await notice.filter({ hasText: "Updated notice" }).waitFor();
+  // Clearing a different account's tasks must not discard a local draft.
+  await page.locator('[data-action="canvas-add"]').click();
+  const draft = page.locator('#canvas-add-task [name="title"]');
+  await draft.fill("work in progress");
+  data.user_id = "offline-user-8";
+  data.assignments.length = 1;
+  data.announcements = [];
+  state.campus_revision++;
+  await refresh();
+  await count.filter({ hasText: "1/1" }).waitFor();
+  assert.equal(await notice.count(), 0);
   state.prefs.campus_consent = false;
   state.campus = {};
   state.campus_revision++;
   await refresh();
   await count.filter({ hasText: "0/0" }).waitFor();
+  assert.equal(await draft.inputValue(), "work in progress");
+  assert(await draft.evaluate((el) => el === document.activeElement));
 }
 
 async function canvasChange({ page, replies, state }, url) {
