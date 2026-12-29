@@ -7,6 +7,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 SCREENS = {
@@ -30,22 +31,19 @@ def run(test: str) -> None:
     env = os.environ.copy()
     for key in ("GESUS_PROFILE", "GC_BROWSER_PROFILE", "GESUS_READ_ONLY_PROFILE", "GC_DEBUG_PORT"):
         env.pop(key, None)
-    subprocess.run(
-        [
-            "xvfb-run",
-            "-a",
-            "-n",
-            str(display),
-            "-s",
-            f"-screen 0 {SCREENS[test]}x24 -dpi 96",
-            "node",
-            f"tests/{test}.mjs",
-        ],
-        cwd=ROOT / "desktop",
-        env=env,
-        check=True,
-        timeout=240,
-    )
+    command = [
+        "xvfb-run",
+        "-a",
+        "-n",
+        str(display),
+        "-s",
+        f"-screen 0 {SCREENS[test]}x24 -dpi 96",
+        "node",
+        f"tests/{test}.mjs",
+    ]
+    with TemporaryDirectory(prefix="gc-") as scratch:
+        env["TMPDIR"] = scratch
+        subprocess.run(command, cwd=ROOT / "desktop", env=env, check=True, timeout=240)
     print(f"{test} passed in {time.monotonic() - start:.1f}s", flush=True)
 
 

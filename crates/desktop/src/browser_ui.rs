@@ -800,8 +800,8 @@ mod tests {
     }
     #[test]
     fn download_names_preserve_existing_and_concurrent_targets() {
-        let dir = std::env::temp_dir().join(format!("gc-download-names-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&dir).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
         fs::write(dir.join("notes.txt"), "existing").unwrap();
         let mut reserved = std::collections::BTreeSet::new();
         let first = download_path(dir.to_str().unwrap(), "../notes.txt", &reserved);
