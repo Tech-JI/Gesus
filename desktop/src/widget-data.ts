@@ -9,6 +9,15 @@ export function nextRead(now: number, interval: Interval) {
   return (Math.floor((now + shanghai) / day) + 1) * day - shanghai;
 }
 
+export function objectRows(value: unknown) {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) => row !== null && typeof row === "object" && !Array.isArray(row),
+    )
+  );
+}
+
 export class WidgetData<T> {
   value?: T;
   busy = false;
@@ -16,7 +25,8 @@ export class WidgetData<T> {
   private next = 0;
 
   load(read: () => Promise<T>, interval: Interval, force = false) {
-    if (this.busy || (!force && Date.now() < this.next)) return;
+    const started = Date.now();
+    if (this.busy || (!force && started < this.next)) return;
     this.busy = true;
     return (async () => {
       try {
@@ -24,7 +34,10 @@ export class WidgetData<T> {
         if (value == null) throw Error("Missing data");
         this.value = value;
         this.failed = false;
-        this.next = nextRead(Date.now(), interval);
+        this.next = nextRead(
+          interval === "daily" ? started : Date.now(),
+          interval,
+        );
       } catch {
         this.failed = true;
         this.next = Date.now() + 5 * minute;

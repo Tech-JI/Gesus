@@ -9,7 +9,8 @@ import {
 } from "./timetable-view";
 import { studyFocus } from "./study-focus-view";
 import { paintWidget } from "./dashboard-render";
-import { WidgetData } from "./widget-data";
+import { WidgetData, objectRows } from "./widget-data";
+import { campusSession, canReadCampus } from "./campus-account";
 import { api } from "./native";
 import { tr } from "./i18n";
 import { escapeHTML as esc, icon } from "./icons";
@@ -18,6 +19,7 @@ import { teachingTerms, adjustedDay } from "./calendar-classes";
 import { addDays, calendarAt, shanghaiDay, termAt } from "./calendar";
 import {
   audit,
+  courseKey,
   groupLessons,
   semester,
   weekSet,
@@ -99,20 +101,9 @@ function selectTerm() {
   paint("schedule");
   load("schedule");
 }
-function signed() {
-  const s = options.state();
-  return (
-    s.native &&
-    !s.private &&
-    s.prefs.campus_consent === true &&
-    !!s.auth?.cookie_count &&
-    !s.auth?.login_open &&
-    s.auth?.status !== "signed_out"
-  );
-}
 function status(id: Service) {
   const login = chip("login", tr("登录 jAccount", "Sign in to jAccount"));
-  if (!signed())
+  if (!canReadCampus(options.state()))
     return options.state().native
       ? login
       : tr("桌面版连接交大教务", "SJTU sync in desktop app");
@@ -224,7 +215,7 @@ function report(sjtu = false) {
      (
        g,
      ) => `<details><summary>${esc(g.name)} <span>${g.courses ? `${g.credits} / ${esc(g.required)} · ${g.remaining ? tr("差 ", "Need ") + g.remaining : tr("已达到", "Met")}` : tr("未同步", "Unavailable")}</span></summary>
- ${g.done.map((c) => row(c, "✓ " + a.earned.get(c.code.trim().toUpperCase())?.grade)).join("")}
+ ${g.done.map((c) => row(c, "✓ " + a.earned.get(courseKey(c))?.grade)).join("")}
  ${g.choices.length ? `<p class="micro">${tr("尚未匹配的计划课程，限选与选修无需全部修读", "Unmatched courses. Electives are options, not all required.")}</p>` : ""}
  ${g.choices.map((c) => row(c, c.type || "")).join("")}</details>`,
    )
@@ -333,6 +324,11 @@ function paint(id: Service) {
     if (document.querySelector("dialog[open] .week-detail")) detail();
   }
 }
+function courseRow(row: Pick<Course, "title" | "code">) {
+  return [row.title, row.code].some(
+    (value) => typeof value === "string" && value.trim(),
+  );
+}
 function loadTerm(target: { year: number; term: number }, force = false) {
   const k = target.year + "-" + target.term;
   const resource = timetable(k);
@@ -344,7 +340,24 @@ function loadTerm(target: { year: number; term: number }, force = false) {
         term: target.term,
         force,
       });
-      if (!Array.isArray(result?.classes)) throw Error("Missing classes");
+      if (
+        !objectRows(result?.classes) ||
+        (result.year !== undefined && result.year !== target.year) ||
+        (result.term !== undefined && result.term !== target.term) ||
+        !result.classes.every((row: ClassSlot) => {
+          const { day, period } = row;
+          return (
+            courseRow(row) &&
+            (typeof day === "string"
+              ? /^0*[1-7]$/.test(day)
+              : Number.isInteger(day) && day >= 1 && day <= 7) &&
+            (typeof period === "string"
+              ? period.trim().length > 0
+              : Number.isSafeInteger(period) && period > 0)
+          );
+        })
+      )
+        throw Error("Invalid timetable");
       return result.classes;
     },
     "daily",
@@ -358,7 +371,7 @@ function loadTerm(target: { year: number; term: number }, force = false) {
     });
 }
 function load(id: Service, force = false) {
-  if (!signed()) return;
+  if (!canReadCampus(options.state())) return;
   if (id === "schedule") {
     loadTerm(term, force);
     const monday = weekStart();
@@ -369,11 +382,50 @@ function load(id: Service, force = false) {
     (await api("campus.query", { service, force })).result;
   const current = grades;
   const tasks = [
-    grades.load(() => read("degree"), "daily", force),
-    progress.load(() => read("mydegree"), "daily", force),
-  ].filter(Boolean);
-  if (tasks.length)
-    void Promise.all(tasks).then(() => {
+    grades.load(
+      async () => {
+        const data: Transcript = await read("degree");
+        if (
+          !objectRows(data?.grades) ||
+          !data.grades.every(courseRow) ||
+          (data.plan != null &&
+            (!objectRows(data.plan.groups) ||
+              !data.plan.groups.every(
+                (g) =>
+                  g.courses == null ||
+                  (objectRows(g.courses) && g.courses.every(courseRow)),
+              )))
+        )
+          throw Error("Invalid grades");
+        return data;
+      },
+      "daily",
+      force,
+    ),
+    progress.load(
+      async () => {
+        const data: Report = await read("mydegree");
+        if (
+          !objectRows(data?.groups) ||
+          !data.groups.every(
+            (g) =>
+              Number.isFinite(g.counted) &&
+              (g.required === null || Number.isFinite(g.required)) &&
+              objectRows(g.courses) &&
+              g.courses.every(courseRow) &&
+              Array.isArray(g.issues) &&
+              g.issues.every((x) => typeof x === "string"),
+          )
+        )
+          throw Error("Invalid MyDegree report");
+        return data;
+      },
+      "daily",
+      force,
+    ),
+  ];
+  for (const task of tasks)
+    void task?.then(() => {
       if (current !== grades) return;
       transcript = grades.value;
       gc = progress.value;
@@ -387,16 +439,14 @@ export function syncStudy() {
     mode = preferred;
     paint("schedule");
   }
-  const auth = JSON.stringify([
-    s.campus?.canvas?.data.user_id,
-    s.prefs.campus_consent,
-    !!s.auth?.cookie_count,
-    s.auth?.status === "signed_out",
-    s.auth?.login_open,
-  ]);
+  const auth = campusSession(s);
   if (auth !== session) {
     session = auth;
     terms.clear();
+    pinnedTerm = false;
+    selected = weekday();
+    term = nowTerm();
+    week = currentWeek() || 1;
     window.dispatchEvent(new Event("gesus:schedule"));
     grades = new WidgetData<Transcript>();
     progress = new WidgetData<Report>();
@@ -404,7 +454,11 @@ export function syncStudy() {
     options.resetPlanner();
     log = undefined;
     logSeq++;
-    if (document.querySelector("dialog[open] :is(.credit-report,.gc-log)"))
+    if (
+      document.querySelector(
+        "dialog[open] :is(.credit-report,.gc-log,.week-detail)",
+      )
+    )
       document.querySelector("dialog")?.close();
     paint("schedule");
     paint("degree");
@@ -422,7 +476,7 @@ export function syncStudy() {
     }
     paint("schedule");
   }
-  if (!signed() || document.hidden || s.auth?.login_open) return;
+  if (!auth || document.hidden) return;
   for (const id of ["degree", "schedule"] as const)
     if (document.querySelector(`[data-widget="${id}"]`)) load(id);
 }
@@ -434,16 +488,23 @@ async function registration() {
   );
   const el = document.querySelector(".gc-log")!;
   try {
-    if (!signed()) throw Error();
+    if (!canReadCampus(options.state())) throw Error();
     const v: Registration =
       log || (await api("campus.query", { service: "registration" })).result;
-    if (logSeq !== ticket || !el.isConnected || !v) return;
+    if (logSeq !== ticket || !el.isConnected) return;
+    if (
+      !objectRows(v?.courses) ||
+      !v.courses.every(courseRow) ||
+      !objectRows(v.windows)
+    )
+      throw Error("Invalid registration");
     log = v;
     el.innerHTML = `<div class="study-line">${chip("expand", "← " + tr("周课表", "Week view"))}${chip("reload-log", tr("刷新", "Refresh"))}<button data-open="https://coursesel.gc.sjtu.edu.cn/" class="textbutton">${tr("选课网站", "Registration website")} ↗</button></div>
  ${v.windows.map((w) => `<p><b>${esc(w.title)}</b><br>${esc(w.start)} – ${esc(w.end)}</p>`).join("")}
  <p class="micro">${tr("以下为历史选课涉及的课程，不代表已选中或已完成。请核对实际开课时间。", "Historical registration activity does not confirm enrollment or completion.")}</p>
  ${v.courses.map((c) => `<div class="course-line"><code>${esc(c.code)}</code><span>${esc(c.title)}<small>${esc(c.room)}</small></span><small>${esc(c.term)} · ${esc(c.credits)} ${unit()}</small></div>`).join("") || tr("暂无记录", "No records")}`;
   } catch {
+    if (logSeq !== ticket || !el.isConnected) return;
     el.innerHTML =
       tr("请检查 GC 登录状态。", "Check your GC login.") +
       chip("login", tr("登录", "Sign in")) +
@@ -469,10 +530,15 @@ function detail(target?: string) {
   }
 }
 function showFocus(day: string, duration: number) {
-  if (signed()) for (const target of teachingTerms(day)) loadTerm(target);
+  if (canReadCampus(options.state()))
+    for (const target of teachingTerms(day)) loadTerm(target);
   options.show(
     tr("找自习", "Study time"),
-    studyFocus(day, duration, signed() ? classesOn(day) : undefined),
+    studyFocus(
+      day,
+      duration,
+      canReadCampus(options.state()) ? classesOn(day) : undefined,
+    ),
   );
 }
 function updateFocus() {

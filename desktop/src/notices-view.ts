@@ -122,7 +122,7 @@ export function noticeView(state: BrowserState, prefs: Preferences) {
       ["needs_login", "offline"].includes(state.canvas?.status || "");
     const at = data?.announcements_updated_at;
     const note = failed
-      ? data?.announcements.length || at
+      ? data?.announcements?.length || at
         ? cached +
           (at
             ? " " +
@@ -133,7 +133,7 @@ export function noticeView(state: BrowserState, prefs: Preferences) {
         : unavailable
       : data.announcement_status === "partial"
         ? partial
-        : data.announcements.length
+        : data.announcements?.length
           ? ""
           : empty;
     if (note) info.push("Canvas · " + note);

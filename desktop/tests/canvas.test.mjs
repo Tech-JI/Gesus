@@ -11,6 +11,47 @@ import {
 } from "../src/canvas-data.ts";
 import { canvasFixture, fixtureDay } from "./fixtures/canvas.mjs";
 
+test("malformed Canvas sections do not discard valid tasks or create phantom IDs", () => {
+  const source = canvasFixture();
+  source.warnings = { error: "unexpected payload" };
+  source.courses = [null, ...source.courses];
+  source.planner.unshift(null, { plannable_type: "assignment" });
+  source.todo = { errors: [] };
+  source.feedback.unshift(null, {});
+  source.announcements.push(null, { title: "No identifier" });
+  const data = normalizeCanvas(source, fixtureDay);
+  assert.equal(data.assignments.length, 8);
+  assert.equal(progress(data.assignments).done, 8);
+  assert.deepEqual(
+    data.feedback.map((row) => row.id),
+    ["81"],
+  );
+  assert.deepEqual(
+    data.announcements.map((row) => row.id),
+    ["91"],
+  );
+  assert(data.events.length > 0);
+  assert(data.warnings.length > 0);
+  assert(!JSON.stringify(data).includes("undefined"));
+});
+
+test("unavailable Canvas sections can fail independently", () => {
+  for (const section of [
+    "courses",
+    "todo",
+    "feedback",
+    "announcements",
+    "ics",
+  ]) {
+    const source = canvasFixture();
+    source[section] = { errors: [{ message: "offline fixture" }] };
+    const data = normalizeCanvas(source, fixtureDay);
+    assert.equal(progress(data.assignments).done, 8, section);
+    if (section !== "feedback") assert.equal(data.feedback.length, 1);
+    if (section !== "ics") assert(data.events.length > 0);
+  }
+});
+
 test("Canvas ICS merges assignments without duplicates and shows true 8/8 completion", () => {
   const data = normalizeCanvas(canvasFixture(), fixtureDay);
   assert.equal(data.assignments.length, 8);
@@ -23,6 +64,18 @@ test("Canvas ICS merges assignments without duplicates and shows true 8/8 comple
   assert.equal(data.feedback[0].score, 16);
   assert.equal(data.feedback[0].possible, 130);
   assert(!JSON.stringify(data).includes("OFFLINE_SECRET"));
+});
+test("duplicate Planner rows use the same completion state on the calendar and task list", () => {
+  const source = canvasFixture();
+  source.planner.push({ ...source.planner[0], submissions: {} });
+  const data = normalizeCanvas(source, fixtureDay);
+  const task = data.assignments.find((t) => t.id === "assignment:1");
+  assert.equal(data.assignments.length, 8);
+  assert.equal(task.done, false);
+  assert.equal(
+    data.events.find((e) => e.assignment_id === "1").done,
+    task.done,
+  );
 });
 test("ICS UTC, IANA timezone, recurrence exclusions and exclusive all-day ends are retained", () => {
   const data = normalizeCanvas(canvasFixture(), fixtureDay);
@@ -82,6 +135,13 @@ test("embedded timezones and detached recurrence exceptions are applied", () => 
     "SUMMARY:原定讨论",
     "END:VEVENT",
     "BEGIN:VEVENT",
+    "UID:unrelated-series",
+    "DTSTART:20261221T010000Z",
+    "DTEND:20261221T020000Z",
+    "RRULE:FREQ=DAILY;COUNT=2",
+    "SUMMARY:同一时间的另一门课",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
     "UID:moved-event",
     "RECURRENCE-ID:20261222T010000Z",
     "DTSTART:20261222T030000Z",
@@ -91,6 +151,13 @@ test("embedded timezones and detached recurrence exceptions are applied", () => 
     "END:VCALENDAR",
   ].join("\r\n");
   const data = normalizeCanvas(raw, fixtureDay);
+  assert.deepEqual(
+    data.events
+      .filter((e) => e.title === "同一时间的另一门课")
+      .map((e) => e.start),
+    ["2026-12-21T01:00:00.000Z", "2026-12-22T01:00:00.000Z"],
+    "an exception from another UID cannot move this course",
+  );
   assert.equal(
     data.events.find((e) => e.title === "时区测试").start,
     "2026-12-24T01:00:00.000Z",

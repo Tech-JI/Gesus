@@ -3,12 +3,13 @@ import { escapeHTML as esc, icon } from "./icons";
 import { tr } from "./i18n";
 import { offHours, type Hall, type Floors, type Rate } from "./study";
 import { paintWidget } from "./dashboard-render";
-import { minute } from "./widget-data";
+import { minute, nextRead, objectRows } from "./widget-data";
 const details = new Map<number, { value: Floors; until: number }>();
 let halls: Hall[] = [],
   floors: Floors | undefined,
   selected = 100,
   checked = 0,
+  midnight = nextRead(Date.now(), "daily"),
   next = 0,
   serial = 0,
   busy = false,
@@ -95,6 +96,18 @@ export function openDining(
 }
 export async function updateDining(action?: string) {
   const switching = !!action && action !== "refresh";
+  // Each floor's graph is relative to yesterday in Shanghai. Discard the
+  // entire day's graphs, including inactive halls and any late responses.
+  if (Date.now() >= midnight) {
+    midnight = nextRead(Date.now(), "daily");
+    details.clear();
+    floors = undefined;
+    halls = [];
+    serial++;
+    next = 0;
+    busy = error = false;
+    paint();
+  }
   if (
     !action &&
     (document.hidden ||
@@ -118,8 +131,17 @@ export async function updateDining(action?: string) {
     }
     if (!switching || !halls.length) {
       const v = await api("dining.query");
-      if (ticket !== serial) return;
-      if (!v.result?.length) throw Error();
+      if (ticket !== serial || Date.now() >= midnight) return;
+      if (
+        !objectRows(v.result) ||
+        !v.result.length ||
+        !v.result.every(
+          ({ id }: Hall) =>
+            Number.isInteger(id) && id >= 100 && id <= 800 && id % 100 === 0,
+        ) ||
+        !Number.isFinite(v.checked)
+      )
+        throw Error();
       halls = v.result;
       if (!halls.some((h) => h.id === selected)) {
         selected = halls[0].id;
@@ -127,13 +149,24 @@ export async function updateDining(action?: string) {
       }
       checked = v.checked;
     }
-    const response = await api("dining.query", { id: selected });
-    if (ticket !== serial) return;
-    if (!Array.isArray(response.result?.subs)) throw Error();
-    floors = response.result;
+    const { result }: { result: Floors } = await api("dining.query", {
+      id: selected,
+    });
+    if (ticket !== serial || Date.now() >= midnight) return;
+    if (
+      !objectRows(result?.subs) ||
+      !result.subs.every(
+        (floor) =>
+          floor.yesterday == null ||
+          (objectRows(floor.yesterday) &&
+            floor.yesterday.every((point) => typeof point.time === "string")),
+      )
+    )
+      throw Error();
+    floors = result;
     error = false;
     const until = Date.now() + (offHours(halls, floors) ? 10 : 2) * minute;
-    details.set(selected, { value: response.result, until });
+    details.set(selected, { value: result, until });
     // Switching halls must not postpone the refresh of the overall readings.
     next = switching ? Math.min(until, next) : until;
   } catch {

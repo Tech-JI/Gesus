@@ -3,6 +3,25 @@ import { t } from "./i18n";
 import { icon } from "./icons";
 import type { BrowserState } from "./types";
 
+// Cookies can outlive a failed sign-in and the login window can belong to
+// another shell. A credential change need not change the cookie count.
+export function canReadCampus(s: BrowserState) {
+  return (
+    s.native &&
+    !s.private &&
+    s.prefs.campus_consent === true &&
+    !!s.auth?.cookie_count &&
+    !s.auth.login_open &&
+    !["signed_out", "needs_login", "signing_in"].includes(s.auth.status)
+  );
+}
+
+export function campusSession(s: BrowserState) {
+  return canReadCampus(s)
+    ? JSON.stringify([s.auth?.revision, s.campus?.canvas?.data?.user_id])
+    : "";
+}
+
 export function askCampusConsent(
   enabled: boolean,
   onChoice: (allow: boolean) => Promise<void>,
@@ -29,24 +48,24 @@ export function askCampusConsent(
     </div>`;
   const check = dialog.querySelector("input")!;
   const accept = dialog.querySelector<HTMLButtonElement>('[value="allow"]')!;
+  const decline = dialog.querySelector<HTMLButtonElement>('[value="decline"]')!;
   check.onchange = () => {
     accept.disabled = !check.checked;
   };
   dialog.oncancel = (event) => {
-    if (enabled) return;
+    if (enabled && !check.disabled) return;
     event.preventDefault();
-    dialog.querySelector<HTMLButtonElement>('[value="decline"]')!.click();
+    if (!check.disabled) decline.click();
   };
   dialog.onclose = () => {
     dialog.remove();
-    void api("overlay", { visible: false });
+    void api("overlay", { visible: false }).catch(() => {});
   };
   for (const button of dialog.querySelectorAll("button")) {
     button.onclick = async () => {
       const allow = button.value === "allow";
-      if (allow && !check.checked) return;
-      for (const item of dialog.querySelectorAll("button"))
-        item.disabled = true;
+      if (check.disabled || (allow && !check.checked)) return;
+      check.disabled = accept.disabled = decline.disabled = true;
       try {
         await api("auth.consent", { allow });
         dialog.close();
@@ -55,13 +74,14 @@ export function askCampusConsent(
         const alert = dialog.querySelector<HTMLElement>('[role="alert"]')!;
         alert.hidden = false;
         alert.textContent = String(error);
-        button.disabled = false;
+        check.disabled = decline.disabled = false;
+        accept.disabled = !check.checked;
       }
     };
   }
   document.body.append(dialog);
   dialog.showModal();
-  void api("overlay", { visible: true });
+  void api("overlay", { visible: true }).catch(() => {});
 }
 
 export function displayLogin(auth: BrowserState["auth"]) {

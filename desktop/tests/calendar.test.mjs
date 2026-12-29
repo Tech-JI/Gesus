@@ -39,3 +39,10 @@ test("month grids start on Monday, cover leap days and cross years", () => {
 test("academic date stays in Shanghai regardless of machine timezone", () => {
   assert.equal(shanghaiDay(new Date("2026-12-23T16:30:00Z")), "2026-12-24");
 });
+test("Shanghai dates cross midnight and survive an invalid deadline", () => {
+  const midnight = Date.parse("2027-01-01T00:00:00+08:00");
+  assert.equal(shanghaiDay(new Date(midnight - 1)), "2026-12-31");
+  assert.equal(shanghaiDay(new Date(NaN)), "Invalid Date");
+  assert.equal(shanghaiDay(new Date(midnight)), "2027-01-01");
+  assert.equal(shanghaiDay(new Date(midnight - 1)), "2026-12-31");
+});

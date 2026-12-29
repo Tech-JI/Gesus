@@ -31,3 +31,52 @@ test("in-flight and cached widget reads are shared, refresh failure keeps old da
   assert.equal(saved.value, 2);
   assert.equal(saved.failed, false);
 });
+
+test("a daily request crossing Shanghai midnight cannot populate the next day", async (t) => {
+  const start = Date.parse("2026-12-28T15:59:59Z");
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const saved = new WidgetData();
+  const pending = saved.load(async () => "yesterday", "daily");
+  t.mock.timers.tick(1500);
+  await pending;
+  await saved.load(async () => "today", "daily");
+  assert.equal(saved.value, "today");
+  assert.equal(
+    saved.load(async () => "again", "daily"),
+    undefined,
+  );
+});
+
+test("a timeout expires independently of other widgets, with retry after five minutes", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-28T03:00:00Z"),
+  });
+  const slow = new WidgetData();
+  const fast = new WidgetData();
+  await slow.load(async () => "last good", "daily");
+  const expired = slow.load(
+    async () => {
+      throw new DOMException("timeout", "TimeoutError");
+    },
+    "daily",
+    true,
+  );
+  await fast.load(async () => "live", 15 * minute);
+  await expired;
+  assert.equal(fast.value, "live");
+  assert.equal(slow.busy, false);
+  assert.equal(slow.value, "last good");
+  t.mock.timers.tick(5 * minute - 1);
+  assert.equal(
+    slow.load(async () => "too early", "daily"),
+    undefined,
+  );
+  t.mock.timers.tick(1);
+  await slow.load(async () => "new", "daily");
+  assert.equal(slow.value, "new");
+  assert.equal(
+    fast.load(async () => "no", "daily"),
+    undefined,
+  );
+});

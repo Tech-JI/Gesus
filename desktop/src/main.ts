@@ -545,7 +545,7 @@ function renderWidget(id: string): string {
     case "calendar":
       return teachingWeeks(day);
     case "upcoming":
-      return upcomingView(day, state.campus?.canvas?.data.events || []);
+      return upcomingView(day, state.campus?.canvas?.data?.events || []);
     case "notices":
       return noticeView(state, prefs);
     case "assignments":
@@ -753,7 +753,7 @@ function render() {
       renderWidget,
     );
   else if (route === "calendar")
-    content.innerHTML = `<div class="page-content calendar-page">${calendarView(calendarMonth, calendarSelected, shanghaiDay(localNow), false, state.campus?.canvas?.data.events || [], state.canvas)}</div>`;
+    content.innerHTML = `<div class="page-content calendar-page">${calendarView(calendarMonth, calendarSelected, shanghaiDay(localNow), false, state.campus?.canvas?.data?.events || [], state.canvas)}</div>`;
   else if (route === "settings")
     content.innerHTML = `<div class="page-content">${settings()}</div>`;
   else if (route === "automation")
@@ -1977,7 +1977,7 @@ function bind() {
         await openPopup("tabs", b);
         break;
       case "restore-announcements": {
-        const prefix = state.campus?.canvas?.data.user_id + ":";
+        const prefix = state.campus?.canvas?.data?.user_id + ":";
         prefs.dismissed_announcements = prefs.dismissed_announcements.filter(
           (key) => !key.startsWith(prefix),
         );

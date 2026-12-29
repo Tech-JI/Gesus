@@ -1,3 +1,4 @@
+import { canReadCampus } from "./campus-account";
 import { api } from "./native";
 import { tr } from "./i18n";
 import { icon, escapeHTML as esc } from "./icons";
@@ -72,14 +73,7 @@ export function courseEntry(o: Options) {
   const meetings = new WeakMap<Preview, Map<string, Promise<Meeting[]>>>();
   const temporaryPlans = new Map<string, string[]>();
   function connected() {
-    const s = o.state();
-    return (
-      s.native &&
-      !s.private &&
-      o.prefs().campus_consent === true &&
-      !!s.auth?.cookie_count &&
-      !s.auth.login_open
-    );
+    return canReadCampus(o.state()) && o.prefs().campus_consent === true;
   }
   function update(value: typeof status) {
     status = value;

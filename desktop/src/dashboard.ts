@@ -29,8 +29,9 @@ export function upcomingView(day: string, personal: CanvasEvent[]) {
       source: translate("学院"),
     })),
     ...personal
+      .filter((event) => event.done !== true)
       .map((event) => ({ ...event, ...eventDays(event) }))
-      .filter((e) => e.done !== true && e.last >= day)
+      .filter((e) => e.last >= day)
       .map((e) => ({
         day: e.from,
         title: e.title,

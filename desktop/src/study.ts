@@ -81,7 +81,7 @@ export function groupLessons(classes: ClassSlot[]) {
   }
   return { groups, unknown };
 }
-const key = (v: Course) =>
+export const courseKey = (v: Course) =>
   String(v.code || "")
     .trim()
     .toUpperCase();
@@ -101,16 +101,17 @@ function passed(g: Grade) {
 export function audit(d: Transcript) {
   const earned = new Map<string, Grade>();
   for (const g of d.grades)
-    if (key(g) && passed(g) && Number(g.credits) > 0) earned.set(key(g), g);
+    if (courseKey(g) && passed(g) && Number(g.credits) > 0)
+      earned.set(courseKey(g), g);
   const matched = new Set<string>();
   const groups = (d.plan?.groups || []).map((group) => {
     const courses = [
-      ...new Map((group.courses || []).map((c) => [key(c), c])).values(),
+      ...new Map((group.courses || []).map((c) => [courseKey(c), c])).values(),
     ];
-    const done = courses.filter((c) => earned.has(key(c)));
-    for (const c of done) matched.add(key(c));
+    const done = courses.filter((c) => earned.has(courseKey(c)));
+    for (const c of done) matched.add(courseKey(c));
     const credits = done.reduce(
-      (n, c) => n + Number(earned.get(key(c))!.credits),
+      (n, c) => n + Number(earned.get(courseKey(c))!.credits),
       0,
     );
     return {
@@ -118,7 +119,7 @@ export function audit(d: Transcript) {
       credits,
       remaining: Math.max(0, Number(group.required) - credits),
       done,
-      choices: courses.filter((c) => !earned.has(key(c))),
+      choices: courses.filter((c) => !earned.has(courseKey(c))),
     };
   });
   const total = [...earned.values()].reduce((n, g) => n + Number(g.credits), 0);
@@ -126,7 +127,7 @@ export function audit(d: Transcript) {
     total,
     earned,
     groups,
-    unmatched: [...earned.values()].filter((g) => !matched.has(key(g))),
+    unmatched: [...earned.values()].filter((g) => !matched.has(courseKey(g))),
     required: Number(d.plan?.required) || null,
   };
 }

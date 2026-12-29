@@ -228,8 +228,14 @@ export const termNames = {
   recess: "春假",
   vacation: "暑假",
 } as const;
+// A single dashboard render can convert thousands of deadlines and events.
+let shanghaiDate: Intl.DateTimeFormat | undefined;
 export function shanghaiDay(date = new Date()) {
-  return date.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  if (!Number.isFinite(date.getTime())) return "Invalid Date";
+  shanghaiDate ??= new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Shanghai",
+  });
+  return shanghaiDate.format(date);
 }
 export function addDays(day: string, amount: number) {
   return new Date(Date.parse(day + "T00:00:00Z") + amount * 86400000)
