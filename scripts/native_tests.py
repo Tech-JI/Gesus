@@ -12,13 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SCREENS = {
     "tools-native": "1600x1100",
     "tabs-native": "1600x1100",
+    # Run the two long suites together on CQ's two workers.
     "browser-native": "1600x1000",
+    "addons-native": "1600x1200",
     "session-native": "1600x1000",
     "window": "1600x1000",
     "canvas-native": "1600x2200",
     "native": "1600x1000",
     "private": "1600x1000",
-    "addons-native": "1600x1200",
 }
 
 
