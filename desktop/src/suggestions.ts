@@ -1,3 +1,4 @@
+import { campusOnly, campusRows } from "./campus-search.ts";
 import type { Link, Preferences, Tab } from "./types";
 
 export type Suggestion = {
@@ -47,6 +48,7 @@ export function onlineCandidate(text: string) {
     /^[\p{L}\p{N} '-]{2,80}$/u.test(text) &&
     /\p{L}/u.test(text) &&
     !/^localhost/i.test(text) &&
+    !campusRows(text, false).length &&
     !/\S{24}/.test(text)
   );
 }
@@ -62,6 +64,8 @@ export function suggest(
     query = typed.toLowerCase();
   if (!query) return [];
   const en = p.language === "en-US";
+  const campus = campusRows(typed, en);
+  if (campusOnly(typed)) return campus;
   const engine =
     p.search_engine === "baidu" && !en
       ? "百度"
@@ -230,6 +234,9 @@ export function suggest(
   }
   return [
     ...first,
+    ...campus.filter(
+      (r) => !matches.has(r.value) && !first.some((f) => f.url === r.url),
+    ),
     ...local.slice(0, 3),
     ...remote.slice(0, 4),
     ...local.slice(3),

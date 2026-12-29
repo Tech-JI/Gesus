@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[path = "addons/mod.rs"]
-mod addons;
+pub(crate) mod addons;
 #[path = "campus_session.rs"]
 mod campus_session;
 #[path = "dashboard_cache.rs"]
@@ -19,6 +19,8 @@ mod dashboard_cache;
 #[cfg(target_os = "macos")]
 #[path = "mac_content.rs"]
 mod mac_content;
+#[path = "student_sync.rs"]
+mod student_sync;
 #[cfg(target_os = "macos")]
 use mac_content::ContentLayer;
 #[cfg(not(target_os = "macos"))]
@@ -61,13 +63,24 @@ struct Tab {
     muted: bool,
     favicon: String,
     local_zoom: f64,
+    atlas_flow: addons::AtlasFlow,
     trail: tab_history::History,
     download_opener: Option<(u32, Instant)>,
 }
 
 fn tab_text(value: &CefString) -> String {
     let mut text = value.to_string();
-    text.truncate(tab_address(&text).len());
+    // Chromium sometimes uses the URL without the scheme as a fallback title.
+    if text.contains("otp_hint")
+        || text.contains("answer_id=")
+        || text.starts_with("wj.sjtu.edu.cn/")
+    {
+        if let Some(index) = text.find(['?', '#']) {
+            text.truncate(index);
+        }
+    } else {
+        text.truncate(tab_address(&text).len());
+    }
     text
 }
 
@@ -77,7 +90,9 @@ impl Tab {
     }
 
     fn reopen_url(&self) -> &str {
-        if campus_login(&self.url) == Some(CampusLogin::Callback) {
+        if campus_login(&self.url) == Some(CampusLogin::Atlas) {
+            "https://atlas.gcers.org/"
+        } else if campus_login(&self.url) == Some(CampusLogin::Callback) {
             "https://oc.sjtu.edu.cn/"
         } else {
             &self.url
@@ -157,6 +172,7 @@ struct Engine {
     vault: CredentialVault,
     planner: crate::academics::planner::Session,
     dashboard_cache: dashboard_cache::DashboardCache,
+    services: student_sync::Services,
     capture: Option<mpsc::Receiver<Vec<CampusCookie>>>,
     capture_at: Instant,
     capture_dirty: bool,
@@ -228,12 +244,29 @@ impl Engine {
             .map(|p| p.with_file_name(format!("gesus-mcp{}", std::env::consts::EXE_SUFFIX)))
             .filter(|p| !self.bridge.private && p.is_file());
         let profile_dir = (!self.bridge.private).then_some(&self.bridge.profile);
-        json!({"photo_id":self.photo.id,"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":self.prefs,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":self.campus,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)})
+        json!({"services":self.services_snapshot(),"photo_id":self.photo.id,"private":self.bridge.private,"mcp_path":mcp_path,"profile_dir":profile_dir,"window_id":self.current_window,"windows":self.window_summary(),"drag_session":self.drag_session,"recently_closed":self.closed_tabs.iter().rev().cloned().collect::<Vec<_>>(),"version":gesus_core::VERSION,"prefs":self.prefs,"tabs":self.tab_order.iter().filter_map(|id|self.tabs.get(id)).map(Tab::summary).collect::<Vec<_>>(),"active":self.active,"downloads":self.downloads,"events":self.events,"native":true,"campus":self.campus,"canvas":self.canvas.meta(),"auth":self.auth_meta(),"find":self.find_result,"fullscreen":self.window.as_ref().is_some_and(|w|w.is_fullscreen()!=0)})
+    }
+
+    fn update_paint_settings(&self) {
+        if !self.bridge.private {
+            if let Some(value) = addons::prepaint::update(&self.prefs) {
+                for frame in self
+                    .tabs
+                    .values()
+                    .filter_map(Tab::browser)
+                    .filter_map(|b| b.main_frame())
+                {
+                    addons::prepaint::notify(&frame, value);
+                }
+            }
+        }
     }
 
     fn preferences_changed(&mut self, previous: &Preferences) {
+        self.update_paint_settings();
         if previous.media_tools != self.prefs.media_tools
             || previous.canvas_plus != self.prefs.canvas_plus
+            || previous.project_plus != self.prefs.project_plus
             || previous.booking_plus != self.prefs.booking_plus
             || previous.canvas_dashboard != self.prefs.canvas_dashboard
             || previous.canvas_grades != self.prefs.canvas_grades
@@ -265,6 +298,9 @@ impl Engine {
             }
         }
         self.update_addons(previous);
+        if student_sync::enabled_widgets(&self.prefs) != student_sync::enabled_widgets(previous) {
+            self.poll_services(student_sync::Refresh::Preferences);
+        }
         self.bridge
             .enabled
             .store(self.prefs.mcp_enabled, std::sync::atomic::Ordering::Relaxed);
@@ -552,6 +588,7 @@ impl Engine {
                 muted: false,
                 favicon: String::new(),
                 local_zoom: 0.0,
+                atlas_flow: Default::default(),
                 trail: tab_history::History::default(),
                 download_opener: None,
             },
@@ -729,7 +766,7 @@ impl Engine {
                 Some(&mut client),
                 Some(&CefString::from(url)),
                 Some(&BrowserSettings::default()),
-                None,
+                addons::prepaint::view(self.bridge.private).as_mut(),
                 context,
                 Some(&mut delegate),
             )
@@ -863,6 +900,14 @@ impl Engine {
         }
         match c.method.as_str() {
             "state" => result = self.state(),
+            "ui.services.refresh" if !c.external && self.campus_enabled() => {
+                if let Some(refresh) = student_sync::Refresh::manual(&c.params) {
+                    self.poll_services(refresh);
+                    result = self.services_snapshot();
+                } else {
+                    result = json!({"error":"未知校园服务"});
+                }
+            }
             "ui.suggest" if !c.external => {
                 if !self.bridge.private && self.prefs.search_suggestions {
                     crate::suggest::complete(c, &self.prefs.search_engine);
@@ -1416,6 +1461,20 @@ impl Engine {
                 });
                 return;
             }
+            "campus.query"
+                if !c.external
+                    && matches!(
+                        strarg(&c.params, "service"),
+                        "gc_events" | "gc_notices" | "jwc_notices"
+                    ) =>
+            {
+                std::thread::spawn(move || {
+                    let _ = c
+                        .reply
+                        .send(crate::public_campus::read(strarg(&c.params, "service")));
+                });
+                return;
+            }
             "campus.query" if !c.external && c.params["service"] == "planner" => {
                 let cookies = self.vault.cookies.clone();
                 let revision = self.vault.revision;
@@ -1521,8 +1580,10 @@ impl Engine {
                     self.vault = CredentialVault::empty(&self.bridge.profile);
                     self.planner = Default::default();
                     self.dashboard_cache = Default::default();
+                    self.services = Default::default();
                 }
                 if self.prefs.campus_consent != previous {
+                    self.update_paint_settings();
                     self.dismiss_addon_panels();
                     self.refresh_canvas_addons();
                 }
@@ -1615,6 +1676,9 @@ const ACTION: &str = r#"(action,ref,value,revision)=>{const s=window.__gcSnapsho
 
 wrap_app! {pub struct BrowserApp;impl App{fn on_before_command_line_processing(&self,process_type:Option<&CefString>,command_line:Option<&mut CommandLine>){if process_type.is_none_or(|p|p.to_string().is_empty()){if let Some(command_line)=command_line{command_line.append_switch(Some(&CefString::from("enable-print-preview")));let mut language=String::new();with_engine(|e|language=e.prefs.language.clone());if !language.is_empty()&&command_line.has_switch(Some(&CefString::from("lang")))==0{command_line.append_switch_with_value(Some(&CefString::from("lang")),Some(&CefString::from(language.as_str())));}}}}fn browser_process_handler(&self)->Option<BrowserProcessHandler>{Some(ProcessHandler::new())}}}
 wrap_browser_process_handler! {struct ProcessHandler;impl BrowserProcessHandler{
+ fn on_before_child_process_launch(&self,command:Option<&mut CommandLine>){
+    if let Some(cmd)=command{addons::prepaint::launch(cmd);}
+ }
  // Extensions can create Chrome windows without going through open_chrome_window.
  // Without a client CEF will wait for those windows even after Gesus has quit.
  fn default_client(&self) -> Option<Client> {
@@ -1739,6 +1803,7 @@ wrap_task! {
                 again = true;
                 if e.campus_enabled() {
                     e.poll_canvas();
+                    e.poll_services(student_sync::Refresh::Timer);
                 }
                 for _ in 0..32 {
                     match e.rx.try_recv() {
@@ -2028,7 +2093,8 @@ wrap_browser_view_delegate! {
                             muted: false,
                             favicon: String::new(),
                             local_zoom: 0.0,
-                            trail: tab_history::History::default(),
+                            atlas_flow: Default::default(),
+                trail: tab_history::History::default(),
                             download_opener,
                         },
                     );
@@ -2157,7 +2223,7 @@ wrap_display_handler! {
                 return;
             }
             let address = url.map(tab_text).unwrap_or_default();
-            let login = campus_login(&address);
+            let login = url.and_then(|s| campus_login(&s.to_string()));
             tab_event(browser, |t, p, private| {
                 t.web_committed();
                 t.url = address;
@@ -2514,6 +2580,9 @@ wrap_dev_tools_message_observer! {
 }
 
 pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
+    if !bridge.private {
+        addons::prepaint::update(&prefs);
+    }
     ENGINE.with(|s| {
         let enabled = !bridge.private && prefs.campus_consent == Some(true);
         let canvas = CanvasAdapter::load(&bridge.profile, enabled);
@@ -2575,6 +2644,7 @@ pub fn setup(bridge: Bridge, prefs: Preferences, rx: mpsc::Receiver<Command>) {
             vault,
             planner: Default::default(),
             dashboard_cache: Default::default(),
+            services: Default::default(),
             capture: None,
             capture_at: Instant::now(),
             capture_dirty: true,

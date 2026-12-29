@@ -3,7 +3,7 @@
   flex-direction: column;
   height: 100%;
   gap: 7px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .activity-card > button {
   display: flex;
@@ -41,7 +41,7 @@
   display: flex;
   gap: 6px 14px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 13px;
 }
 .hours-key i {
   display: inline-block;
@@ -65,7 +65,7 @@
   text-align: left;
   padding: 9px 3px;
   border-bottom: 1px solid var(--edge);
-  font-size: 12px;
+  font-size: 13px;
   color: inherit;
 }
 .activity-list button:hover {
@@ -78,9 +78,7 @@
   flex: 1;
 }
 .activity-card .activity-list :is(b, small) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .activity-list :is(b, small),
 .activity-report article small {
@@ -90,10 +88,12 @@
 .activity-list :is(time, small, em),
 .activity-report article small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
 }
 .activity-list time {
+  flex: 0 0 5em;
+  word-break: keep-all;
   max-width: 5em;
   text-align: center;
 }
@@ -118,17 +118,15 @@
 }
 .activity-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 7px;
   margin: 20px 0;
 }
 .activity-stats div {
   display: flex;
   justify-content: space-between;
-  background: var(--soft);
-  font-size: 12px;
-  padding: 10px;
-  border-radius: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--edge);
 }
 #activity-settings,
 .history-range {
@@ -142,19 +140,21 @@
   gap: 9px;
   flex-wrap: wrap;
 }
-#activity-settings input:not([type="checkbox"]) {
-  flex: 1;
-  min-width: 170px;
+#activity-settings label:not(:has(input[type="checkbox"])) {
+  display: grid;
+  grid-template-columns: 42% minmax(0, 1fr);
+}
+#activity-settings .micro {
+  margin: 0;
 }
 @container widget (width < 395px) {
-  .activity-card .activity-list time,
   .labor-graph small {
     display: none;
   }
 }
 
 .activity-actions button {
-  font-size: 11px;
+  font-size: 12px;
 }
 .activity-card .activity-list button {
   padding: 6px 3px;
@@ -175,5 +175,22 @@
   }
   .activity-card .activity-list em {
     max-width: 5em;
+  }
+}
+.activity-list .conflict {
+  color: var(--danger, light-dark(#ae3622, #ffac97));
+}
+.activity-list .free {
+  font-weight: 400;
+}
+#activity-settings > div {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+@media (max-width: 510px) {
+  #activity-settings label:not(:has(input[type="checkbox"])) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
   }
 }

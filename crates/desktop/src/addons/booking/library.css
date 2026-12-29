@@ -59,6 +59,7 @@
 }
 .lib-search:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--soft);
 }
 .lib-tools .lib-search {
   width: min(100%, 355px);
@@ -98,7 +99,8 @@
   padding: 24px 20px;
 }
 .lib-intro strong {
-  font-size: 20px;
+  font-size: 19px;
+  font-weight: 650;
 }
 .lib-intro small,
 .rail-title small,
@@ -176,7 +178,8 @@
   padding: clamp(16px, 1.7vw, 28px);
 }
 .lib-zone-head h2 {
-  font-size: 21px;
+  font-size: 20px;
+  font-weight: 650;
 }
 .lib-zone-head span {
   color: var(--muted);
@@ -223,15 +226,28 @@
   gap: 3px;
   padding: 13px 15px;
   background: var(--faint);
-  transition: border-color 0.15s;
+  @media (prefers-reduced-motion: no-preference) {
+    transition: border-color 0.15s;
+  }
 }
-.zone:hover {
+.zone:disabled {
+  opacity: 0.75;
+}
+.zone:disabled .barline i,
+.zone:disabled .remaining b {
+  color: var(--muted);
+}
+.zone:disabled .barline i {
+  background: currentColor;
+}
+.zone:hover:not(:disabled) {
   border-color: var(--accent);
 }
 .zone strong {
   display: flex;
   align-items: center;
   font-size: 15px;
+  font-weight: 650;
 }
 .zone svg {
   color: var(--muted);
@@ -387,7 +403,8 @@
 }
 @media (max-width: 920px) {
   #library-home {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
   .lib-intro,
   .rail-title {
@@ -414,6 +431,10 @@
   }
 }
 @media (max-width: 600px) {
+  .lib-tools {
+    padding: 12px 0;
+    gap: 8px;
+  }
   .lib-links {
     flex-wrap: wrap;
   }

@@ -11,6 +11,8 @@ use std::{
     time::Duration,
 };
 use tiny_http::{Header, Method, Response, Server, StatusCode};
+#[path = "academic_calendar.rs"]
+mod academic_calendar;
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 pub struct Command {
     pub method: String,
@@ -204,6 +206,16 @@ fn handle(mut req: tiny_http::Request, tx: mpsc::Sender<Command>, b: Bridge) {
             403,
             b"MCP is disabled in browser settings".to_vec(),
             "text/plain",
+        ));
+        return;
+    }
+    if !external && !b.private && method.starts_with("academicCalendar.") {
+        let result = academic_calendar::query(&b.profile, &method, &v["params"])
+            .unwrap_or_else(|_| json!({"error":"Calendar unavailable"}));
+        let _ = req.respond(response(
+            200,
+            serde_json::to_vec(&result).unwrap(),
+            "application/json",
         ));
         return;
     }

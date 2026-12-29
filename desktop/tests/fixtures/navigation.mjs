@@ -80,14 +80,16 @@ export async function mixedHistory({ api, until, shell, context, origin }) {
   await go("forward", settings, true, true);
   await go("forward", history, true, true);
   await go("forward", d, true, false);
-  await web.evaluate(() => history.pushState({}, "", "/fifth"));
+  // CEF can update the tab before the renderer has committed its document.
+  const branch = web.locator('a[href="/branch"]');
+  await branch.evaluate(() => history.pushState({}, "", "/fifth"));
   await until(async () => (await current()).url === e, "same document address");
   await go("back", d, true, true);
   await go("back", history, true, true);
   await go("forward", d, true, true);
   await go("forward", e, true, false);
   await go("back", d, true, true);
-  await web.evaluate(() => location.assign("/branch"));
+  await branch.click();
   await until(
     async () =>
       (await current()).url === origin + "/branch" &&
@@ -99,7 +101,7 @@ export async function mixedHistory({ api, until, shell, context, origin }) {
   await go("back", history, true, true);
   await go("back", settings, true, true);
   await go("back", b, true, true);
-  await web.evaluate(() => location.assign("/branch-two"));
+  await web.locator('a[href="/branch-two"]').click();
   await until(
     async () =>
       (await current()).url === origin + "/branch-two" &&
@@ -266,22 +268,28 @@ export async function onlineSuggestions({ api, until, shell }) {
       async () => (await api("state")).prefs.search_suggestions,
       "online preference",
     );
+    // Known campus terms and explicit commands must not go to a search provider.
+    for (const q of ["@校 空教室", "MATH1560J", "library"]) {
+      await address.fill(q);
+      await shell.waitForTimeout(270);
+      assert.deepEqual(calls, []);
+    }
     await address.fill("example.org/path");
     await shell.waitForTimeout(270);
     assert.deepEqual(calls, []);
     await address.fill("campus");
     await until(() => calls.length === 1, "online plain term");
-    await address.fill("library");
+    await address.fill("literature");
     await menu
-      .getByText("library news", { exact: true })
+      .getByText("literature news", { exact: true })
       .waitFor({ timeout: 3500 });
     delayed.resolve();
     await shell.waitForTimeout(220);
-    assert.deepEqual(calls, ["campus", "library"]);
+    assert.deepEqual(calls, ["campus", "literature"]);
     assert(!(await menu.innerText()).includes("campus news"));
     assert((await menu.innerText()).includes("<b>plain text</b>"));
     assert.equal(await menu.locator("b").count(), 0);
-    assert.equal(await address.inputValue(), "library");
+    assert.equal(await address.inputValue(), "literature");
     await address.press("Escape");
     await option.uncheck();
     await until(

@@ -34,7 +34,8 @@ function rooms() {
  document.querySelector(".slots").addEventListener("mouseup", e=>{
  if(e.target.textContent!=="${date} 11:45")return;
  history.pushState(null,"","/web/resource/ROOM/bookings");
- document.querySelector("#root").replaceChildren(document.querySelector("#native-form").content.cloneNode(true))
+ document.querySelector("#root").replaceChildren()
+ setTimeout(() => document.querySelector("#root").append(document.querySelector("#native-form").content.cloneNode(true)), 150)
  })
  </script>`;
 }
@@ -56,6 +57,39 @@ function labs() {
  </div></div></main></div>`;
 }
 
+// Delay the site view so several paint opportunities pass before it can be
+// recognized. Probe the actual CSS and host on every animation frame.
+function delayed(html) {
+  const [head, body] = html.split('<meta charset="utf-8">');
+  return `${head}<meta charset="utf-8">
+    <button id="native">原站</button>
+    <script>
+      window.framesSeen = [];
+      function probe() {
+        const root = document.documentElement;
+        const frame = root.dataset.gesusBooking ||
+          (getComputedStyle(root, "::after").position === "fixed" ? "loading" : "native");
+        framesSeen.push(frame);
+        requestAnimationFrame(probe);
+      }
+      requestAnimationFrame(probe);
+    </script>
+    ${body.replace('class="date-step-list"', 'id="calendar"').replace('id="app"', 'id="library"')}
+    <script>
+      setTimeout(() => {
+        document.querySelector("#native").remove();
+        const calendar = document.querySelector("#calendar");
+        if (calendar) calendar.className = "date-step-list";
+        else document.querySelector("#library").id = "app";
+      }, 300);
+    </script>`;
+}
+async function checkFrames(page) {
+  const seen = await page.evaluate(() => framesSeen);
+  assert(seen.includes("loading"), seen.join(","));
+  assert(!seen.includes("native"), seen.join(","));
+}
+
 export async function bookingNative(page, api) {
   const site = "https://booking.gc.sjtu.edu.cn/web/resource/ROOM/blocks";
   const lab = "https://labbooking.gc.sjtu.edu.cn/v6/booking/lab";
@@ -64,13 +98,41 @@ export async function bookingNative(page, api) {
     [lab, labs()],
   ])
     await page.route(url, (route) =>
-      route.fulfill({ contentType: "text/html;charset=utf-8", body: html }),
+      route.fulfill({
+        contentType: "text/html;charset=utf-8",
+        body: delayed(html),
+      }),
     );
   const host = page.locator("#gesus-booking");
   const find = (sel) => host.locator(sel);
   await page.goto(site);
   await find("#start").waitFor({ timeout: 5000 });
+  await checkFrames(page);
   assert.equal(await find(".resource").count(), 2);
+  await page.evaluate(() => {
+    const first = document.querySelector(".date-step-list li");
+    const second = first.cloneNode(true);
+    second.className = "";
+    second.querySelector(".day").textContent = "12/28";
+    first.after(second);
+    for (const day of [first, second]) {
+      day.onclick = () => {
+        first.className = second.className = "";
+        day.className = "current";
+        setTimeout(() => {
+          for (const el of document.querySelectorAll(".meeting-block"))
+            el.textContent =
+              (day === first ? "2099-12-27" : "2099-12-28") +
+              el.textContent.slice(10);
+        }, 150);
+      };
+    }
+  });
+  for (const day of [1, 0]) {
+    await find(`#days [data-day="${day}"]`).click();
+    await find(`#days [data-day="${day}"][aria-pressed=true]`).waitFor();
+  }
+  await checkFrames(page);
   await find("#start").selectOption("11.25");
   assert(await find("#review").isDisabled());
   assert.match(await find("#conflict").innerText(), /12:00–12:15/);
@@ -87,8 +149,12 @@ export async function bookingNative(page, api) {
   assert.equal(await page.locator("#root").getAttribute("inert"), null);
   await find("#return").click();
   assert.equal(await find("#topic").inputValue(), "测试主题");
+  await page.evaluate(() => {
+    framesSeen.length = 0;
+  });
   await find("#frequent").click();
   await page.locator("#person").check({ timeout: 5000 });
+  await checkFrames(page);
   assert.equal(await page.locator("#subject").inputValue(), "测试主题");
   await api("preferences.patch", { booking_rooms: false });
   await host.waitFor({ state: "detached", timeout: 5000 });
@@ -97,10 +163,23 @@ export async function bookingNative(page, api) {
   assert.equal(await page.locator(".bp-common,.bp-summary").count(), 0);
   assert.equal(await page.evaluate(() => !!window.submitted), false);
   await page.goto(lab);
+  await page.locator("#native").waitFor({ state: "detached" });
+  assert.equal(
+    await page.evaluate(() => framesSeen.includes("loading")),
+    false,
+  );
   assert.equal(await host.count(), 0);
   await api("preferences.patch", { booking_labs: true, theme: "light" });
   await find("#start").waitFor({ timeout: 5000 });
   assert.equal(await find("#start").inputValue(), "8.5");
+  await page.evaluate(() => {
+    const app = document.querySelector("#root");
+    const next = app.cloneNode(true);
+    next.inert = false;
+    app.replaceWith(next);
+    document.querySelector("#gesus-booking").remove();
+  });
+  await page.locator("#root[inert]").waitFor();
   await find("#start").selectOption("12");
   assert.match(await find("#conflict").innerText(), /12:00–12:15 待审批/);
   await page.evaluate(() =>
@@ -115,6 +194,41 @@ export async function bookingNative(page, api) {
   await page.waitForURL(lab);
   await page.waitForTimeout(250);
   assert.equal(await host.count(), 0, "unrecognized grids must stay native");
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.documentElement, "::after").position !==
+      "fixed",
+    null,
+    { timeout: 5100 },
+  );
+  await page.locator("#root").click({ timeout: 1000 });
+  await page.goto(lab);
+  await find("#start").waitFor();
+  await checkFrames(page);
+  await page.goto(lab);
+  await page.waitForFunction(() => framesSeen.includes("loading"));
+  await api("preferences.patch", { booking_plus: false });
+  await page.locator("#native").waitFor({ state: "detached" });
+  assert.equal(await host.count(), 0);
+  assert.notEqual(
+    await page
+      .locator("html")
+      .evaluate((el) => getComputedStyle(el, "::after").position),
+    "fixed",
+  );
+  await page.evaluate(() => history.pushState(null, "", "/login"));
+  await api("preferences.patch", { booking_plus: true });
+  await page.locator(".fc-resource-timeline").click({ timeout: 1000 });
+  assert.equal(await host.count(), 0);
+  await page.route(lab + "?login", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<input type="password">',
+    }),
+  );
+  await page.goto(lab + "?login");
+  await page.locator('input[type="password"]').click({ timeout: 1000 });
+  assert.equal(await host.count(), 0);
   await libraryNative(page, api);
 }
 
@@ -155,7 +269,9 @@ async function libraryNative(page, api) {
 <script>
 function show(path,template){
   location.hash="/ic/"+path
-  document.querySelector('.navigation').nextElementSibling.replaceWith(document.getElementById(template).content.cloneNode(true))
+  const view = document.querySelector('.navigation').nextElementSibling;
+  view.remove();
+  setTimeout(()=>document.querySelector('.navigation').after(document.getElementById(template).content.cloneNode(true)),180)
 }
 function extend(item){
   document.querySelector('#end').value=item.textContent
@@ -165,7 +281,10 @@ function extend(item){
 }
 </script>`;
   await page.route(base + "**", (route) =>
-    route.fulfill({ contentType: "text/html;charset=utf-8", body: html }),
+    route.fulfill({
+      contentType: "text/html;charset=utf-8",
+      body: delayed(html),
+    }),
   );
   await page.goto(base + "#/ic/home");
   const host = page.locator("#gesus-booking");
@@ -186,6 +305,7 @@ function extend(item){
   const blend = () =>
     plan.evaluate((img) => getComputedStyle(img).mixBlendMode);
   await q("#plan-colors").waitFor();
+  await checkFrames(page);
   assert.equal(await blend(), "multiply");
   const dot = page.locator(".grid .green");
   await api("preferences.patch", { theme: "dark" });

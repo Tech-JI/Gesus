@@ -8,6 +8,7 @@ import {
   parsePreview,
   parseRounds,
   atlasTarget,
+  courseFacts,
 } from "./gc-data";
 import {
   visibleRounds,
@@ -206,6 +207,7 @@ export function courseEntry(o: Options) {
     let cached: Snapshot | null = null;
     let current: Preview | null = null;
     let scope = "";
+    let directory: Promise<unknown> | undefined;
     o.show(tr("模拟选课", "Course planner"), '<div class="cp-panel"></div>');
     const panel = document.querySelector<HTMLElement>(
       "dialog[open] .cp-panel",
@@ -297,6 +299,23 @@ export function courseEntry(o: Options) {
           o.save();
           return true;
         },
+        async facts(code) {
+          directory ??= api("ui.atlas", { directory: true })
+            .then((r) => r.result)
+            .catch(() => null);
+          const [catalog, result] = await Promise.all([
+            directory,
+            api("ui.atlas", { code })
+              .then((r) => r.result)
+              .catch(() => null),
+          ]);
+          if (!catalog) directory = undefined;
+          const target = atlasTarget(code, result);
+          if (target.includes("/course/"))
+            atlasCache.set(code.trim().toUpperCase(), target);
+          return courseFacts(code, result, catalog);
+        },
+        open: o.open,
         login: o.login,
         atlas,
       },
@@ -320,5 +339,5 @@ export function courseEntry(o: Options) {
     );
     void view.load(undefined, latest?.round);
   }
-  return { widget, check, reset, start, atlas };
+  return { widget, check, reset, start };
 }

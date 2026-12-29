@@ -6,6 +6,7 @@ import {
   eventDays,
   progress,
   periodRange,
+  outerProgress,
   canvasUrl,
 } from "../src/canvas-data.ts";
 import { canvasFixture, fixtureDay } from "./fixtures/canvas.mjs";
@@ -118,4 +119,28 @@ test("Upcoming events and month cells use Shanghai dates including midnight dead
     eventDays({ start: day, end: "2026-12-26", all_day: true }),
     { from: day, last: "2026-12-25" },
   );
+});
+
+test("optional progress follows Shanghai month boundaries and all includes undated tasks", () => {
+  const tasks = [
+    { due_at: "2026-12-31T16:00:00Z", done: true },
+    { due_at: "2027-01-31", done: false },
+    { due_at: "2027-01-31T16:00:00Z", done: true },
+    { due_at: null, done: null },
+  ];
+  const day = "2027-01-17";
+  assert.equal(outerProgress(tasks, day, "off").total, 0);
+  assert.deepEqual(outerProgress(tasks, day, "month"), {
+    done: 1,
+    total: 2,
+    unknown: 0,
+    percent: 50,
+  });
+  assert.equal(outerProgress(tasks, "2027-03-01", "month").percent, null);
+  assert.deepEqual(outerProgress(tasks, day, "all"), {
+    done: 2,
+    total: 4,
+    unknown: 1,
+    percent: null,
+  });
 });

@@ -1,5 +1,9 @@
+import { atlasLoginNative } from "./atlas-login-native.mjs";
+import { projectNative } from "./project-ui.mjs";
+import { canvasArchiveNative } from "./canvas-archive-native.mjs";
 import { mediaDownloads } from "./media-native.mjs";
 import { bookingNative } from "./booking-native.mjs";
+import { studentServicesNative } from "./student-services-ui.mjs";
 import { chromium } from "playwright-core";
 import { testBrowserArgs, waitForShell } from "./fixtures/shell.mjs";
 import { spawn, execFileSync } from "node:child_process";
@@ -538,7 +542,11 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await page.locator("#btnJISSO").innerText(),
     "Login with Jaccount",
   );
+  await atlasLoginNative(page, api);
+  await projectNative(page, api);
+  await studentServicesNative(page, api);
   await bookingNative(page, api);
+  await canvasArchiveNative(page, api, wait, downloads);
   assert.deepEqual(errors, []);
   await api("window.close");
   await wait(() => proc.exitCode !== null, "exit");

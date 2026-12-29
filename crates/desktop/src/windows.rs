@@ -390,6 +390,7 @@ impl Engine {
                 continue;
             }
             self.close_popup();
+            self.services.close_window(id);
             if self.auth_window == id || self.other_windows.is_empty() {
                 self.close_auxiliary();
             }
@@ -507,6 +508,7 @@ impl Engine {
         if !self.select_window(id) {
             return;
         }
+        self.services.close_window(id);
         self.closing_windows.remove(&id);
         self.pending_closes.remove(&id);
         self.tabs.retain(|_, tab| tab.window_id != id);

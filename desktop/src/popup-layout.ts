@@ -55,6 +55,7 @@ export function panelSize(kind: string, state: BrowserState): Size {
       const enabled = [
         p.canvas_plus,
         p.booking_plus,
+        p.project_plus,
         p.media_tools,
         p.quick_login,
       ].filter(Boolean).length;

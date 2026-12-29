@@ -132,3 +132,32 @@ test("Longbin Hall footprint is close to square and stable between redraws", () 
   assert(strokes.every((s) => s.points.flat().every(Number.isFinite)));
   assert.deepEqual(longbin().strokes, strokes);
 });
+
+test("campus commands stay local, ordinary queries keep the search action", () => {
+  const only = (q) => suggest(q, p, [], ["untrusted"]);
+  assert.equal(
+    only("@校 空教室")[0].url,
+    "https://ids.sjtu.edu.cn/build/gofreeRoomPage",
+  );
+  assert.equal(
+    only("@gc   math 1560J")[0].url,
+    "https://atlas.gcers.org/courses?code=MATH1560J",
+  );
+  assert.equal(only("校车")[0].glyph, "search");
+  assert.match(only("电费")[1].url, /my\.sjtu/);
+  assert.equal(only("@gc javascript:anything")[0].url, "https://gcers.org/");
+  assert(only("@gc").every((r) => r.url.startsWith("https://")));
+  assert.equal(
+    suggest("Canvas", {
+      ...p,
+      bookmarks: [{ url: "https://oc.sjtu.edu.cn/", title: "Canvas" }],
+    }).filter((r) => r.value === "https://oc.sjtu.edu.cn/").length,
+    1,
+  );
+  for (const q of ["空教室", "@gc card", "校园卡", "MATH1560J"])
+    assert(!onlineCandidate(q));
+  assert.equal(
+    suggest("@gc room", { ...p, language: "en-US" })[0].title,
+    "Free classrooms",
+  );
+});

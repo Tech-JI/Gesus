@@ -187,6 +187,7 @@ try {
   assert.equal(state.campus.canvas.data.feedback[0].score, 16);
   const prefs = state.prefs;
   prefs.mcp_enabled = true;
+  prefs.notice_filters = { jwc: false, gc: false, canvas: true, topics: "" };
   await api("preferences.save", prefs);
   const denied = await api("canvas.source", {}, true);
   assert(denied.error);
@@ -224,8 +225,9 @@ try {
   assert.equal(await shell.locator(".todo-rings strong").textContent(), "100%");
   await shell.locator('[data-canvas-tab="done"]').click();
   assert.equal(await shell.locator(".bc-task").count(), 9);
-  await shell.locator('[data-canvas-tab="announcements"]').click();
+  await shell.locator('[data-widget="notices"] .bc-announcement').waitFor();
   await shell.locator("[data-dismiss]").click();
+  assert.equal(await shell.locator(".bc-task").count(), 9);
   assert.equal(await shell.locator(".bc-announcement").count(), 0);
   await until(
     async () => (await api("state")).prefs.dismissed_announcements.length === 1,

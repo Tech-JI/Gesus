@@ -124,14 +124,21 @@ export async function plannerUI(browser, url, dir) {
       json = { prefs };
     }
     if (method === "browser.tabs") opened.push(p.url);
-    if (method === "ui.atlas") {
+    if (method === "ui.atlas" && p.directory)
+      json = { result: [{ code: "AI1201", id: 89 }] };
+    else if (method === "ui.atlas") {
       assert.equal(p.code, "AI1201");
       json = {
         result: {
           count: 2,
           results: [
             { course_code: "AI1201J", id: 17 },
-            { course_code: "AI1201", id: 45 },
+            {
+              course_code: "AI1201",
+              id: 45,
+              review_count: 17,
+              last_offered: "25FA",
+            },
           ],
         },
       };
@@ -221,16 +228,40 @@ export async function plannerUI(browser, url, dir) {
     assert.equal(lookups.length, cached);
     await act("expand", "a");
     assert.equal(lookups.includes("calendar"), false);
+    await act("facts");
+    await page.locator(".cp-facts").filter({ hasText: "17 条评价" }).waitFor();
+    assert.match(
+      await page.locator(".cp-facts").innerText(),
+      /GC 课程说明[\s\S]+25FA/,
+    );
     await act("compare");
     await page
       .locator('[data-plan="section"][data-id="class3"]')
       .filter({ hasText: "08:00" })
       .waitFor();
     assert.equal(lookups.filter((x) => x === "calendar").length, 3);
+    await page
+      .locator(".cp-section")
+      .filter({ hasText: "冲突 ECE2800J" })
+      .waitFor();
+    assert.match(
+      await page.locator(".cp-section").first().innerText(),
+      /共 2 天 · 3 小时/,
+    );
+    await page
+      .locator(".cp-expanded")
+      .screenshot({ path: join(dir, "planner-compare.png") });
     await page.locator("[data-search]").fill("");
     await act("section", "class2");
     await page.locator(".cp-block.overlap").first().waitFor();
     assert((await page.locator(".cp-footer").innerText()).includes("2/4"));
+    assert(
+      await page
+        .locator(".cp-block.overlap b")
+        .evaluateAll((labels) =>
+          labels.every((el) => el.scrollWidth <= el.clientWidth),
+        ),
+    );
     await page.screenshot({ path: join(dir, "planner-week.png") });
     mode = "busy";
     await act("retry");
@@ -267,6 +298,15 @@ export async function plannerUI(browser, url, dir) {
     await page.setViewportSize({ width: 620, height: 840 });
     await act("toggle");
     assert(await page.locator(".cp-week").isVisible());
+    assert(
+      await page
+        .locator(".cp-toolbar span")
+        .evaluate(
+          (el) =>
+            el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 2,
+        ),
+    );
+    await page.screenshot({ path: join(dir, "planner-narrow.png") });
     await act("toggle");
     // Editing other courses during a calendar outage must preserve a saved section.
     sections.push({

@@ -14,7 +14,10 @@ const en: Record<string, string> = {
   隐藏通知: "Dismiss locally",
   恢复隐藏的通知: "Restore dismissed announcements",
   添加入口: "Choose shortcuts",
-  任务与通知: "Tasks & announcements",
+  学习任务: "Study tasks",
+  校园通知: "Campus notices",
+  "教务处、学院动态和 Canvas 公告":
+    "Registrar, college news and Canvas announcements",
   "＋ 添加待办": "+ Add task",
   同步: "Sync",
   同步中: "Syncing",
@@ -24,7 +27,10 @@ const en: Record<string, string> = {
   "删除文件夹后，书签将移至书签栏。":
     "Deleting the folder moves its bookmarks to the bookmarks bar.",
   交我办: "My SJTU",
-  交大邮箱: "Mail",
+  交大邮箱: "SJTU Mail",
+  校园卡: "Campus card",
+  "余额、近期支出和消费明细": "Balance and spending breakdown",
+  未读邮件数与收件箱入口: "Unread count and inbox shortcut",
   图书馆选座: "Library seats",
   水源社区: "Shuiyuan",
   交大教务: "Academics",
@@ -112,8 +118,6 @@ const en: Record<string, string> = {
   "学院原始校历 ↗": "Original college calendar ↗",
   上个月: "Previous month",
   下个月: "Next month",
-  "Canvas 待办与订阅": "Canvas tasks and calendar",
-  "登录后自动接入并刷新 Canvas": "Connect and refresh Canvas after signing in",
   "ICS 订阅只在本机保存。日历和待办可在离线时查看，完成状态以最近一次 Canvas 查询为准。":
     "Your subscription is stored locally. Calendar and tasks remain available offline; completion reflects the latest Canvas sync.",
   "Canvas 作业请打开原站完成，本机勾选只改变自己添加的任务。":

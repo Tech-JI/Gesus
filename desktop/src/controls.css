@@ -368,6 +368,17 @@ input:disabled {
   padding: 9px 0;
   line-height: 20px;
 }
+#login-sites label:has([data-login-site="other"]) {
+  grid-column: 1 / -1;
+}
+#login-sites label:has(input:enabled) {
+  cursor: pointer;
+}
+@container (width >= 640px) {
+  #login-sites {
+    padding-inline-start: 50px;
+  }
+}
 #login-sites:disabled {
   color: var(--muted);
 }

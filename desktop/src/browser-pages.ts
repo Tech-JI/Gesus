@@ -84,7 +84,7 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
             `<option value="${v}" ${p.search_engine === v ? "selected" : ""}>${label}</option>`,
         )
         .join("")}</select>`,
-    )}${toggle(tr("联网搜索建议", "Online search suggestions"), "search_suggestions", p.search_suggestions)}<p class="micro">${tr("开启后，地址栏会将输入的搜索词发给默认搜索引擎。隐私窗口始终关闭。历史和书签仅在本机匹配。", "Send search terms to your default search engine while typing. Always off in private windows. History and bookmarks stay on this device.")}</p><p class="micro">${locale() === "en-US" ? "New tabs open your GC dashboard." : "新标签页默认打开 GC 首页。"}</p>`;
+    )}${toggle(tr("联网搜索建议", "Online search suggestions"), "search_suggestions", p.search_suggestions)}<p class="micro">${tr("开启后，地址栏会将输入的搜索词发给默认搜索引擎。隐私窗口始终关闭。历史和书签仅在本机匹配。", "Send search terms to your default search engine while typing. Always off in private windows. History and bookmarks stay on this device.")}</p><p class="micro">${locale() === "en-US" ? "Type @gc and a space to find services or a course code locally." : "在地址栏输入 @校 加空格，查找空教室、校车或课程号。校园指令仅在本机匹配。"}</p>`;
   else if (section === "downloads")
     content = `<h2>${t("下载位置")}</h2><div class="download-location"><code data-user-content>${esc(p.download_directory || (s.native ? "" : "~/Downloads"))}</code><button class="outlined" data-action="choose-download-directory">${t("更改")}</button></div>${toggle("下载前询问每个文件的保存位置", "ask_download_location", p.ask_download_location)}${toggle("下载完成后显示提示", "show_download_notice", p.show_download_notice)}<button class="textbutton" data-action="open-download-directory">${t("打开下载文件夹")}${icon("external")}</button>`;
   else if (section === "languages")

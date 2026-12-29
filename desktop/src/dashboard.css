@@ -204,7 +204,9 @@
   gap: 3px;
 }
 .widget-controls select {
-  max-width: 76px;
+  max-width: 90px;
+  min-height: 26px;
+  font-size: 12px;
 }
 .widget-body {
   min-height: 0;
@@ -215,12 +217,12 @@
 }
 .widget-head .textbutton,
 .widget-marker {
-  font-size: 11px;
+  font-size: 12px;
 }
 .widget-grid .section-link {
   margin-top: 3px;
   padding: 1px 0;
-  font-size: 11px;
+  font-size: 12px;
 }
 .widget-grid .widget[data-widget="notes"] #notes {
   min-height: 0;
@@ -332,9 +334,6 @@
 .todo-rings small {
   font-size: 9px;
 }
-.bc-task-heading {
-  display: none;
-}
 .bc-task-list {
   max-height: none;
   overflow: visible;
@@ -345,6 +344,7 @@
   color: var(--muted);
 }
 .bc-tabs {
+  container-type: inline-size;
   height: 35px;
 }
 .bc-tabs button svg {
@@ -728,9 +728,6 @@
     font-size: 11px;
     margin: 0;
   }
-  .bc-tabs button small {
-    font-size: 10px;
-  }
 }
 @container widget (width < 340px) {
   .widget-grid .teaching-row {
@@ -804,7 +801,7 @@
 
 .bc-task small,
 .bc-task span:not(.task-mark) {
-  font-size: 10px;
+  font-size: 11px;
 }
 .bc-feedback {
   margin: 5px 0;
@@ -888,9 +885,7 @@
   .bc-header h2 {
     font-size: 11px;
   }
-  .bc-tabs button small {
-    font-size: 9px;
-  }
+
   .bc-period > span {
     font-size: 10px;
   }
@@ -947,4 +942,88 @@
 }
 #address-results [role="option"]:has([data-activate]) .suggestion-title {
   max-width: 46%;
+}
+.widget-grid.editing .widget-controls {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.editing .widget-controls > * {
+  flex-shrink: 0;
+}
+.editing .widget-settings {
+  display: grid;
+  place-items: center;
+}
+.widget-settings .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.editing .bc-header .bc-settings {
+  display: none;
+}
+@container widget (width >= 460px) {
+  .editing .bc-header h2 {
+    display: none;
+  }
+  .editing .bc-header .bc-sync {
+    margin-left: auto;
+  }
+}
+#notice-settings input[name="topics"],
+#activity-settings :is(input:not([type="checkbox"]), select) {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--bg);
+  font: inherit;
+}
+
+/* Keep the control labels and reading text distinct from secondary hints. */
+:is(
+    #notice-settings,
+    #activity-settings,
+    .focus-study,
+    .week-detail,
+    .activity-browse,
+    .activity-report
+  )
+  :is(.micro, small) {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+:is(#notice-settings, #activity-settings) {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.widget-head [data-action="activity-settings"],
+.bc-header .widget-settings {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.widget-head [data-action="activity-settings"]:hover,
+.bc-header .widget-settings:hover {
+  color: var(--accent);
+  background: var(--soft);
+}
+@container (width < 350px) {
+  .bc-tabs button {
+    min-width: 0;
+    gap: 3px;
+    padding-inline: 0;
+  }
+  .bc-tabs button > span {
+    display: none;
+  }
+  .bc-tabs button small {
+    font-size: 11px;
+  }
 }

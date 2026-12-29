@@ -50,6 +50,12 @@ export function canvasPlus(p: Preferences, url: string) {
       ["bar", "进度条", "Bar"],
       ["text", "仅文字", "Text only"],
     ])}
+    ${select("outer_progress", tr("进度外圈", "Outer ring"), [
+      ["off", "关闭", "Off"],
+      ["month", "月度进度", "Calendar month"],
+      ["all", "所有任务", "All tasks"],
+    ])}
+    <p class="micro">${tr("外圈用于首页和 Canvas 的圆环。选择全部时，首页统计已同步和本机任务，Canvas 查询今年及前后各十年。", "The outer ring applies to Home and to ring mode on Canvas. All tasks includes synced and local tasks on Home, and up to ten years either side of this year on Canvas.")}</p>
     ${select("week_start", tr("每周起点", "Start of week"), [
       ["monday", "周一", "Monday"],
       ["sunday", "周日", "Sunday"],
@@ -57,6 +63,8 @@ export function canvasPlus(p: Preferences, url: string) {
     ])}
     ${toggle("group_dates", tr("按日期分组", "Group by date"))}
     </fieldset>
+    <h2>${tr("课程文件", "Course files")}</h2>
+    ${toggle("file_archive", tr("打包下载 ZIP", "Download as ZIP"), tr("在课程文件页打包，或右键点击文件夹链接。需启用校园服务。单包上限 512 MiB、10000 项。", "Use the Files page or right-click a folder link. Requires campus services. Up to 512 MiB and 10,000 entries per ZIP."))}
     <h2>${tr("成绩页", "Grades page")}</h2>
     ${toggle("canvas_grades", tr("等级线与成绩试算", "Grading scale and estimates"), tr("仅在 Canvas 显示总评等级并提供对应等级线时可用。只有百分数时不推算等级。", "Available when Canvas shows a course grade and its matching scale. A percentage alone never determines a grade."))}
     </fieldset>
@@ -89,7 +97,7 @@ function preview(p: Preferences) {
     ${d.card_tasks ? `<span>${i ? tr("实验报告", "Lab report") : tr("习题集", "Problem set")}</span>` : ""}</div>`,
       )
       .join("")}</div>
-    <div class="cp-plan"><div class="cp-gauge">50%</div><div><b>${tr("全部待办", "All tasks")}</b><small>${tr("已完成", "Done")} 1 / 2</small></div></div>
+    <div class="cp-plan"><div class="cp-gauge ${d.outer_progress !== "off" ? "double" : ""}">50%</div><div><b>${tr("全部待办", "All tasks")}</b><small>${tr("已完成", "Done")} 1 / 2</small>${d.outer_progress !== "off" && d.progress === "ring" ? `<small>${d.outer_progress === "month" ? tr("本月", "Month") : tr("全部", "All")} · 3 / 8</small>` : ""}</div></div>
     ${d.group_dates ? `<small>${tr("今天", "Today")}</small>` : ""}
     <div class="cp-task"><i></i>${tr("实验报告", "Lab report")}</div>
     <div class="cp-task">${icon("check")}<s>${tr("课堂笔记", "Lecture notes")}</s></div>`

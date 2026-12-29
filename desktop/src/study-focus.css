@@ -1,0 +1,53 @@
+.focus-study {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.focus-study .focus-controls,
+.focus-study .focus-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.focus-controls label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 155px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.focus-controls :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  color: var(--ink);
+  font: inherit;
+  background: transparent;
+}
+.focus-study ul {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0;
+}
+.focus-study li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+  align-items: baseline;
+  border-bottom: 1px solid var(--edge);
+  font-variant-numeric: tabular-nums;
+}
+.focus-study li b {
+  color: var(--accent);
+  font-size: 16px;
+}
+.focus-study li span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.focus-links {
+  margin-top: 20px;
+}

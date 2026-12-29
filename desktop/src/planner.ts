@@ -122,3 +122,17 @@ export function sectionNumber(section: Section, term: string) {
     label.match(/^(\d{1,3})$/)?.[1];
   return raw && Number(raw) ? "S" + Number(raw) : "";
 }
+
+// GC lists individual teaching periods. Breaks between them are not class time.
+export function sectionLoad(meetings: Meeting[]) {
+  return {
+    days: new Set(meetings.map((m) => m.date)).size,
+    hours:
+      Math.round(
+        meetings.reduce(
+          (sum, m) => sum + minutes(m.end) - minutes(m.start),
+          0,
+        ) / 6,
+      ) / 10,
+  };
+}

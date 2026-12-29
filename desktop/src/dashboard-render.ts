@@ -1,5 +1,7 @@
 import { locale, localize } from "./i18n";
 
+const nestedScrollers =
+  ".credit-groups,.study-list,.activity-list,.bc-task-list";
 const markup = new WeakMap<Element, string>();
 const inputs = new WeakMap<Element, string>();
 
@@ -11,20 +13,14 @@ export function paintWidget(body: Element, html: string) {
   markup.set(body, key);
   const top = body.scrollTop;
   const scrollers = [
-    ...body.querySelectorAll<HTMLElement>(
-      ".credit-groups,.study-list,.activity-list,.bc-task-list",
-    ),
+    ...body.querySelectorAll<HTMLElement>(nestedScrollers),
   ].map((el) => el.scrollTop);
   body.innerHTML = html;
   localize(body as HTMLElement);
   body.scrollTop = top;
-  body
-    .querySelectorAll<HTMLElement>(
-      ".credit-groups,.study-list,.activity-list,.bc-task-list",
-    )
-    .forEach((el, i) => {
-      if (scrollers[i]) el.scrollTop = scrollers[i];
-    });
+  body.querySelectorAll<HTMLElement>(nestedScrollers).forEach((el, i) => {
+    if (scrollers[i]) el.scrollTop = scrollers[i];
+  });
   return true;
 }
 
@@ -102,11 +98,19 @@ export function updateDashboard(
   for (const card of root.querySelectorAll<HTMLElement>(
     ".widget-grid > [data-widget]",
   )) {
-    const id = card.dataset.widget!;
-    const key = JSON.stringify([locale(), dependencies(id)]);
-    if (inputs.get(card) === key) continue;
-    const body = card.querySelector<HTMLElement>(".widget-body")!;
-    paintWidget(body, renderWidget(id));
-    inputs.set(card, key);
+    updateWidget(card, dependencies, renderWidget);
   }
+}
+
+export function updateWidget(
+  card: HTMLElement,
+  dependencies: (id: string) => unknown,
+  renderWidget: (id: string) => string,
+) {
+  const id = card.dataset.widget!;
+  const key = JSON.stringify([locale(), dependencies(id)]);
+  if (inputs.get(card) === key) return;
+  const body = card.querySelector<HTMLElement>(".widget-body")!;
+  paintWidget(body, renderWidget(id));
+  inputs.set(card, key);
 }

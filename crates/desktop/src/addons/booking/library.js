@@ -9,18 +9,12 @@ function bookingLibrary({
   icon,
   esc,
   appearance,
+  preload,
   signal,
 }) {
   const all = (sel, node = document) => Array.from(node.querySelectorAll(sel));
   const text = (el) => el?.textContent?.replace(/\s+/g, " ").trim() || "";
   const get = (id) => root.getElementById(id);
-  const route = () => {
-    if (location.pathname !== "/") return "";
-    const path = location.hash.split("?")[0].replace(/\/$/, "");
-    if (path === "#/ic/home") return "home";
-    if (path === "#/ic/commonSeat") return "common";
-    return /^#\/ic\/seatPredetermine\/\d+$/.test(path) ? "map" : "";
-  };
   const side = document.createElement("aside");
   side.id = "gesus-library-seats";
   const panel = side.attachShadow({ mode: "open" });
@@ -510,7 +504,8 @@ function bookingLibrary({
   let previous = "";
   function sync() {
     frame = 0;
-    page = route();
+    page = preload.route();
+    preload.wait(original);
     if (!page) {
       original = false;
       clear();
@@ -522,6 +517,7 @@ function bookingLibrary({
       ":scope > " + { map: ".seat", common: ".warp", home: ".innerWrap" }[page],
     );
     if (!view) {
+      preload.wait(original, true);
       clear();
       return;
     }
@@ -544,6 +540,7 @@ function bookingLibrary({
     }
     const active = readAreas(nav);
     if (!areas.length || !branches.length || branches.some((b) => !b.name)) {
+      preload.wait(original, true);
       clear();
       return;
     }
@@ -582,11 +579,21 @@ function bookingLibrary({
     }
     if (!host.isConnected) document.body.prepend(host);
     appearance(true);
+    preload.mounted();
     if (page === "map") readSeats();
     else resetSeats();
   }
   function schedule() {
-    if (!frame) frame = requestAnimationFrame(sync);
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        try {
+          sync();
+        } catch {
+          preload.finish();
+          original = true;
+          clear();
+        }
+      });
   }
   function refresh() {
     signature = seatSignature = "";
@@ -612,8 +619,16 @@ function bookingLibrary({
     attributes: true,
     attributeFilter: ["class", "title", "style"],
   });
-  for (const event of ["hashchange", "popstate", "change"])
-    window.addEventListener(event, schedule, { signal });
+  function navigate() {
+    preload.wait(original);
+    schedule();
+  }
+  window.navigation?.addEventListener("currententrychange", navigate, {
+    signal,
+  });
+  for (const event of ["hashchange", "popstate"])
+    window.addEventListener(event, navigate, { signal });
+  window.addEventListener("change", schedule, { signal });
   schedule();
   return {
     refresh,

@@ -282,6 +282,7 @@ button {
   fill: var(--accent);
 }
 #account-button {
+  position: relative;
   width: 32px;
   height: 32px;
   flex-basis: 32px;
@@ -289,6 +290,23 @@ button {
   background: var(--bg);
   margin: 0 3px;
   box-shadow: none;
+}
+#account-button[data-unread]::after {
+  content: attr(data-unread);
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  display: grid;
+  place-content: center;
+  padding: 0 3px;
+  background: var(--accent);
+  color: var(--on);
+  border: 1px solid var(--surface);
+  font: 600 9px/1 var(--font);
+  border-radius: 10px;
+  pointer-events: none;
 }
 #account-button .ui-icon {
   width: 19px;

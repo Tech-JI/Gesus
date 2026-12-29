@@ -197,14 +197,13 @@ export function parsePreview(
   };
 }
 
-export function atlasTarget(code: string, body?: unknown) {
+function atlasMatch(code: string, body?: unknown) {
   const clean = code.trim().toUpperCase();
-  const fallback =
-    "https://atlas.gcers.org/courses?code=" + encodeURIComponent(clean);
+
   try {
     const page = obj(body);
     const results = rows(page.results);
-    if (page.next || page.count !== results.length) return fallback;
+    if (page.next || page.count !== results.length) return;
     const matches = results.filter(
       (x) => str(x.course_code).toUpperCase() === clean,
     );
@@ -215,9 +214,45 @@ export function atlasTarget(code: string, body?: unknown) {
       Number.isSafeInteger(key) &&
       key > 0
     )
-      return "https://atlas.gcers.org/course/" + key;
+      return matches[0];
   } catch {
     /* An incomplete or missing lookup still has a course search page. */
   }
-  return fallback;
+  return;
+}
+
+export function atlasTarget(code: string, body?: unknown) {
+  const row = atlasMatch(code, body);
+  return row
+    ? "https://atlas.gcers.org/course/" + row.id
+    : "https://atlas.gcers.org/courses?code=" +
+        encodeURIComponent(code.trim().toUpperCase());
+}
+export const courseCatalog =
+  "https://gc.sjtu.edu.cn/academics/courses/courses-by-number/";
+export function courseFacts(code: string, atlas: unknown, catalog: unknown) {
+  const row = atlasMatch(code, atlas);
+  const count = row?.review_count;
+  const offered = str(row?.last_offered);
+  const ids = new Set<number>();
+  if (Array.isArray(catalog))
+    for (const r of catalog) {
+      if (
+        str(r?.code).toUpperCase() === code.trim().toUpperCase() &&
+        Number.isSafeInteger(r.id) &&
+        r.id > 0
+      )
+        ids.add(r.id);
+    }
+  return {
+    reviews:
+      typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+        ? count
+        : null,
+    offered: /^[a-z0-9 -]{1,16}$/i.test(offered) ? offered : "",
+    directory:
+      ids.size === 1
+        ? courseCatalog + "course-info/?id=" + [...ids][0]
+        : courseCatalog,
+  };
 }

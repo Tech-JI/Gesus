@@ -224,7 +224,7 @@
 }
 .cp-gauge {
   font-weight: 600;
-  color: var(--cp-green);
+  color: var(--cp-accent);
   display: grid;
   place-items: center;
   width: 54px;
@@ -232,7 +232,7 @@
   border-radius: 50%;
   background:
     radial-gradient(closest-side, var(--cp-bg) 77%, transparent 79%),
-    conic-gradient(var(--cp-green) 50%, var(--cp-edge) 50%);
+    conic-gradient(var(--cp-accent) 50%, var(--cp-edge) 50%);
 }
 .cp-task {
   margin: 7px 0;
@@ -316,4 +316,38 @@
   .canvas-swatches {
     grid-template-columns: 1fr 1fr;
   }
+}
+.canvas-preview[data-progress="ring"] .cp-gauge.double {
+  position: relative;
+  margin: 8px;
+}
+.canvas-preview[data-progress="ring"] .cp-gauge.double::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: conic-gradient(var(--cp-green) 37.5%, var(--cp-edge) 0);
+  mask: radial-gradient(closest-side, transparent 85%, #000 88%);
+}
+
+#canvas-options .micro {
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 6px 0 12px;
+}
+.canvas-preview[data-progress="ring"] .cp-plan:has(.double) small {
+  color: var(--cp-accent);
+  margin-top: 3px;
+}
+.canvas-preview[data-progress="ring"] .cp-plan:has(.double) small:last-child {
+  color: var(--cp-green);
+}
+.canvas-preview[data-progress="ring"] .cp-plan:has(.double) small::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin: 0 6px 2px 0;
+  background: currentColor;
 }

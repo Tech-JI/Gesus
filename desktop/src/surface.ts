@@ -360,7 +360,7 @@ export async function startSurface() {
         row.hidden = !row.dataset.search?.includes(el.value.toLowerCase());
   });
   bindActions(document.body);
-  if (surfaceKind !== "find" && surfaceKind !== "downloads") return;
+  if (!["find", "downloads"].includes(surfaceKind)) return;
   setInterval(async () => {
     try {
       const next = await api("state");
@@ -544,6 +544,7 @@ function bindActions(root: HTMLElement) {
       if (
         cmd === "addons" ||
         cmd === "canvas-plus" ||
+        cmd === "project-plus" ||
         cmd === "booking-plus" ||
         cmd === "reader-settings"
       ) {
@@ -553,9 +554,11 @@ function bindActions(root: HTMLElement) {
             ? "gc://settings/appearance/reader"
             : cmd === "addons"
               ? "gc://settings/addons"
-              : cmd === "booking-plus"
-                ? "gc://settings/booking"
-                : "gc://settings/canvas" + (course ? "/" + course : "");
+              : cmd === "project-plus"
+                ? "https://make.sjtu.edu.cn/"
+                : cmd === "booking-plus"
+                  ? "gc://settings/booking"
+                  : "gc://settings/canvas" + (course ? "/" + course : "");
         const existing = state.tabs.find((row) => row.url === url);
         if (existing)
           await api("browser.tabs", {

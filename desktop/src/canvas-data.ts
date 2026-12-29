@@ -38,6 +38,8 @@ export interface CanvasData {
     url: string;
     at: string | null;
   }[];
+  announcement_status?: "failed" | "partial" | "ready";
+  announcements_updated_at?: number;
   announcements: {
     id: string;
     title: string;
@@ -211,6 +213,8 @@ export function normalizeCanvas(
     assignments: uniqueTasks,
     feedback,
     announcements,
+    announcement_status: source.announcement_status,
+    announcements_updated_at: source.announcements_updated_at,
     warnings: [...new Set(warnings)],
     range: source.range || {
       start: addDays(today, -35),
@@ -396,4 +400,24 @@ export function progress(tasks: CanvasTask[]) {
     percent:
       tasks.length && !unknown ? Math.round((done / tasks.length) * 100) : null,
   };
+}
+
+export function outerProgress(
+  tasks: CanvasTask[],
+  day: string,
+  scope: "month" | "all" | "off",
+) {
+  if (scope === "all") return progress(tasks);
+  if (scope !== "month") return progress([]);
+  const month = day.slice(0, 7);
+  return progress(
+    tasks.filter(
+      ({ due_at }) =>
+        due_at &&
+        (due_at.length === 10
+          ? due_at
+          : shanghaiDay(new Date(due_at))
+        ).startsWith(month),
+    ),
+  );
 }

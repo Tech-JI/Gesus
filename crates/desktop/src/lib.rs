@@ -2,11 +2,14 @@ mod academics;
 mod appearance;
 mod campus_http;
 mod canvas;
+mod card_sync;
 mod credentials;
 mod engine;
+pub use engine::addons::prepaint::RendererApp;
 #[cfg(target_os = "macos")]
 mod mac;
 mod privacy;
+mod public_campus;
 mod server;
 mod suggest;
 use anyhow::{Context, Result};
@@ -32,7 +35,11 @@ fn run_with_args(args: cef::args::Args, sandbox_info: *mut u8) -> Result<()> {
         loader
     };
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
-    let ret = execute_process(Some(args.as_main_args()), None, sandbox_info);
+    let ret = execute_process(
+        Some(args.as_main_args()),
+        Some(&mut RendererApp::new()),
+        sandbox_info,
+    );
     if ret >= 0 {
         std::process::exit(ret)
     }

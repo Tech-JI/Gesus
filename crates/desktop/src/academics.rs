@@ -171,7 +171,7 @@ impl Reader {
             ],
         )?;
         let rows = v["kbList"].as_array().context("no timetable")?;
-        let classes=rows.iter().map(|x|json!({"code":x["kch"],"title":x["kcmc"],"room":x["cdmc"],"teacher":x["xm"],"day":x["xqj"],"period":x["jcs"],"weeks":x["zcd"],"credits":x["xf"]})).collect::<Vec<_>>();
+        let classes=rows.iter().map(|x|json!({"code":x["kch"],"title":x["kcmc"],"room":x["cdmc"],"teacher":x["xm"],"college":x["kkxymc"],"campus":x["xqmc"],"day":x["xqj"],"period":x["jcs"],"weeks":x["zcd"],"credits":x["xf"]})).collect::<Vec<_>>();
         Ok(json!({"year":year,"term":term,"classes":classes}))
     }
     fn catalog(&self, params: &Value) -> Result<Value> {

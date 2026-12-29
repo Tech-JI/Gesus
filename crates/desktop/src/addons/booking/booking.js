@@ -10,6 +10,8 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
   )
     return;
   const key = Symbol.for("gesus.booking");
+  const preload = window[Symbol.for("gesus.booking.preload")];
+  if (!preload) return;
   if (window[key]?.update) {
     window[key].update(options);
     return;
@@ -135,6 +137,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       icon,
       esc,
       appearance,
+      preload,
       signal,
     });
     window[key] = {
@@ -197,6 +200,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       options.style,
       options.background,
     );
+    preload.update(colors, options.en);
     host.toggleAttribute("data-dark", dark);
     host.toggleAttribute("data-compact", options.style === "compact");
     for (const [name, value] of Object.entries(colors))
@@ -219,12 +223,12 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     window.dispatchEvent(new Event("gesus:booking-theme"));
   }
   function lock(enabled) {
-    if (locked && !enabled) {
+    const app = enabled ? document.getElementById("root") : null;
+    if (locked && locked !== app) {
       locked.inert = false;
       locked = null;
     }
-    const app = document.getElementById("root");
-    if (enabled && app && !app.inert) {
+    if (app && !app.inert) {
       locked = app;
       app.inert = true;
     }
@@ -292,6 +296,9 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
   function renderBoard() {
     host.dataset.view = "board";
     const heading = t("预约助手", "Booking Plus");
+    const searchLabel = lab
+      ? t("搜索实验室或工位", "Search labs")
+      : t("搜索房号或名称", "Search rooms");
     const devices = [...new Set(data.resources.flatMap((r) => r.devices))];
     if (!devices.includes(s.device)) s.device = "";
     root.innerHTML = `<div class="app">${header()}
@@ -303,7 +310,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
  </section>
  <div class="workspace"><section class="panel" aria-label="${heading}">
  <div class="filters">
- <label class="search">${icon("search")}<input type="search" id="query" placeholder="${lab ? t("搜索实验室或工位", "Search labs") : t("搜索房号或名称", "Search rooms")}" value="${esc(s.query)}"></label>
+ <label class="search">${icon("search")}<input type="search" id="query" aria-label="${searchLabel}" placeholder="${searchLabel}" value="${esc(s.query)}"></label>
  ${
    lab
      ? `<button class="outline" id="expand">${icon("expand")}${t("全部展开 / 收起", "Expand / collapse")}</button>`
@@ -485,7 +492,8 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     if (lab)
       $("labInfo").textContent =
         t("开放时间 ", "Hours ") + range(data.open, data.close);
-    $("review").disabled = !r || !!conflict || !list.includes(r) || !!waiting;
+    $("review").disabled =
+      !r || !!conflict || !list.includes(r) || waiting != null;
     $("review").innerHTML = t("填写预约", "Continue") + icon("right");
     if ($("frequent")) $("frequent").disabled = $("review").disabled;
     $("float").innerHTML =
@@ -568,7 +576,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       started = false;
     } finally {
       host.hidden = false;
-      if (site.route() === "board") lock(true);
+      if (preload.route() === "board") lock(true);
     }
     if (!started) {
       pending = null;
@@ -986,7 +994,8 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     failSince = 0;
   function sync() {
     if (signal.aborted || !document.body) return;
-    const route = site.route();
+    const route = preload.route();
+    preload.wait(original);
     if (lastRoute !== route) {
       const was = lastRoute;
       lastRoute = route;
@@ -1022,6 +1031,9 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       failSince = 0;
     }
     if (!route) return;
+    // Some transitions replace the app without changing the route or slots.
+    if (mode && !host.isConnected) document.body.append(host);
+    if (mode === "board") lock(true);
     if (original) {
       if (mode !== "original") show("original");
       return;
@@ -1032,11 +1044,13 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
           lab ? "main .arco-form" : ".meeting-bookings-page form",
         )
       ) {
+        preload.wait(original, true);
         if (mode === "form") unmount();
         return;
       }
       if (mode !== "form") show("form");
       syncForm();
+      preload.mounted();
       return;
     }
     const next = site.read();
@@ -1051,6 +1065,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
     failSince = 0;
     host.removeAttribute("aria-busy");
     waiting = null;
+    preload.mounted();
     data = next;
     const sig = JSON.stringify([
       data.date,
@@ -1112,6 +1127,7 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       try {
         sync();
       } catch {
+        preload.finish();
         unmount();
         original = true;
       }
@@ -1131,8 +1147,12 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
   document.adoptedStyleSheets.push(pageSheet);
   system.addEventListener("change", theme, { signal });
   window.addEventListener("resize", schedule, { signal });
-  window.addEventListener("popstate", schedule, { signal });
-  window.navigation?.addEventListener("currententrychange", schedule, {
+  function navigate() {
+    preload.wait(original);
+    schedule();
+  }
+  window.addEventListener("popstate", navigate, { signal });
+  window.navigation?.addEventListener("currententrychange", navigate, {
     signal,
   });
   document.addEventListener("change", schedule, { signal });
@@ -1154,7 +1174,11 @@ function bookingTools(options, adapter, palette, css, siteCSS) {
       options = next;
       theme();
       signature = "";
-      if (language) unmount();
+      if (language && mode === "form") {
+        $("original").textContent = t("原版", "Original");
+        if (quickButton)
+          quickButton.textContent = t("常用参会人", "Frequent participants");
+      }
       schedule();
     },
     stop() {

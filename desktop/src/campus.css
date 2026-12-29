@@ -14,7 +14,6 @@
   display: block;
 }
 .meal,
-.study,
 .credit-widget {
   height: 100%;
   font-size: 12px;
@@ -33,7 +32,7 @@
   color: var(--muted);
   font-size: 11px;
 }
-:is(.meal-meta, .study-line, .campus-state, .slot) .textbutton {
+:is(.meal-meta, .study-line, .campus-state) .textbutton {
   font-size: 11px;
   min-height: 20px;
   padding: 0 1px;
@@ -49,14 +48,12 @@
   font-size: 14px;
   color: var(--ink);
 }
-.meal-halls,
-.week-strip {
+.meal-halls {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 5px;
 }
-.meal-halls button,
-.week-strip button {
+.meal-halls button {
   background: var(--surface);
   border-radius: 7px;
   color: var(--ink);
@@ -72,13 +69,11 @@
     background 0.18s,
     transform 0.18s;
 }
-.meal-halls button:hover,
-.week-strip button:hover {
+.meal-halls button:hover {
   background: var(--soft);
   transform: translateY(-1px);
 }
-.meal-halls button[aria-pressed="true"],
-.week-strip button[aria-pressed="true"] {
+.meal-halls button[aria-pressed="true"] {
   background: var(--soft);
   color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -134,27 +129,6 @@
   border-radius: 9px;
   background: var(--card);
 }
-.week-strip {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-.week-strip small {
-  font-size: 11px;
-}
-.week-strip b {
-  font-size: 14px;
-  line-height: 1.15;
-}
-.week-strip span {
-  display: flex;
-  gap: 2px;
-  min-height: 3px;
-}
-.week-strip i {
-  width: 6px;
-  height: 3px;
-  border-radius: 1px;
-  background: var(--accent);
-}
 .campus-state {
   display: flex;
   align-items: center;
@@ -194,14 +168,12 @@
     background-position: 200% 0;
   }
 }
-.study-list,
 .credit-groups {
   flex: 1;
   overflow: auto;
   scrollbar-width: thin;
   min-height: 48px;
 }
-.slot,
 .course-line {
   display: flex;
   align-items: center;
@@ -210,32 +182,19 @@
   border-bottom: 1px solid var(--edge);
   font-size: 12px;
 }
-.slot time {
-  font-size: 11px;
-  min-width: 50px;
-  color: var(--accent);
-  border-left: 3px solid currentColor;
-  padding-left: 7px;
-}
-.slot div,
 .course-line span {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.slot small {
-  display: block;
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 2px;
-}
-.slot strong {
-  color: var(--danger, #c25340);
-}
 .week-detail .study-line,
 .credit-report .study-line {
   padding: 8px 0;
   flex-wrap: wrap;
+}
+.study-list > .calendar-source {
+  margin-top: 0;
+  align-items: center;
 }
 .credit-total strong {
   font:
@@ -341,8 +300,7 @@
   .meal-meta strong {
     font-size: 12px;
   }
-  .meal-halls,
-  .week-strip {
+  .meal-halls {
     gap: 3px;
   }
   .meal-caption span {
@@ -356,12 +314,10 @@
 }
 @container widget (height<205px) {
   .meal,
-  .study,
   .credit-widget {
     gap: 4px;
   }
-  .meal-halls button,
-  .week-strip button {
+  .meal-halls button {
     padding: 3px 0;
   }
   .meal-caption {
@@ -508,37 +464,10 @@
     user-select: none;
   }
 }
-.week-matrix {
-  display: grid;
-  grid-template-columns: 2em repeat(7, minmax(0, 1fr));
-  gap: 2px;
-  margin: 10px 0 18px;
-  font-size: 11px;
-}
-.week-matrix > * {
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 22px;
-  padding: 4px 2px;
-  line-height: 1.25;
-  border-radius: 4px;
-}
-.week-matrix time,
-.week-matrix b {
-  color: var(--muted);
-}
-.week-matrix .free {
-  background: var(--card);
-}
-.week-matrix .registered {
-  background: var(--soft);
-  color: var(--accent);
-}
 .week-detail .study-line:first-child {
   position: sticky;
-  top: -25px;
+  top: -22px;
+  justify-content: flex-start;
   background: var(--bg);
   z-index: 2;
 }
@@ -558,26 +487,57 @@
 .credit-report details[open] .credit-meter {
   margin: 12px 0;
 }
+.gc-log .study-line {
+  flex-wrap: wrap;
+}
 .gc-log .course-line small {
   display: block;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .gc-log p {
   margin: 12px 0;
   font-size: 13px;
 }
 .gc-log .course-line {
-  background: var(--card);
-  padding: 7px 12px;
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr) auto;
+  padding: 12px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.gc-log .course-line code {
+  width: auto;
+}
+@media (max-width: 560px) {
+  .gc-log .course-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .gc-log .course-line span {
+    grid-column: 1;
+    grid-row: 2;
+  }
 }
 @media (max-width: 670px) {
-  .week-matrix {
-    font-size: 10px;
-  }
   .credit-report summary span {
     float: none;
     display: block;
     margin-top: 3px;
   }
+}
+
+dialog:has(.week-detail) {
+  width: min(800px, 94vw);
+}
+.week-detail .study-line:first-child button {
+  margin-left: auto;
+}
+:is(.study, .week-detail, .gc-log) :is(.study-line, .textbutton, .micro) {
+  font-size: 12px;
+}
+:is(.week-detail, .study-list, .focus-study) .calendar-source {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 10px;
+  line-height: 1.5;
 }

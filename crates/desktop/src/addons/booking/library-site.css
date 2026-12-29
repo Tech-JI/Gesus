@@ -190,6 +190,8 @@ html[data-gesus-booking="library"] {
       line-height: inherit;
     }
     & .status_wrapper > span::before {
+      content: "";
+      flex: none;
       width: 12px;
       height: 12px;
       margin: 0;
@@ -218,6 +220,14 @@ html[data-gesus-booking="library"] {
 
     /* The site sets !important backgrounds on the dots. Keep the key
        in sync without changing native classes, sizes or coordinates. */
+    & .seat-area .draggable:is(.green, .yellowGreen) {
+      color: var(--bp-on) !important;
+      text-shadow: 0 0 2px var(--lib-free);
+    }
+    & .seat-area .draggable.yellow {
+      color: var(--bp-ink) !important;
+      text-shadow: 0 0 2px var(--lib-paper);
+    }
     & .seat-area .draggable.green,
     & .status_wrapper .free::before {
       background: var(--lib-free) !important;

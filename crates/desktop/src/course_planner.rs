@@ -375,7 +375,40 @@ impl Session {
     }
 }
 
+// Only course codes and numeric IDs cross the bridge. Never pass through an href.
+fn course_directory(html: &str) -> Vec<Value> {
+    let doc = scraper::Html::parse_document(html);
+    let links = scraper::Selector::parse("a[href]").unwrap();
+    doc.select(&links)
+        .filter_map(|a| {
+            let href = a.value().attr("href")?;
+            let path = href.strip_prefix("https://gc.sjtu.edu.cn").unwrap_or(href);
+            let id = path
+                .strip_prefix("/academics/courses/courses-by-number/course-info/?id=")?
+                .parse::<u32>()
+                .ok()?;
+            let label = a.text().collect::<String>();
+            let code = label.split_once(" - ")?.0.trim();
+            (id > 0 && !code.is_empty() && code.len() <= 48).then(|| json!({"id":id,"code":code}))
+        })
+        .take(5000)
+        .collect()
+}
+
 fn lookup_atlas(p: &Value) -> Result<Value> {
+    let client = Client::builder()
+        .https_only(true)
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    if p["directory"] == true {
+        let page = text(
+            client
+                .get("https://gc.sjtu.edu.cn/academics/courses/courses-by-number/")
+                .send()?,
+        )?;
+        return Ok(json!(course_directory(&page)));
+    }
     let code = identifier(&p["code"])?;
     ensure!(
         code.len() <= 48
@@ -384,11 +417,6 @@ fn lookup_atlas(p: &Value) -> Result<Value> {
                 .all(|b| b.is_ascii_alphanumeric() || b" -_.".contains(&b)),
         "invalid code"
     );
-    let client = Client::builder()
-        .https_only(true)
-        .redirect(Policy::none())
-        .timeout(Duration::from_secs(5))
-        .build()?;
     let body: Value = serde_json::from_str(&text(
         client
             .get("https://atlas.gcers.org/api/courses/")
@@ -397,7 +425,7 @@ fn lookup_atlas(p: &Value) -> Result<Value> {
     )?)?;
     let rows = list(&body["results"])?
         .iter()
-        .map(|r| project(r, &["id", "course_code"]))
+        .map(|r| project(r, &["id", "course_code", "review_count", "last_offered"]))
         .collect::<Vec<_>>();
     Ok(json!({"results":rows,"count":body["count"],"next":!body["next"].is_null()}))
 }
@@ -408,6 +436,15 @@ pub(crate) fn atlas(p: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn directory_only_projects_official_numeric_course_links() {
+        let links = course_directory(
+            r#"<li><a href="/academics/courses/courses-by-number/course-info/?id=232">MATH1560J - Honors Calculus II</a></li>
+           <a href="https://elsewhere.example/academics/courses/courses-by-number/course-info/?id=232">MATH1560J - Other</a>
+           <a href="/academics/courses/courses-by-number/course-info/?id=bad">AI - Other</a>"#,
+        );
+        assert_eq!(links, vec![json!({"id":232,"code":"MATH1560J"})]);
+    }
     #[test]
     #[ignore = "requires an explicitly selected campus-enabled desktop profile"]
     fn live_planner_reads() {

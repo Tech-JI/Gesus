@@ -32,7 +32,10 @@ pub const WIDGETS: &[&str] = &[
     "calendar",
     "upcoming",
     "assignments",
+    "notices",
     "dining",
+    "card",
+    "mail",
     "schedule",
     "planner",
     "degree",
@@ -139,7 +142,9 @@ pub struct CanvasDesign {
     pub search: bool,
     pub card_tasks: bool,
     pub course_plan: bool,
+    pub file_archive: bool,
     pub progress: String,
+    pub outer_progress: String,
     pub week_start: String,
     pub group_dates: bool,
 }
@@ -153,7 +158,9 @@ impl Default for CanvasDesign {
             search: true,
             card_tasks: true,
             course_plan: true,
+            file_archive: true,
             progress: "ring".into(),
+            outer_progress: "off".into(),
             week_start: "monday".into(),
             group_dates: false,
         }
@@ -169,6 +176,7 @@ impl CanvasDesign {
             ),
             (&mut self.cover, &["course", "pattern", "compact"]),
             (&mut self.grades, &["always", "hover", "hidden"]),
+            (&mut self.outer_progress, &["off", "month", "all"]),
             (&mut self.progress, &["ring", "bar", "text"]),
             (&mut self.week_start, &["monday", "sunday", "rolling"]),
         ] {
@@ -214,6 +222,7 @@ pub struct Preferences {
     pub campus_consent: Option<bool>,
     pub canvas_auto_sync: bool,
     pub canvas_plus: bool,
+    pub project_plus: bool,
     pub booking_plus: bool,
     pub booking_rooms: bool,
     pub booking_labs: bool,
@@ -225,6 +234,9 @@ pub struct Preferences {
     pub canvas_dashboard: bool,
     pub canvas_grades: bool,
     pub media_tools: bool,
+    pub card_spending: bool,
+    pub mail_unread: bool,
+    pub atlas_auto_submit: bool,
     pub quick_login: bool,
     pub quick_login_sites: Vec<String>,
     pub release_repository: String,
@@ -232,6 +244,10 @@ pub struct Preferences {
     pub notes: String,
     pub todos: Vec<Todo>,
     pub activity_filters: ActivityFilters,
+    pub notice_filters: NoticeFilters,
+    pub schedule_week_view: bool,
+    // Preserve older profiles' draft data, outside the live timetable.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub course_drafts: Vec<CourseDraft>,
     /// Opaque account/term/round keys and locally selected section fingerprints.
     pub course_plans: std::collections::BTreeMap<String, Vec<String>>,
@@ -253,18 +269,46 @@ pub struct TabFlags {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+pub struct NoticeFilters {
+    pub jwc: bool,
+    pub gc: bool,
+    pub canvas: bool,
+    pub topics: String,
+}
+impl Default for NoticeFilters {
+    fn default() -> Self {
+        Self {
+            jwc: true,
+            gc: true,
+            canvas: true,
+            topics: String::new(),
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ActivityFilters {
+    pub conflict: ConflictMode,
     pub include: String,
     pub exclude: String,
     pub days: u16,
     pub strict: bool,
     pub open: bool,
 }
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictMode {
+    Off,
+    #[default]
+    Warn,
+    Hide,
+}
 impl Default for ActivityFilters {
     fn default() -> Self {
         Self {
             include: String::new(),
             exclude: String::new(),
+            conflict: ConflictMode::Warn,
             days: 30,
             strict: false,
             open: false,
@@ -350,6 +394,7 @@ impl Default for Preferences {
                 ("calendar", 2),
                 ("upcoming", 2),
                 ("assignments", 2),
+                ("notices", 2),
                 ("schedule", 2),
                 ("dining", 2),
                 ("notes", 2),
@@ -364,7 +409,7 @@ impl Default for Preferences {
                 enabled: true,
             })
             .collect(),
-            dashboard_version: 2,
+            dashboard_version: 3,
             quick_links: [
                 "sjtu-canvas",
                 "sjtu-my",
@@ -385,6 +430,7 @@ impl Default for Preferences {
             campus_consent: None,
             canvas_auto_sync: true,
             canvas_plus: true,
+            project_plus: true,
             booking_plus: true,
             booking_rooms: true,
             booking_labs: true,
@@ -396,6 +442,9 @@ impl Default for Preferences {
             canvas_dashboard: true,
             canvas_grades: true,
             media_tools: true,
+            card_spending: false,
+            mail_unread: false,
+            atlas_auto_submit: false,
             quick_login: false,
             quick_login_sites: ["degree", "bpm", "canvas", "academics"]
                 .map(String::from)
@@ -405,6 +454,8 @@ impl Default for Preferences {
             notes: String::new(),
             todos: vec![],
             activity_filters: ActivityFilters::default(),
+            notice_filters: NoticeFilters::default(),
+            schedule_week_view: false,
             course_drafts: vec![],
             course_plans: Default::default(),
             dismissed_announcements: vec![],
@@ -496,7 +547,7 @@ impl Preferences {
         self.quick_login_sites.retain(|id| {
             matches!(
                 id.as_str(),
-                "degree" | "bpm" | "canvas" | "academics" | "latex" | "other"
+                "degree" | "bpm" | "canvas" | "academics" | "latex" | "atlas" | "other"
             )
         });
         self.quick_login_sites.sort();
@@ -528,6 +579,25 @@ impl Preferences {
             self.restore_tabs = false;
             self.dashboard_version = 2;
         }
+        if self.dashboard_version < 3 {
+            // Preserve access to the old notices tab without moving existing widgets.
+            if self
+                .widgets
+                .iter()
+                .any(|w| w.id == "assignments" && w.enabled)
+                && !self.widgets.iter().any(|w| w.id == "notices")
+            {
+                self.widgets.push(Widget {
+                    id: "notices".into(),
+                    width: 2,
+                    height: 5,
+                    column: 0,
+                    split: 0,
+                    enabled: true,
+                });
+            }
+            self.dashboard_version = 3;
+        }
         self.quick_links.truncate(32);
         self.dismissed_announcements.truncate(1000);
         if self.activity_filters.include.len() > 1000
@@ -535,6 +605,9 @@ impl Preferences {
             || !matches!(self.activity_filters.days, 7 | 14 | 30 | 90)
         {
             bail!("Invalid activity filters")
+        }
+        if self.notice_filters.topics.len() > 1000 {
+            bail!("Invalid notice filters")
         }
         ensure_drafts(&self.course_drafts)?;
         let fingerprint = |s: &String| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit());
@@ -551,15 +624,19 @@ impl Preferences {
         for w in &mut self.widgets {
             let (max_width, min, default, max) = match w.id.as_str() {
                 "planner" => (2, 2, 4, 7),
+                "card" => (2, 3, 3, 7),
+                "mail" => (2, 2, 3, 5),
                 "links" => (3, 2, 2, 5),
                 "calendar" => (3, 3, 3, 5),
                 "assignments" => (3, 5, 5, 14),
+                "notices" => (3, 3, 5, 12),
                 "notes" => (3, 3, 5, 14),
                 "upcoming" => (3, 3, 3, 8),
                 "search" => (3, 2, 2, 3),
                 "dining" => (3, 3, 5, 7),
                 "activities" | "schedule" | "degree" => (3, 4, 5, 12),
-                "clock" | "focus" | "connections" | "countdown" => (2, 3, 4, 6),
+                "connections" => (2, 3, 3, 6),
+                "clock" | "focus" | "countdown" => (2, 3, 4, 6),
                 _ => (3, 3, 4, 12),
             };
             w.width = w.width.clamp(1, max_width);
@@ -583,6 +660,8 @@ impl Preferences {
             !link.url.starts_with("tab:")
                 && !link.url.to_ascii_lowercase().contains("://tab:")
                 && campus_login(&link.url).is_none()
+                && !link.title.contains("otp_hint=")
+                && !link.title.contains("answer_id=")
         });
         self.history.truncate(1000);
         let flags = std::mem::take(&mut self.saved_tab_flags);
@@ -607,7 +686,7 @@ impl Preferences {
         }
         let mut value: Self =
             serde_json::from_slice(&fs::read(path)?).context("无法读取本机配置，原文件已保留")?;
-        if value.dashboard_version < 2 || value.browser_ui_version < 1 {
+        if value.dashboard_version < 3 || value.browser_ui_version < 1 {
             let backup = path.with_file_name(format!(
                 "preferences.before-ui-migration-{}.json",
                 std::time::SystemTime::now()
@@ -654,6 +733,7 @@ pub enum CampusLogin {
     Canvas,
     Callback,
     JAccount,
+    Atlas,
 }
 
 pub fn campus_login(value: &str) -> Option<CampusLogin> {
@@ -663,6 +743,14 @@ pub fn campus_login(value: &str) -> Option<CampusLogin> {
     }
     let path = url.path().trim_end_matches('/');
     match url.host_str()? {
+        "atlas.gcers.org" if path == "/callback" => Some(CampusLogin::Atlas),
+        "wj.sjtu.edu.cn"
+            if url.query_pairs().any(|(k, _)| {
+                matches!(k.as_ref(), "otp_hint" | "code" | "access_token" | "ticket")
+            }) =>
+        {
+            Some(CampusLogin::Atlas)
+        }
         "oc.sjtu.edu.cn" if path == "/login/oauth2/callback" => Some(CampusLogin::Callback),
         "oc.sjtu.edu.cn" if path == "/login" || path.starts_with("/login/") => {
             Some(CampusLogin::Canvas)
@@ -678,7 +766,18 @@ pub fn campus_login(value: &str) -> Option<CampusLogin> {
 
 pub fn tab_address(value: &str) -> &str {
     if let Some((address, _)) = value.split_once(['?', '#']) {
-        if campus_login(address) == Some(CampusLogin::Callback) {
+        if matches!(
+            campus_login(value),
+            Some(CampusLogin::Callback | CampusLogin::Atlas)
+        ) || value.contains("otp_hint")
+            && matches!(
+                Url::parse(value)
+                    .ok()
+                    .and_then(|v| v.host_str().map(String::from))
+                    .as_deref(),
+                Some("wj.sjtu.edu.cn" | "jaccount.sjtu.edu.cn")
+            )
+        {
             return address;
         }
     }
@@ -825,12 +924,14 @@ mod tests {
             ["academics", "bpm", "canvas", "degree"]
         );
         p.quick_login = true;
-        p.quick_login_sites = ["latex", "bpm", "bpm", "unknown"].map(String::from).into();
+        p.quick_login_sites = ["latex", "atlas", "bpm", "bpm", "unknown"]
+            .map(String::from)
+            .into();
         p.validate().unwrap();
         let restored: Preferences =
             serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
         assert!(restored.quick_login);
-        assert_eq!(restored.quick_login_sites, ["bpm", "latex"]);
+        assert_eq!(restored.quick_login_sites, ["atlas", "bpm", "latex"]);
     }
 
     #[test]
@@ -843,6 +944,7 @@ mod tests {
             p.validate().unwrap();
             p.canvas_plus = false;
             p.canvas_design.progress = "bar".into();
+            p.canvas_design.outer_progress = "month".into();
             p.validate().unwrap();
             let stored: Preferences =
                 serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
@@ -852,6 +954,7 @@ mod tests {
                 (dashboard, grades)
             );
             assert_eq!(stored.canvas_design.progress, "bar");
+            assert_eq!(stored.canvas_design.outer_progress, "month");
             assert_eq!(stored.web_reader, WebReader::default());
         }
     }
@@ -861,7 +964,7 @@ mod tests {
         let mut p: Preferences = serde_json::from_value(serde_json::json!({
             "accent_color":"#fff;display:none", "appearance_style":"tiny", "background":"url(foo)",
             "toolbar_buttons":["back", "history", "history", "home", "custom"],
-            "canvas_design":{"accent":"url(foo)", "grades":"public", "cover":"photo", "week_start":"friday"},
+            "canvas_design":{"accent":"url(foo)", "grades":"public", "cover":"photo", "week_start":"friday", "outer_progress":"year"},
             "web_reader":{"mode":"unknown", "brightness":253, "contrast":0, "sepia":99,
                 "sites":{"news.example.org":false, "bar.org/path":true,"name@example.org":true, "example.org:88":false,"":false}}
         })).unwrap();
@@ -938,6 +1041,79 @@ mod tests {
         assert!(prefs.validate().is_err());
     }
     #[test]
+    fn timetable_preferences_preserve_existing_drafts_only() {
+        let mut p = Preferences::default();
+        assert!(!p.schedule_week_view);
+        assert!(serde_json::to_value(&p)
+            .unwrap()
+            .get("course_drafts")
+            .is_none());
+        p.schedule_week_view = true;
+        let mut saved = serde_json::to_value(&p).unwrap();
+        saved["course_drafts"] = serde_json::json!([{
+            "id":"legacy", "title":"Old plan", "code":"E101", "term":"2026-3",
+            "day":1, "room":"A", "period":"1-2", "weeks":"1-8"
+        }]);
+        let mut restored: Preferences = serde_json::from_value(saved).unwrap();
+        restored.validate().unwrap();
+        assert!(restored.schedule_week_view);
+        assert_eq!(restored.course_drafts[0].title, "Old plan");
+        assert_eq!(
+            serde_json::to_value(restored).unwrap()["course_drafts"][0]["id"],
+            "legacy"
+        );
+    }
+    #[test]
+    fn split_notices_once_for_existing_task_users() {
+        let mut p = Preferences {
+            dashboard_version: 2,
+            ..Default::default()
+        };
+        p.widgets.retain(|w| w.id != "notices");
+        let ids: Vec<_> = p.widgets.iter().map(|w| w.id.clone()).collect();
+        let mut hidden = p.clone();
+        hidden
+            .widgets
+            .iter_mut()
+            .find(|w| w.id == "assignments")
+            .unwrap()
+            .enabled = false;
+        hidden.validate().unwrap();
+        assert!(!hidden.widgets.iter().any(|w| w.id == "notices"));
+        p.validate().unwrap();
+        assert_eq!(p.widgets.len(), ids.len() + 1);
+        assert_eq!(p.widgets.last().unwrap().id, "notices");
+        assert!(p.widgets.iter().zip(&ids).all(|(w, id)| w.id == *id));
+        p.widgets.pop();
+        p.validate().unwrap();
+        assert_eq!(p.widgets.len(), ids.len());
+    }
+    #[test]
+    fn optional_student_widgets_have_independent_sizes() {
+        let mut p = Preferences::default();
+        p.validate().unwrap();
+        assert!(!p
+            .widgets
+            .iter()
+            .any(|w| matches!(w.id.as_str(), "card" | "mail")));
+        for (height, card, mail) in [(0, 3, 3), (1, 3, 2), (12, 7, 5)] {
+            p.widgets = ["card", "mail"]
+                .map(|id| Widget {
+                    id: id.into(),
+                    width: 3,
+                    height,
+                    column: 0,
+                    split: 0,
+                    enabled: true,
+                })
+                .to_vec();
+            p.validate().unwrap();
+            assert_eq!(p.widgets.len(), 2);
+            assert_eq!((p.widgets[0].width, p.widgets[0].height), (2, card));
+            assert_eq!((p.widgets[1].width, p.widgets[1].height), (2, mail));
+        }
+    }
+    #[test]
     fn sanitizes_widget_state() {
         let mut p = Preferences {
             widgets: vec![
@@ -982,6 +1158,21 @@ mod tests {
         assert!(p.saved_tab_flags[0].muted);
         assert!(!p.saved_tab_flags[1].muted);
         assert!(normalize_url("gc://unknown", "bing").is_err());
+    }
+    #[test]
+    fn atlas_handoffs_hide_query_parameters() {
+        for url in [
+            "https://atlas.gcers.org/callback?action=login&account=demo",
+            "https://wj.sjtu.edu.cn/q/example?otp_hint=12345678",
+            "https://wj.sjtu.edu.cn/login/callback?code=example&state=test",
+            "https://jaccount.sjtu.edu.cn/jaccount/jalogin?next=otp_hint%3D12345678",
+        ] {
+            assert!(!tab_address(url).contains('?'));
+        }
+        assert_eq!(
+            tab_address("https://wj.sjtu.edu.cn/q/demo?topic=a"),
+            "https://wj.sjtu.edu.cn/q/demo?topic=a"
+        );
     }
     #[test]
     fn session_restore_skips_campus_login_redirects_and_keeps_course_flags() {

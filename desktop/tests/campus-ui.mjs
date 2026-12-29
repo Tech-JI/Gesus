@@ -103,6 +103,7 @@ export async function campusUI(browser, url, dir) {
           period: i === 3 ? "5-6" : "3-4",
           weeks: "1-16周",
           room: "A" + (101 + i),
+          ...(i === 4 ? { title: "Calculus", code: "MATH1560J" } : {}),
           ...(i === 3 ? { title: "Linear Algebra", code: "MATH 102" } : {}),
         })),
       };
@@ -212,7 +213,7 @@ export async function campusUI(browser, url, dir) {
   try {
     await page.goto(url);
     await page.locator(".meal-plot").waitFor();
-    await page.locator(".study-list .slot").first().waitFor();
+    await page.locator(".study-list .tt-row").first().waitFor();
     assert.match(
       await page.locator(".meal-meta strong").innerText(),
       /非用餐时段/,
@@ -232,16 +233,23 @@ export async function campusUI(browser, url, dir) {
     await page.locator(".meal-caption button").click();
     await page.locator(".dining-floor-row").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("[data-widget=schedule] [data-study=week]").click();
+    await page
+      .locator("[data-widget=schedule] .tt-tools [data-study=expand]")
+      .click();
     await page.locator(".week-detail [data-study=log]").click();
-    await page.locator(".gc-log [data-atlas]").first().waitFor();
+    await page.locator(".gc-log .course-line").first().waitFor();
+    await page.locator("dialog[open]:has(.gc-log)").screenshot({
+      path: join(dir, "gc-registration.png"),
+    });
     assert.equal(await page.locator("[data-study=reuse]").count(), 0);
     await page.keyboard.press("Escape");
-    await page.locator("[data-widget=schedule] [data-study=week]").click();
+    await page
+      .locator("[data-widget=schedule] .tt-tools [data-study=expand]")
+      .click();
     assert.equal(
       await page
         .locator(
-          ".week-matrix button, [data-study=draft], .week-detail .planned",
+          ".week-detail [data-atlas], [data-study=draft], .week-detail .planned",
         )
         .count(),
       0,
@@ -249,7 +257,7 @@ export async function campusUI(browser, url, dir) {
     assert(
       !/模拟|Old draft/.test(await page.locator(".week-detail").innerText()),
     );
-    await page.locator(".week-detail [data-atlas]").first().waitFor();
+    await page.locator(".week-detail .tt-block").first().waitFor();
     await page.keyboard.press("Escape");
     await page.waitForTimeout(450);
     for (const theme of ["light", "dark"]) {
@@ -257,7 +265,7 @@ export async function campusUI(browser, url, dir) {
       prefs.language = "en-US";
       await page.reload();
       await page.locator(".meal-plot").waitFor();
-      await page.locator(".study-list .slot").first().waitFor();
+      await page.locator(".study-list .tt-row").first().waitFor();
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: join(dir, "campus-" + theme + ".png") });
     }
@@ -401,7 +409,7 @@ export async function campusUI(browser, url, dir) {
     await page.locator(".teaching-weeks").waitFor();
     await page.locator(".hours-bar").waitFor();
     await page.locator(".meal-plot").waitFor();
-    await page.locator(".study-list .slot").first().waitFor();
+    await page.locator(".study-list .tt-row").first().waitFor();
     await page.locator(".credit-total").first().waitFor();
     const stable = await page.evaluateHandle(() => [
       document.querySelector(".teaching-track i.is-filled"),
@@ -425,7 +433,42 @@ export async function campusUI(browser, url, dir) {
       ),
     );
     assert.deepEqual(calls, before);
-    await page.locator("[data-widget=schedule] [data-study=week]").click();
+    await page
+      .locator("[data-widget=schedule] .tt-tools [data-study=expand]")
+      .click();
+    const week = page.locator("#study-week");
+    await week.selectOption("1");
+    const shift = page.locator(".week-detail .calendar-source");
+    assert.match(await shift.innerText(), /GC 补上 10-02/);
+    const calc = page
+      .locator(".week-detail .tt-row")
+      .filter({ hasText: "MATH1560J" });
+    assert.equal(await calc.count(), 2);
+    assert.match(
+      await page
+        .locator(".tt-details")
+        .filter({ has: page.locator(".tt-row", { hasText: "MATH1560J" }) })
+        .last()
+        .locator("h3")
+        .innerText(),
+      /周日/,
+    );
+    const originalSize = page.viewportSize();
+    await page.setViewportSize({ width: 1360, height: 1220 });
+    const dialog = page.locator("dialog[open]:has(.week-detail)");
+    assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await dialog.screenshot({ path: join(dir, "gc-makeup.png") });
+    await page.setViewportSize({ width: 620, height: 840 });
+    assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.screenshot({ path: join(dir, "gc-makeup-narrow.png") });
+    await page.setViewportSize(originalSize);
+    await week.selectOption("3");
+    assert.equal(await calc.count(), 0);
+    assert.match(
+      await shift.allInnerTexts().then((parts) => parts.join(" ")),
+      /GC 已调至 09-20/,
+    );
+    await page.locator(".week-detail [data-study=today]").click();
     const selector = page.locator("#study-term");
     const original = await selector.inputValue();
     await selector.selectOption({ index: 0 });
@@ -449,7 +492,7 @@ export async function campusUI(browser, url, dir) {
       .locator("[data-widget=schedule] [data-study=retry-schedule]")
       .click();
     await page.locator(".study").filter({ hasText: "刷新失败" }).waitFor();
-    assert((await page.locator(".study-list .slot").count()) > 0);
+    assert((await page.locator(".study-list .tt-row").count()) > 0);
     offline = false;
     const midday = { ...calls };
     await page.clock.fastForward(12 * 60 * 60_000);

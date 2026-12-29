@@ -1,6 +1,7 @@
 function courseDashboard({
   el,
   host,
+  cover,
   plan,
   courseId,
   design,
@@ -116,6 +117,10 @@ function courseDashboard({
   let week = firstDay,
     courses = [],
     tasks = [],
+    broader = [],
+    month = "",
+    outerPending = false,
+    outerFailed = false,
     feedback = [],
     pending = false,
     ready = !!courseId,
@@ -147,6 +152,7 @@ function courseDashboard({
     <button class="privacy"></button>${button("refresh", say("刷新", "Refresh"), 'class="refresh"')}<button class="original"></button></header>
     <div class="notice" role="status"></div>
     <div class="layout"><div class="grid"></div></div>
+    <div class="placeholders" aria-hidden="true" hidden><i></i><i></i><i></i></div>
     </div>`;
   const scopeLabel = courseId
     ? say("本课待办", "Course tasks")
@@ -173,19 +179,12 @@ function courseDashboard({
     "#right-side :is(#recent_feedback,.recent_feedback,.recent_feedback_list,.recent-feedback,#recent_feedback_list,[data-testid=recent-feedback])";
   const privacySheet = new CSSStyleSheet();
   document.adoptedStyleSheets.push(privacySheet);
-  // Canvas owns the original dashboard nodes and their inline styles.
-  const regions = new Map();
-  function restore() {
-    for (const [node, style] of regions)
-      node.style.setProperty("display", ...style);
-    regions.clear();
-  }
+  let loadingCourses = false;
   signal.addEventListener(
     "abort",
     () => {
       request?.abort();
       overview?.abort();
-      restore();
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
         (s) => s !== privacySheet,
       );
@@ -195,6 +194,7 @@ function courseDashboard({
   function mode() {
     if (!el) return;
     plan.host.hidden = original || !ready;
+    $(".placeholders").hidden = original || ready || !loadingCourses;
     privacySheet.replaceSync(
       !plan.host.hidden && hide
         ? nativeFeedback + "{display:none!important}"
@@ -210,26 +210,12 @@ function courseDashboard({
     $(".privacy").textContent = hide
       ? say("显示成绩", "Show grades")
       : say("隐藏成绩", "Hide grades");
-    if (original || !ready) {
-      restore();
-      if (original) $(".notice").textContent = "";
-    } else {
-      for (const node of document.querySelectorAll(
-        "#dashboard,#dashboard_page,#DashboardCard_Container,#dashboard_header_container,.ic-Dashboard",
-      )) {
-        if (!node.contains(host) && !regions.has(node)) {
-          regions.set(node, [
-            node.style.getPropertyValue("display"),
-            node.style.getPropertyPriority("display"),
-          ]);
-          node.style.setProperty("display", "none", "important");
-        }
-      }
-    }
+    if (original) $(".notice").textContent = "";
+    if (original || ready || !loadingCourses) cover(ready && !original);
   }
-  async function list(path, abort, recent = false) {
+  async function list(path, abort, recent = false, pages = 4) {
     let rows = [];
-    for (let n = 0; path && n < 4; n++) {
+    for (let n = 0; path && n < pages; n++) {
       const url = new URL(path, location.origin);
       if (
         url.origin !== location.origin ||
@@ -268,13 +254,18 @@ function courseDashboard({
     )
       return [];
     const when = Date.parse(t.plannable_date || row.due_at || row.todo_date);
-    if (!(when >= week && when < week + 7 * day)) return [];
+    if (!Number.isFinite(when)) return [];
     return [
       {
         title: row.title || row.name || name(t.course_id ?? row.course_id),
         id: t.course_id ?? row.course_id,
         when,
         url: link(t.html_url, t.course_id ?? row.course_id),
+        unknown:
+          t.plannable_type !== "planner_note" &&
+          t.submitted == null &&
+          !t.submissions &&
+          !t.planner_override,
         done: !!(
           t.submitted ||
           sub.submitted ||
@@ -364,6 +355,55 @@ function courseDashboard({
       `<p class="empty">${say("没有匹配的课程", "No courses found")}</p>`;
   }
   let filter = "all";
+  const outerEnabled = () =>
+    design.progress === "ring" &&
+    ["month", "all"].includes(design.outer_progress);
+  // With both dates omitted Canvas defaults to only two weeks on each
+  // side of today. Match the planner's own ten-year open-end bounds.
+  const thisYear = Number(date(start).slice(0, 4));
+  const firstYear = thisYear - 10,
+    lastYear = thisYear + 10;
+  function outerSummary() {
+    const summary = $(".summary");
+    summary.classList.toggle("double", outerEnabled());
+    if (!outerEnabled()) return;
+    const monthly = design.outer_progress === "month";
+    const rows = [
+      ...broader,
+      ...notes.filter((n) => !courseId || n.courseId === courseId),
+    ].filter((t) => !monthly || (t.day || date(t.when)).startsWith(month));
+    const unknown = rows.filter((t) => t.unknown).length;
+    const done = rows.filter((t) => t.done).length;
+    const status = outerPending
+      ? say("读取中…", "Loading…")
+      : outerFailed
+        ? say("不可用", "Unavailable")
+        : unknown
+          ? say(`${unknown} 项待确认`, `${unknown} unconfirmed`)
+          : rows.length
+            ? done + " / " + rows.length
+            : say("无任务", "No tasks");
+    const label = document.createElement("small");
+    label.className = "outer-label";
+    label.textContent =
+      (monthly ? month : say("全部计划", "All planner tasks")) + " · " + status;
+    if (!monthly)
+      label.title =
+        firstYear +
+        " – " +
+        lastYear +
+        say(
+          " · Canvas 可读取的任务与本机计划",
+          " · available Canvas and local tasks",
+        );
+    summary.lastElementChild.append(label);
+    summary.style.setProperty(
+      "--outer",
+      (outerPending || outerFailed || unknown || !rows.length
+        ? 0
+        : (done * 100) / rows.length) + "%",
+    );
+  }
   function schedule() {
     const plan = [
       ...tasks,
@@ -403,6 +443,7 @@ function courseDashboard({
     $(".summary").dataset.progress = design.progress;
     $(".summary").innerHTML =
       `<div class="ring" style="--value:${progress}%">${plan.length ? progress + "%" : "—"}</div><div><b>${fmt(week)} – ${fmt(week + 6 * day)}</b><small>${pending ? say("读取中…", "Loading…") : failed ? say("仅显示本机任务", "Local tasks only") : say(`已完成 ${done} / ${plan.length}`, `${done} / ${plan.length} completed`)}</small></div>`;
+    outerSummary();
     $(".filters").innerHTML = [
       ["all", say("全部", "All"), plan.length],
       ["open", say("待办", "Open"), plan.length - done],
@@ -449,6 +490,41 @@ function courseDashboard({
     const stamp = ++revision;
     pending = true;
     tasks = [];
+    broader = [];
+    outerPending = outerEnabled();
+    outerFailed = false;
+    // The current week follows today. Other weeks follow their middle day.
+    month = date(week === firstDay ? start : week + 3 * day).slice(0, 7);
+    if (outerPending) {
+      const next = new Date(month + "-01T00:00:00Z");
+      next.setUTCMonth(next.getUTCMonth() + 1);
+      const interval =
+        design.outer_progress === "month"
+          ? "&start_date=" + month + "-01&end_date=" + date(+next)
+          : "&start_date=" +
+            firstYear +
+            "-01-01&end_date=" +
+            lastYear +
+            "-12-31";
+      void list(
+        "/api/v1/planner/items?per_page=100" +
+          interval +
+          (courseId ? "&context_codes[]=course_" + courseId : ""),
+        request.signal,
+        false,
+        100,
+      )
+        .catch(() => null)
+        .then((rows) => {
+          if (stamp !== revision || !current() || request.signal.aborted)
+            return;
+          outerPending = false;
+          outerFailed = !rows;
+          broader = (rows || []).flatMap(item);
+          if (ready) schedule();
+        });
+    }
+    if (full && !courseId) loadingCourses = true;
     failed = false;
     const render = () => {
       $(".refresh").disabled = pending;
@@ -483,11 +559,12 @@ function courseDashboard({
           });
       void list(
         "/api/v1/courses?enrollment_state=active&include[]=total_scores&include[]=course_image&per_page=100",
-        scope,
+        AbortSignal.any([scope, AbortSignal.timeout(8000)]),
       )
         .catch(() => null)
         .then((data) => {
           if (!current() || scope.aborted) return;
+          loadingCourses = false;
           courses = data?.filter((c) => usableId(c?.id)) || [];
           ready = courses.length > 0;
           if (ready) render();
@@ -514,7 +591,10 @@ function courseDashboard({
         if (stamp !== revision || !current() || request.signal.aborted) return;
         pending = false;
         failed = !plan;
-        tasks = (plan || []).flatMap(item).sort((a, b) => a.when - b.when);
+        tasks = (plan || [])
+          .flatMap(item)
+          .filter((t) => t.when >= week && t.when < week + 7 * day)
+          .sort((a, b) => a.when - b.when);
         if (ready) render();
       });
   }
@@ -731,7 +811,14 @@ function courseDashboard({
   };
   watch((previous) => {
     if (!current()) return;
-    if (design.week_start !== previous.week_start) {
+    if (
+      design.outer_progress !== previous.outer_progress ||
+      (design.outer_progress !== "off" && design.progress !== previous.progress)
+    ) {
+      firstDay = anchor();
+      if (design.week_start !== previous.week_start) week = firstDay;
+      load(false);
+    } else if (design.week_start !== previous.week_start) {
       firstDay = anchor();
       week = firstDay;
       if (!original || !el) load(false);

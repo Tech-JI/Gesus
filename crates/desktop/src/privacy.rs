@@ -64,6 +64,7 @@ pub fn preferences() -> Preferences {
             ..Default::default()
         },
         canvas_plus: false,
+        project_plus: false,
         booking_plus: false,
         booking_rooms: false,
         booking_labs: false,

@@ -56,6 +56,7 @@ export interface Preferences {
   campus_consent?: boolean | null;
   canvas_auto_sync: boolean;
   canvas_plus: boolean;
+  project_plus: boolean;
   booking_plus: boolean;
   booking_rooms: boolean;
   booking_labs: boolean;
@@ -70,6 +71,8 @@ export interface Preferences {
     search: boolean;
     card_tasks: boolean;
     course_plan: boolean;
+    file_archive: boolean;
+    outer_progress: "off" | "month" | "all";
     progress: "ring" | "bar" | "text";
     week_start: "monday" | "sunday" | "rolling";
     group_dates: boolean;
@@ -77,14 +80,18 @@ export interface Preferences {
   canvas_dashboard: boolean;
   canvas_grades: boolean;
   media_tools: boolean;
+  card_spending: boolean;
+  mail_unread: boolean;
+  atlas_auto_submit: boolean;
   quick_login: boolean;
   quick_login_sites: string[];
   release_repository: string;
   search_engine: string;
   notes: string;
   activity_filters: import("./activities").Interests;
+  notice_filters: import("./notices").NoticeFilters;
   course_plans: Record<string, string[]>;
-  course_drafts: import("./study").Draft[];
+  schedule_week_view: boolean;
   dismissed_announcements: string[];
   todos: { id: string; text: string; done: boolean; due_at?: string }[];
   countdown_date: string;
@@ -108,6 +115,7 @@ export interface Tab {
   zoom?: number;
 }
 export interface BrowserState {
+  services?: import("./service-summary").ServiceSummary;
   photo_id?: string;
   window_id?: number;
   windows?: {

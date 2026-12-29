@@ -1,34 +1,47 @@
+import {
+  dayView,
+  weekGrid,
+  expandedLessons,
+  weekNotes,
+  timetableTools,
+  type TimetableDay,
+  type TimetableMode,
+} from "./timetable-view";
+import { studyFocus } from "./study-focus-view";
 import { paintWidget } from "./dashboard-render";
 import { WidgetData } from "./widget-data";
 import { api } from "./native";
-import { locale, tr } from "./i18n";
+import { tr } from "./i18n";
 import { escapeHTML as esc, icon } from "./icons";
-import { addDays, shanghaiDay, termAt } from "./calendar";
+import { calendarNotice } from "./calendar-notice";
+import { teachingTerms, adjustedDay } from "./calendar-classes";
+import { addDays, calendarAt, shanghaiDay, termAt } from "./calendar";
 import {
   audit,
-  overlaps,
+  groupLessons,
   semester,
   weekSet,
   type Course,
   type ClassSlot,
   type Transcript,
 } from "./study";
-import type { BrowserState } from "./types";
+import type { BrowserState, Preferences } from "./types";
 const unit = () => tr("学分", "credits");
-const days = () =>
-  locale() === "en-US"
-    ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    : [..."一二三四五六日"];
-const today = () => shanghaiDay(new Date());
+const today = () => shanghaiDay();
 const weekday = () => ((new Date(today()).getUTCDay() + 6) % 7) + 1;
-const label = (i: number) => tr("周", "") + days()[i - 1];
-const nowTerm = () => semester(today());
-const cmp = (a: ClassSlot, b: ClassSlot) =>
-  Number(a.day) - Number(b.day) || parseInt(a.period) - parseInt(b.period);
-const chip = (cmd: string, text: string, extra = "") =>
-  `<button type="button" class="textbutton" data-study="${cmd}" ${extra}>${text}</button>`;
+function currentWeek() {
+  return teachingTerms(today())[0]?.week;
+}
+const nowTerm = () => {
+  const t = teachingTerms(today())[0];
+  return t ? { year: t.year, term: t.term } : semester(today());
+};
+const chip = (cmd: string, text: string) =>
+  `<button type="button" class="textbutton" data-study="${cmd}">${text}</button>`;
 type Options = {
   state: () => BrowserState;
+  prefs: () => Preferences;
+  save: () => void;
   resetPlanner: () => void;
   show: (title: string, html: string) => void;
   login: () => Promise<void>;
@@ -50,10 +63,13 @@ type Registration = {
 let gc: Report | undefined,
   log: Registration | undefined,
   logSeq = 0;
-let transcript: Transcript | undefined, slots: ClassSlot[] | undefined;
+let transcript: Transcript | undefined;
+const preferredMode = (): TimetableMode =>
+  options.prefs().schedule_week_view ? "week" : "day";
+let mode: TimetableMode;
 let selected = weekday(),
   term = nowTerm(),
-  week = termAt("SJTU", today())?.week || 1;
+  week = currentWeek() || 1;
 let session = "",
   lastDay = today(),
   pinnedTerm = false;
@@ -70,8 +86,7 @@ type Service = "degree" | "schedule";
 const terms = new Map<string, WidgetData<ClassSlot[]>>();
 let grades = new WidgetData<Transcript>(),
   progress = new WidgetData<Report>();
-function timetable() {
-  const k = key();
+function timetable(k = key()) {
   if (!terms.has(k)) terms.set(k, new WidgetData<ClassSlot[]>());
   return terms.get(k)!;
 }
@@ -81,14 +96,8 @@ function failed(id: Service) {
     : grades.failed || progress.failed;
 }
 function selectTerm() {
-  slots = timetable().value;
   paint("schedule");
   load("schedule");
-}
-function weekRows() {
-  return (slots || [])
-    .filter((x) => !x.weeks || weekSet(x.weeks).has(week))
-    .sort(cmp);
 }
 function signed() {
   const s = options.state();
@@ -223,37 +232,94 @@ function report(sjtu = false) {
  ${a.unmatched.length ? `<details><summary>${tr("已通过 · 分类待核对", "Passed · unassigned")} · ${a.unmatched.length}</summary>${a.unmatched.map((g) => row(g, g.grade)).join("")}</details>` : ""}</div>`,
   );
 }
-function atlas(code: string) {
-  return code
-    ? `<button class="textbutton" data-atlas="${esc(code)}" aria-label="${esc(code)} · ${tr("Atlas 评价", "Atlas reviews")}">Atlas ↗</button>`
-    : "";
+function termDates() {
+  const data = calendarAt(term.year + "-10-01");
+  const summer = term.term === 16;
+  const start = summer
+    ? data?.terms.GC[4][0]
+    : data?.terms.SJTU[term.term === 3 ? 0 : 2][0];
+  if (!start) return;
+  const dates = termAt(summer ? "GC" : "SJTU", start);
+  return dates && { start, count: dates.count };
 }
-function courses(rows: ClassSlot[], expanded = false) {
-  return rows
-    .map(
-      (c) =>
-        `<div class="slot"><time>${expanded ? label(Number(c.day)) + " " : ""}${esc(c.period)}${tr(" 节", "")}</time><div><b data-user-content>${esc(c.title)}</b><small>${[c.code, c.room, c.teacher, expanded ? c.weeks : ""].filter(Boolean).map(esc).join(" · ")}</small></div>${rows.some((x) => overlaps(c, x)) ? `<strong>${tr("冲突", "Clash")}</strong>` : ""}${atlas(c.code)}</div>`,
-    )
-    .join("");
+function weekStart() {
+  if (!pinnedTerm)
+    return currentWeek() ? addDays(today(), 1 - weekday()) : undefined;
+  const dates = termDates();
+  if (dates && week <= dates.count) return addDays(dates.start, 7 * (week - 1));
+}
+function extraTerms(day: string) {
+  return teachingTerms(day).filter(
+    (t) => t.year !== term.year || t.term !== term.term,
+  );
+}
+export function scheduleTools() {
+  return timetableTools(mode, week, tag(), termDates()?.count || 24);
+}
+function weekData() {
+  const monday = weekStart(),
+    resource = timetable(),
+    rows = resource.value || [];
+  let missing = false;
+  const days = Array.from({ length: 7 }, (_, i): TimetableDay => {
+    const date = monday ? addDays(monday, i) : "";
+    const { classes, review } = date
+      ? adjustedDay(rows, date, week)
+      : {
+          classes: rows.filter(
+            (c) =>
+              Number(c.day) === i + 1 &&
+              (!c.weeks || weekSet(c.weeks).has(week)),
+          ),
+          review: [],
+        };
+    if (date)
+      for (const extra of extraTerms(date)) {
+        const other = terms.get(extra.year + "-" + extra.term);
+        if (!other?.value || other.failed) missing = true;
+        if (!other?.value) continue;
+        const adjusted = adjustedDay(other.value, date, extra.week);
+        classes.push(...adjusted.classes);
+        review.push(...adjusted.review);
+      }
+    const notice =
+      (date ? calendarNotice(date) : "") +
+      (review.length
+        ? `<span class="micro">${tr("归属待核对", "Check course scope")} · ${review.map((c) => esc(c.title)).join(" / ")}</span>`
+        : "");
+    return { ...groupLessons(classes), date, notice, today: date === today() };
+  });
+  const alerts: string[] = [];
+  if (resource.value) {
+    if (resource.failed)
+      alerts.push(
+        tr("刷新失败，显示上次课表", "Refresh failed · saved timetable"),
+      );
+    if (!monday)
+      alerts.push(
+        tr("周次未确认，显示原课表", "Week unconfirmed · original timetable"),
+      );
+    if (missing)
+      alerts.push(tr("重叠学期课表待确认", "Other term unconfirmed"));
+  }
+  const message = alerts.length
+    ? `<div class="tt-alert">${alerts.join(" · ")}</div>`
+    : "";
+  return { days, message, missing, ready: !!resource.value };
 }
 function schedule() {
-  const rows = weekRows();
-  const day = rows.filter((c) => Number(c.day) === selected);
-  const active =
-    key() === nowTerm().year + "-" + nowTerm().term &&
-    termAt("SJTU", today())?.week === week;
-  const monday = addDays(today(), 1 - weekday());
-  return `<div class="study"><div class="study-line"><span>${tag()} · ${tr("第 ", "Week ")}${week}${tr(" 周", "")}</span>${chip("week", tr("周课表", "Week view") + " →")}</div><div class="week-strip">${days()
-    .map(
-      (d, i) =>
-        `<button data-study="day" data-day="${i + 1}" aria-pressed="${i + 1 === selected}"><small>${d}</small>${active ? `<b>${Number(addDays(monday, i).slice(-2))}</b>` : ""}<span>${rows
-          .filter((x) => Number(x.day) === i + 1)
-          .map(() => "<i></i>")
-          .join("")}</span></button>`,
-    )
-    .join("")}</div>
- <div class="study-list">${courses(day) || `<div class="campus-state">${slots ? tr("这天没有排课", "No classes on this day") : status("schedule")}</div>`}</div>
- <div class="study-line"><span>${slots ? (failed("schedule") ? tr("刷新失败，显示上次课表", "Refresh failed · saved timetable") : tr("本周 ", "This week · ") + rows.length + tr(" 次课", " classes")) : ""}</span>${chip("retry-schedule", tr("刷新教务", "Refresh"))}</div></div>`;
+  const { days, message, ready, missing } = weekData();
+  const empty = ready
+    ? missing
+      ? tr("暂未查到课程", "No confirmed classes")
+      : ""
+    : status("schedule");
+  const lessons = days.some((d) => d.groups.length);
+  const view =
+    mode === "day"
+      ? dayView(days, selected, empty)
+      : `<div class="study-list tt-week">${lessons ? weekGrid(days) : `<div class="campus-state">${empty || tr("本周暂无课程", "No classes this week")}</div>`}${weekNotes(days)}</div>`;
+  return `<div class="study">${message}${view}</div>`;
 }
 export function studyWidget(id: Service) {
   return id === "schedule" ? schedule() : degree();
@@ -261,38 +327,46 @@ export function studyWidget(id: Service) {
 function paint(id: Service) {
   const el = document.querySelector(`[data-widget="${id}"] .widget-body`);
   if (el) paintWidget(el, studyWidget(id));
-  if (id === "schedule" && document.querySelector("dialog[open] .week-detail"))
-    detail();
+  if (id === "schedule") {
+    const tools = document.querySelector('[data-widget="schedule"] .tt-tools');
+    if (tools) paintWidget(tools, scheduleTools());
+    if (document.querySelector("dialog[open] .week-detail")) detail();
+  }
+}
+function loadTerm(target: { year: number; term: number }, force = false) {
+  const k = target.year + "-" + target.term;
+  const resource = timetable(k);
+  const task = resource.load(
+    async () => {
+      const { result } = await api("campus.query", {
+        service: "schedule",
+        year: target.year,
+        term: target.term,
+        force,
+      });
+      if (!Array.isArray(result?.classes)) throw Error("Missing classes");
+      return result.classes;
+    },
+    "daily",
+    force,
+  );
+  if (task)
+    void task.then(() => {
+      if (resource !== terms.get(k)) return;
+      window.dispatchEvent(new Event("gesus:schedule"));
+      paint("schedule");
+    });
 }
 function load(id: Service, force = false) {
   if (!signed()) return;
-  const read = async (service: string) => {
-    const result = await api("campus.query", {
-      service,
-      ...(service === "schedule" ? term : {}),
-      force,
-    });
-    return result.result;
-  };
   if (id === "schedule") {
-    const resource = timetable();
-    const task = resource.load(
-      async () => {
-        const data = await read("schedule");
-        if (!Array.isArray(data?.classes)) throw Error("Missing classes");
-        return data.classes;
-      },
-      "daily",
-      force,
-    );
-    if (task)
-      void task.then(() => {
-        if (resource !== timetable()) return;
-        slots = resource.value;
-        paint("schedule");
-      });
+    loadTerm(term, force);
+    const monday = weekStart();
+    if (monday) for (const extra of extraTerms(monday)) loadTerm(extra, force);
     return;
   }
+  const read = async (service: string) =>
+    (await api("campus.query", { service, force })).result;
   const current = grades;
   const tasks = [
     grades.load(() => read("degree"), "daily", force),
@@ -308,6 +382,11 @@ function load(id: Service, force = false) {
 }
 export function syncStudy() {
   const s = options.state();
+  const preferred = preferredMode();
+  if (mode !== preferred) {
+    mode = preferred;
+    paint("schedule");
+  }
   const auth = JSON.stringify([
     s.campus?.canvas?.data.user_id,
     s.prefs.campus_consent,
@@ -318,9 +397,10 @@ export function syncStudy() {
   if (auth !== session) {
     session = auth;
     terms.clear();
+    window.dispatchEvent(new Event("gesus:schedule"));
     grades = new WidgetData<Transcript>();
     progress = new WidgetData<Report>();
-    slots = gc = transcript = undefined;
+    gc = transcript = undefined;
     options.resetPlanner();
     log = undefined;
     logSeq++;
@@ -329,47 +409,22 @@ export function syncStudy() {
     paint("schedule");
     paint("degree");
   }
-  if (lastDay !== today()) {
+  if (
+    lastDay !== today() ||
+    (!pinnedTerm &&
+      (week !== (currentWeek() || 1) || term.term !== nowTerm().term))
+  ) {
     lastDay = today();
     selected = weekday();
     if (!pinnedTerm) {
       term = nowTerm();
-      week = termAt("SJTU", today())?.week || 1;
-      slots = timetable().value;
+      week = currentWeek() || 1;
     }
     paint("schedule");
   }
   if (!signed() || document.hidden || s.auth?.login_open) return;
   for (const id of ["degree", "schedule"] as const)
     if (document.querySelector(`[data-widget="${id}"]`)) load(id);
-}
-function matrix(rows: ClassSlot[]) {
-  const spans = rows.map((x) => {
-    const [lo, hi = lo] = String(x.period || "")
-      .split("-")
-      .map(Number);
-    return { ...x, lo, hi };
-  });
-  const count = Math.min(16, Math.max(12, ...spans.map((x) => x.hi || 0)));
-  let cells = "";
-  for (let n = 1; n <= count; n++) {
-    cells += `<time>${n}</time>`;
-    for (let d = 1; d <= 7; d++) {
-      const inSlot = spans.filter(
-        (x) => Number(x.day) === d && x.lo <= n && n <= x.hi,
-      );
-      const x = inSlot[0],
-        title = esc(
-          inSlot.map((x) => x.title + " · " + (x.room || "")).join(" / "),
-        );
-      cells += x
-        ? `<span class="registered" title="${title}">${n === x.lo ? esc(x.code || x.title) : esc(x.room)}</span>`
-        : '<span class="free" aria-hidden="true"></span>';
-    }
-  }
-  return `<div class="week-matrix"><span></span>${days()
-    .map((d) => `<b>${d}</b>`)
-    .join("")}${cells}</div>`;
 }
 async function registration() {
   const ticket = ++logSeq;
@@ -384,49 +439,87 @@ async function registration() {
       log || (await api("campus.query", { service: "registration" })).result;
     if (logSeq !== ticket || !el.isConnected || !v) return;
     log = v;
-    el.innerHTML = `<div class="study-line">${chip("week", "← " + tr("周课表", "Week view"))}${chip("reload-log", tr("刷新", "Refresh"))}<button data-open="https://coursesel.gc.sjtu.edu.cn/" class="textbutton">${tr("选课网站", "Registration website")} ↗</button></div>
+    el.innerHTML = `<div class="study-line">${chip("expand", "← " + tr("周课表", "Week view"))}${chip("reload-log", tr("刷新", "Refresh"))}<button data-open="https://coursesel.gc.sjtu.edu.cn/" class="textbutton">${tr("选课网站", "Registration website")} ↗</button></div>
  ${v.windows.map((w) => `<p><b>${esc(w.title)}</b><br>${esc(w.start)} – ${esc(w.end)}</p>`).join("")}
  <p class="micro">${tr("以下为历史选课涉及的课程，不代表已选中或已完成。请核对实际开课时间。", "Historical registration activity does not confirm enrollment or completion.")}</p>
- ${v.courses.map((c) => `<div class="course-line"><code>${esc(c.code)}</code><span>${esc(c.title)}<small>${esc(c.room)}</small></span><small>${esc(c.term)} · ${esc(c.credits)} ${unit()}</small>${atlas(c.code)}</div>`).join("") || tr("暂无记录", "No records")}`;
+ ${v.courses.map((c) => `<div class="course-line"><code>${esc(c.code)}</code><span>${esc(c.title)}<small>${esc(c.room)}</small></span><small>${esc(c.term)} · ${esc(c.credits)} ${unit()}</small></div>`).join("") || tr("暂无记录", "No records")}`;
   } catch {
     el.innerHTML =
       tr("请检查 GC 登录状态。", "Check your GC login.") +
       chip("login", tr("登录", "Sign in")) +
-      chip("week", tr("返回课表", "Back"));
+      chip("expand", tr("返回课表", "Back"));
   }
 }
-function detail() {
-  const rows = weekRows();
+function detail(target?: string) {
+  const { days, message, ready } = weekData();
+  const list = expandedLessons(days);
   options.show(
     tr("每周课表", "Weekly timetable"),
-    `<div class="week-detail"><div class="study-line"><select id="study-term" aria-label="${tr("学期", "Term")}">${[nowTerm().year - 1, nowTerm().year, nowTerm().year + 1].flatMap((y) => [3, 12, 16].map((t, i) => `<option value="${y}-${t}" ${y === term.year && t === term.term ? "selected" : ""}>${y}–${y + 1} · ${[tr("秋季", "Fall"), tr("春季", "Spring"), tr("夏季", "Summer")][i]}</option>`)).join("")}</select><select id="study-week" aria-label="${tr("教学周", "Week")}">${Array.from({ length: 24 }, (_, i) => `<option value="${i + 1}" ${week === i + 1 ? "selected" : ""}>${tr("第", "Week ")}${i + 1}${tr("周", "")}</option>`).join("")}</select>${chip("today", tr("本周", "This week"))}</div>
- <p class="micro">${slots ? tr("交大教学信息服务网 · 按原始周次显示，调休以教务通知为准", "SJTU teaching weeks · Check official notices for exceptions") : status("schedule")}</p>
- ${matrix(rows)}
- ${courses(rows, true) || `<p>${tr("本周暂无课程", "No classes this week")}</p>`}
+    `<div class="week-detail"><div class="study-line"><select id="study-term" aria-label="${tr("学期", "Term")}">${[nowTerm().year - 1, nowTerm().year, nowTerm().year + 1].flatMap((y) => [3, 12, 16].map((t, i) => `<option value="${y}-${t}" ${y === term.year && t === term.term ? "selected" : ""}>${y}–${y + 1} · ${[tr("秋季", "Fall"), tr("春季", "Spring"), tr("夏季", "Summer")][i]}</option>`)).join("")}</select><select id="study-week" aria-label="${tr("教学周", "Week")}">${Array.from({ length: Math.max(week, termDates()?.count || 24) }, (_, i) => `<option value="${i + 1}" ${week === i + 1 ? "selected" : ""}>${tr("第", "Week ")}${i + 1}${tr("周", "")}</option>`).join("")}</select>${chip("today", tr("本周", "This week"))}</div>
+ <p class="micro">${ready ? tr("交大教学信息服务网课表 · GC 按院历明确的补课日期调整，本部课按校级通知调整", "SJTU timetable · GC follows explicit college make-up dates. Main campus follows SJTU notices.") : status("schedule")}</p>
+ ${message}${weekNotes(days, true)}
+ ${days.some((d) => d.groups.length) ? weekGrid(days, true) : ""}
+ ${list || (ready ? `<p>${tr("本周暂无课程", "No classes this week")}</p>` : "")}
  <div class="study-line">${chip("log", tr("GC 选课记录", "GC registration log"))}${chip("retry-schedule", tr("刷新教务", "Refresh"))}<button data-open="https://coursesel.gc.sjtu.edu.cn/" class="textbutton">${tr("GC 选课", "GC registration")} ↗</button></div></div>`,
   );
+  if (target) {
+    const row = document.getElementById(target);
+    row?.classList.add("tt-target");
+    row?.scrollIntoView({ block: "center" });
+  }
+}
+function showFocus(day: string, duration: number) {
+  if (signed()) for (const target of teachingTerms(day)) loadTerm(target);
+  options.show(
+    tr("找自习", "Study time"),
+    studyFocus(day, duration, signed() ? classesOn(day) : undefined),
+  );
+}
+function updateFocus() {
+  const date = document.querySelector<HTMLInputElement>(
+    "dialog[open] #focus-day",
+  );
+  const duration = document.querySelector<HTMLSelectElement>(
+    "dialog[open] #focus-duration",
+  );
+  if (date && duration && date.value && date.validity.valid)
+    showFocus(date.value, Number(duration.value));
 }
 export function installStudy(o: Options) {
   options = o;
+  mode = preferredMode();
+  window.addEventListener("gesus:schedule", updateFocus);
   document.addEventListener("change", (e) => {
     const el = e.target as HTMLSelectElement;
+    if (el.id === "focus-day" || el.id === "focus-duration") {
+      updateFocus();
+      return;
+    }
     if (el.id === "study-term") {
       const [year, t] = el.value.split("-").map(Number);
       term = { year, term: t };
       week = 1;
-      pinnedTerm = true;
-      selectTerm();
-      return;
     } else if (el.id === "study-week") {
       week = Number(el.value);
-      pinnedTerm = true;
     } else return;
-    paint("schedule");
+    pinnedTerm = true;
+    selectTerm();
   });
 }
 export function studyClick(b: HTMLElement) {
   const cmd = b.dataset.study!;
+  if (["day", "week", "next", "previous", "today"].includes(cmd))
+    document.querySelector(".study-list")?.scrollTo(0, 0);
   switch (cmd) {
+    case "focus": {
+      const monday = weekStart();
+      const selectedDate = monday ? addDays(monday, selected - 1) : today();
+      showFocus(
+        selectedDate < today() ? today() : selectedDate,
+        options.state().prefs.booking_duration || 60,
+      );
+      break;
+    }
     case "sjtu":
       report(true);
       break;
@@ -440,19 +533,31 @@ export function studyClick(b: HTMLElement) {
     case "login":
       void options.login();
       break;
+    case "expand":
+      detail(b.dataset.lesson);
+      break;
     case "week":
-      detail();
+    case "day":
+      if (mode !== cmd) {
+        mode = cmd;
+        options.prefs().schedule_week_view = mode === "week";
+        options.save();
+      }
+      if (b.dataset.day) selected = Number(b.dataset.day);
+      paint("schedule");
+      break;
+    case "previous":
+    case "next":
+      week += cmd === "next" ? 1 : -1;
+      pinnedTerm = true;
+      selectTerm();
       break;
     case "report":
       report();
       break;
-    case "day":
-      selected = Number(b.dataset.day);
-      paint("schedule");
-      break;
     case "today":
       term = nowTerm();
-      week = termAt("SJTU", today())?.week || 1;
+      week = currentWeek() || 1;
       pinnedTerm = false;
       selected = weekday();
       selectTerm();
@@ -465,4 +570,29 @@ export function studyClick(b: HTMLElement) {
       break;
     }
   }
+}
+
+export function classesOn(day: string): ClassSlot[] | undefined {
+  const all: ClassSlot[] = [];
+  let total = 0;
+  for (const { year, term, week } of teachingTerms(day)) {
+    const resource = terms.get(year + "-" + term);
+    if (!resource?.value || resource.failed || resource.busy) return;
+    const data = resource.value;
+    if (
+      data.some(
+        (c) =>
+          !Number.isInteger(Number(c.day)) ||
+          Number(c.day) < 1 ||
+          Number(c.day) > 7 ||
+          !weekSet(c.weeks).size,
+      )
+    )
+      return;
+    total += data.length;
+    const { classes, review } = adjustedDay(data, day, week);
+    if (review.length) return;
+    all.push(...classes);
+  }
+  return total ? all : undefined;
 }

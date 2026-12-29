@@ -50,3 +50,43 @@ test("block exclusions, repeats, past events and expired signups", () => {
     [1, 4, 3],
   );
 });
+test("source-qualified IDs preserve unsafe digits and never form arbitrary URLs", () => {
+  const id = "227617947760201728";
+  const gc = { ...event, source: "gc", id, registration: "closed" };
+  const rows = recommend(
+    [gc, gc, { ...event, id }, { ...gc, id: "../" }, { ...gc, id: Number(id) }],
+    initialInterests,
+    now,
+  );
+  assert.deepEqual(
+    rows.map((a) => a.url),
+    [
+      "https://activity.sjtu.edu.cn/activity/detail/" + id,
+      "https://events.gc.sjtu.edu.cn/activities/" + id,
+    ],
+  );
+  assert.equal(rows[1].state, "closed");
+});
+test("conflicts are flagged by default, hiding only confirmed overlaps", () => {
+  const lookup = (day) =>
+    day === "2026-10-30" ? [{ period: "3-4" }] : undefined;
+  const list = (conflict, time = event.time) =>
+    recommend(
+      [{ ...event, time }],
+      { ...initialInterests, conflict },
+      now,
+      lookup,
+    );
+  assert.equal(list(initialInterests.conflict)[0].timing, "conflict");
+  assert.equal(list("off")[0].timing, undefined);
+  assert.equal(list("hide").length, 0);
+  assert.equal(list("hide", ["2026-10-30 09:00"])[0].timing, "unknown");
+  assert.equal(
+    list("hide", ["2026-10-30 09:00", "2026-10-30 10:00"])[0].timing,
+    "close",
+  );
+  assert.equal(
+    list("hide", ["2026-10-30 12:00", "2026-10-30 13:00"])[0].timing,
+    "free",
+  );
+});

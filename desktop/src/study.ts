@@ -1,3 +1,4 @@
+import { periodBounds } from "./lesson-time.ts";
 export type ClassSlot = {
   title: string;
   code: string;
@@ -6,9 +7,10 @@ export type ClassSlot = {
   period: string;
   weeks: string;
   teacher?: string;
+  college?: string | null;
+  campus?: string | null;
   id?: string;
 };
-export type Draft = ClassSlot & { id: string; term: string };
 export type Course = {
   code: string;
   title: string;
@@ -56,18 +58,28 @@ export function weekSet(pattern: string) {
   }
   return weeks;
 }
-export function overlaps(a: ClassSlot, b: ClassSlot) {
-  if (a === b || Number(a.day) !== Number(b.day)) return false;
-  const [l, h = l] = String(a.period || "")
-      .split("-")
-      .map(Number),
-    [u, v = u] = String(b.period || "")
-      .split("-")
-      .map(Number);
-  if (h < u || l > v) return false;
-  const first = weekSet(a.weeks),
-    second = weekSet(b.weeks);
-  return !first.size || !second.size || [...first].some((w) => second.has(w));
+// Compare sessions after applying make-ups and merging terms. Their original
+// weekdays and week numbers no longer describe when they actually meet.
+export function groupLessons(classes: ClassSlot[]) {
+  type Group = { start: number; end: number; lessons: ClassSlot[] };
+  const blocks: Group[] = [];
+  const unknown: ClassSlot[] = [];
+  for (const lesson of classes) {
+    const bounds = periodBounds(lesson.period);
+    if (bounds) blocks.push({ ...bounds, lessons: [lesson] });
+    else unknown.push(lesson);
+  }
+  const groups: Group[] = [];
+  for (const block of blocks.sort(
+    (a, b) => a.start - b.start || a.end - b.end,
+  )) {
+    const last = groups.at(-1);
+    if (last && block.start <= last.end) {
+      last.end = Math.max(last.end, block.end);
+      last.lessons.push(...block.lessons);
+    } else groups.push(block);
+  }
+  return { groups, unknown };
 }
 const key = (v: Course) =>
   String(v.code || "")
@@ -125,7 +137,7 @@ export type Hall = {
   isOpen: number;
   rate: number | null;
 };
-export type Floor = {
+type Floor = {
   name: string;
   isOpen: number;
   latest?: Rate;

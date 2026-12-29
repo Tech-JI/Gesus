@@ -1,3 +1,9 @@
+import { timetableUI } from "./timetable-ui.mjs";
+import { catalog } from "../src/model.ts";
+import { serviceSummaryUI } from "./service-summary-ui.mjs";
+import { projectUI } from "./project-ui.mjs";
+import { dashboardCampusUI } from "./dashboard-campus-ui.mjs";
+import { serviceWidgetsUI } from "./service-widgets-ui.mjs";
 import { appearanceUI } from "./appearance-ui.mjs";
 import { readerUI } from "./reader-ui.mjs";
 import { downloadsUI } from "./downloads-ui.mjs";
@@ -281,7 +287,10 @@ try {
   await go("home");
   await page.locator('[data-action="edit"]').click();
   await page.locator('[data-action="library"]').click();
-  assert.equal(await page.locator(".catalog-card").count(), 19);
+  assert.equal(
+    await page.locator(".catalog-card").count(),
+    Object.keys(catalog).length,
+  );
   const closeLibrary = page.locator('[data-action="dialog-close"]');
   const originalClose = await closeLibrary.boundingBox();
   const libraryBody = page.locator("#dialog-body");
@@ -633,8 +642,13 @@ try {
   await plannerUI(browser, url, dir);
   await campusUI(browser, url, dir);
   if (process.argv.includes("--extended")) {
+    await timetableUI(browser, url, dir);
+    await dashboardCampusUI(browser, url, dir);
+    await serviceWidgetsUI(browser, url, dir);
     await addonsUI(browser, url, dir);
     await canvasSiteUI(browser, dir);
+    await serviceSummaryUI(browser, url, dir);
+    await projectUI(browser, dir);
     await readerUI(browser, dir);
     await appearanceUI(browser, url, dir);
     await downloadsUI(browser, url, dir);

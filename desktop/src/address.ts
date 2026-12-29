@@ -1,5 +1,6 @@
+import { campusOnly, campusRows } from "./campus-search";
 import { icon, escapeHTML as esc } from "./icons";
-import { locale, t } from "./i18n";
+import { locale } from "./i18n";
 import { api } from "./native";
 import { shortcuts, shortcutIcon } from "./shortcuts";
 import { applyTheme, appearance } from "./theme";
@@ -11,7 +12,7 @@ const campusIcons = new Map(
   shortcuts.map((site) => [new URL(site.url).origin, site.id]),
 );
 function suggestionIcon({ glyph, value }: Suggestion) {
-  if (glyph === "history" || glyph === "star") {
+  if (glyph === "history" || glyph === "star" || glyph === "courses") {
     const site = campusIcons.get(value.match(/^https?:\/\/[^/]+/i)?.[0] ?? "");
     if (site) return shortcutIcon(site);
   }
@@ -199,7 +200,11 @@ export function installAddress(
       void command("browser.tabs", { action: "activate", tab_id: row.tab });
       return;
     }
-    const value = (row?.url ?? row?.value ?? input.value).trim();
+    const fallback =
+      !row && campusOnly(input.value)
+        ? campusRows(input.value, locale() === "en-US")[0]?.url
+        : undefined;
+    const value = (row?.url ?? row?.value ?? fallback ?? input.value).trim();
     if (!value) return;
     input.blur();
     void navigate(

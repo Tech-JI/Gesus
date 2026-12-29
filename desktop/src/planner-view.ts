@@ -1,4 +1,5 @@
 import { escapeHTML as esc, icon } from "./icons";
+import { courseCatalog, type courseFacts } from "./gc-data";
 import { addDays as day } from "./calendar";
 import {
   type Section,
@@ -14,6 +15,7 @@ import {
   sectionNumber,
   timetableBlocks,
   minutes,
+  sectionLoad,
 } from "./planner";
 
 const short = (date: string) => date.slice(5).replace("-", "/");
@@ -35,6 +37,8 @@ interface PlannerSource {
   savePlan(round: string, ids: string[]): boolean;
   login(): void;
   atlas(code: string): void;
+  facts(code: string): Promise<ReturnType<typeof courseFacts>>;
+  open(url: string): void;
 }
 function button(action: string, label: string, extra = "") {
   return `<button type="button" data-plan="${action}" ${extra}>${label}</button>`;
@@ -89,6 +93,10 @@ export class PlannerView {
   private tab = "catalog";
   private warning = "";
   private stale = false;
+  private readonly facts = new Map<
+    string,
+    ReturnType<typeof courseFacts> | null
+  >();
   private comparing = false;
   private compareId = 0;
   private cancelComparison() {
@@ -211,6 +219,7 @@ export class PlannerView {
       this.tab = "catalog";
       this.showingWeek = false;
       this.calendars.clear();
+      this.facts.clear();
       this.failed.clear();
       if (refresh) this.state("loading");
       const saved = this.source.readPlan(data, round.id);
@@ -433,11 +442,38 @@ export class PlannerView {
             return `<article class="cp-group ${open ? "cp-expanded" : ""}"><div class="cp-head">
           ${button("expand", header, `data-id="${esc(s.course)}" aria-expanded="${open}"`)}
           ${button("atlas", "Atlas " + icon("external"), `data-id="${esc(s.code)}" title="${t("Atlas 课程评价", "Atlas reviews")}" aria-label="${esc(s.code)} · ${t("Atlas 课程评价", "Atlas reviews")}"`)}
-          </div>${open ? `<div class="cp-sections">${this.compareButton(sections)}${sections.map((row) => this.sectionRow(row)).join("")}</div>` : ""}</article>`;
+          </div>${open ? `<div class="cp-sections"><div class="cp-research">${this.compareButton(sections)}${this.references(s.code)}</div>${sections.map((row) => this.sectionRow(row)).join("")}</div>` : ""}</article>`;
           })
           .join("") || `<p>${t("没有匹配的课程", "No matching courses")}</p>`;
     }
     list.scrollTop = old;
+  }
+  private references(code: string) {
+    const t = this.t;
+    const facts = this.facts.get(code);
+    if (!facts)
+      return button(
+        "facts",
+        facts === null
+          ? t("查询中…", "Loading…")
+          : t("查询课程资料", "Course info"),
+        `data-id="${esc(code)}" title="${t("向 Atlas 查询课程代码并读取 GC 官方目录", "Look up this code on Atlas and read the GC directory")}" ${facts === null ? "disabled" : ""}`,
+      );
+    const reviews =
+      facts.reviews === null
+        ? t("评价数未知", "Reviews unavailable")
+        : t(`${facts.reviews} 条评价`, `${facts.reviews} reviews`);
+    return `<div class="cp-facts">${button("directory", (facts.directory === courseCatalog ? t("GC 课程目录", "GC directory") : t("GC 课程说明", "GC course")) + " " + icon("external"), `data-id="${esc(code)}"`)}<small>Atlas · ${reviews}${facts.offered ? " · " + t("最近开课 ", "Last offered ") + esc(facts.offered) : ""}</small></div>`;
+  }
+  private async loadFacts(code: string) {
+    if (this.facts.has(code)) return;
+    const generation = this.generation;
+    this.facts.set(code, null);
+    this.renderList();
+    const facts = await this.source.facts(code);
+    if (generation !== this.generation) return;
+    this.facts.set(code, facts);
+    this.renderList();
   }
   private compareButton(sections: Section[]) {
     const missing = sections.filter(
@@ -448,7 +484,7 @@ export class PlannerView {
       "compare",
       this.comparing
         ? this.t("停止查询", "Stop")
-        : this.t("对比各班上课时间", "Compare section times"),
+        : this.t("对比各班", "Compare sections"),
       'class="cp-compare"',
     );
   }
@@ -524,12 +560,25 @@ export class PlannerView {
       s.limit && s.used != null
         ? `<span class="cp-capacity">${t("人数 ", "Enrolled ")}${s.used}/${s.limit}</span>`
         : "";
-    const overlap = row
+    const conflicts = row
       ? collisions(row, [
           ...this.data!.existing,
           ...this.plan.filter((x) => x.course !== s.course),
-        ]).length
-      : 0;
+        ])
+      : [];
+    const overlap = conflicts.length;
+    const schedule = row?.meetings.length ? sectionLoad(row.meetings) : null;
+    const rivals = [
+      ...new Set(
+        conflicts.flatMap((c) => c.hits.map((hit) => hit.code || hit.title)),
+      ),
+    ].join(", ");
+    const detail = schedule
+      ? t(
+          `共 ${schedule.days} 天 · ${schedule.hours} 小时`,
+          `${schedule.days} days · ${schedule.hours} h total`,
+        )
+      : "";
     const check = overlap
       ? `<small class="cp-warning">${t("重叠 ", "Overlap ")}${overlap}${t(" 节", "")}</small>`
       : row && !occupied
@@ -547,7 +596,7 @@ export class PlannerView {
     const label = title || t("查看班次", "Section");
     return button(
       "section",
-      `<span class="cp-section-info"><span class="cp-section-meta"><b>${esc(label)}</b>${esc(teacher)}${capacity}</span><small>${esc(subtitle)}</small></span>
+      `<span class="cp-section-info"><span class="cp-section-meta"><b>${esc(label)}</b>${esc(teacher)}${capacity}</span><small>${esc(subtitle)}</small>${detail ? `<small>${detail}${rivals ? ` · <span class="cp-warning">${t("冲突", "Conflict")} ${esc(rivals)}</span>` : ""}</small>` : ""}</span>
       <span class="cp-section-action">${s.id === this.active && !occupied && !inPlan && row ? t("预览中", "Previewing") : status}${check}</span>`,
       `class="cp-section" aria-pressed="${s.id === this.active}" data-id="${esc(s.id)}"`,
     );
@@ -579,6 +628,8 @@ export class PlannerView {
       (_, i) =>
         `<span>${t("周" + "一二三四五六日"[i], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]!)}<small>${short(day(date, i))}</small></span>`,
     ).join("");
+    // Give concurrent classes enough room for a course code, keeping both grid rows aligned.
+    const widths = Array<number>(days).fill(96);
     const body = Array.from({ length: days }, (_, i) => {
       const meetings = blocks.filter((b) => dayIndex(b.date) === i);
       return `<div class="cp-column">${meetings
@@ -586,13 +637,15 @@ export class PlannerView {
           const overlaps = meetings.filter(
             (other) => other.start < b.end && other.end > b.start,
           );
+          widths[i] = Math.max(widths[i]!, overlaps.length * 78);
           const type = this.already(b.section)
             ? "existing"
             : this.plan.some((x) => x.id === b.section.id)
               ? "planned"
               : "preview";
           const caption = this.caption(b.section);
-          const multi = minutes(b.end) - minutes(b.start) > 60;
+          const multi =
+            overlaps.length === 1 && minutes(b.end) - minutes(b.start) > 60;
           const courseTitle = multi
             ? esc(b.section.title)
             : esc(b.section.code);
@@ -608,15 +661,16 @@ export class PlannerView {
               .join(" · "),
           );
           return `<div class="cp-block ${type} ${multi ? "long" : ""} ${b.conflict ? "overlap" : ""}" data-id="${esc(b.section.id)}" title="${desc}" aria-label="${desc}" style="top:${pos(b.start)}%;height:${pos(b.end) - pos(b.start)}%;left:${(100 * overlaps.indexOf(b)) / overlaps.length}%;width:${100 / overlaps.length}%">
-        <b>${b.conflict ? "! " : ""}${courseTitle}</b><small>${multi ? esc(caption) : esc(this.title(b.section))}</small>${multi && b.room ? `<small>${esc(b.room)}</small>` : ""}</div>`;
+        <b>${courseTitle}</b><small>${multi ? esc(caption) : esc(this.title(b.section))}</small>${multi && b.room ? `<small>${esc(b.room)}</small>` : ""}</div>`;
         })
         .join("")}</div>`;
     }).join("");
+    const minWidth = widths.reduce((total, width) => total + width, 48);
     const scrollY = week.querySelector(".cp-scroll")?.scrollTop || 0;
     week.innerHTML = `<div class="cp-weekhead"><strong>${esc(data.term)} · ${short(date)} – ${short(day(date, days - 1))}</strong>
       <div>${button("prev", "‹", `aria-label="${t("上一周", "Previous week")}" ${date === from ? "disabled" : ""}`)}${button("next", "›", `aria-label="${t("下一周", "Next week")}" ${date === to ? "disabled" : ""}`)}</div></div>
       <div class="cp-legend"><span>${t("已有安排", "GC calendar")}</span><span>${t("本机方案", "My plan")}</span><span>${t("预览", "Preview")}</span><span>${t("冲突", "Overlap")}</span></div>
-      <div class="cp-scroll"><div class="cp-grid" style="--count:${days};--periods:${periods.length}">
+      <div class="cp-scroll"><div class="cp-grid" style="min-width:${minWidth}px;--days:${widths.map((w) => `minmax(${w}px, 1fr)`).join(" ")};--periods:${periods.length}">
        <div class="cp-dates"><span></span>${head}</div>
        <div class="cp-times"><div>${periods.map((p) => `<time style="top:${pos(p.start)}%">${hm(p.start)}</time>`).join("")}</div>${body}</div>
       </div></div>`;
@@ -746,6 +800,9 @@ export class PlannerView {
     if (!data || !this.round) return;
     const prev = this.tab;
     const candidate = this.calendars.get(this.active);
+    if (action === "facts") return void this.loadFacts(id);
+    if (action === "directory")
+      return this.source.open(this.facts.get(id)?.directory ?? courseCatalog);
     if (action === "compare") return void this.compare();
     if (["plan", "catalog", "expand", "section"].includes(action))
       this.cancelComparison();

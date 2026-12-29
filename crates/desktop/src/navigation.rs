@@ -1,4 +1,6 @@
 use super::*;
+#[path = "canvas_redirect.rs"]
+mod canvas_redirect;
 
 pub(super) fn internal_drag_url(value: &str) -> bool {
     value.starts_with("tab:")
@@ -121,6 +123,18 @@ pub(super) fn upgrade_lecture_requests(frame: &Frame) {
 wrap_request_handler! {
     pub(super) struct Navigation;
     impl RequestHandler {
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _is_navigation: i32,
+            _is_download: i32,
+            _request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut i32>,
+        ) -> Option<ResourceRequestHandler> {
+            canvas_redirect::for_request(request)
+        }
         fn on_before_browse(
             &self,
             browser: Option<&mut Browser>,
@@ -134,7 +148,12 @@ wrap_request_handler! {
             if internal_drag_url(&url) {
                 return 1;
             }
-            if frame.is_some_and(|frame| frame.is_main() != 0) && campus_login(&url).is_some() {
+            if let (Some(browser), Some(frame)) = (browser.as_ref(), frame.as_ref()) {
+                if frame.is_main() != 0 {
+                    with_engine(|e| e.atlas_navigation(browser.identifier(), &url, request));
+                }
+            }
+            if frame.is_some_and(|frame| frame.is_main() != 0) && matches!(campus_login(&url),Some(CampusLogin::JAccount | CampusLogin::Callback | CampusLogin::Canvas)) {
                 if let Some(browser) = browser {
                     with_engine(|e| e.login_navigation(browser.identifier()));
                 }

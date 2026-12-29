@@ -1,0 +1,328 @@
+.ss-widget,
+.ss-report,
+.ss-options,
+.ss-empty {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.ss-report {
+  container-type: inline-size;
+}
+.ss-options .ss-toggle,
+.ss-actions,
+.ss-empty,
+.ss-link,
+.widget-head > .widget-settings,
+.ss-refresh,
+.ss-empty span {
+  display: flex;
+  align-items: center;
+}
+.ss-link,
+.ss-refresh,
+.widget-head > .widget-settings {
+  justify-content: center;
+  gap: 5px;
+  padding: 0;
+  min-height: 26px;
+  font: 500 12px/1.4 var(--font);
+  color: var(--accent);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.ss-link:hover,
+.ss-refresh:hover:enabled {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ss-refresh,
+.widget-head > .widget-settings {
+  color: var(--muted);
+}
+.ss-refresh:hover:enabled,
+.widget-head > .widget-settings:hover {
+  color: var(--accent);
+}
+.widget-head > .widget-settings {
+  width: 24px;
+  min-height: 22px;
+}
+.widget-head > .widget-settings:hover {
+  background: var(--soft);
+}
+:is(.ss-link, .widget-head > .widget-settings, .ss-refresh) .ui-icon {
+  height: 15px;
+  width: 15px;
+  flex-shrink: 0;
+}
+.ss-actions,
+.ss-empty,
+.ss-toggle {
+  justify-content: space-between;
+  gap: 8px;
+}
+.ss-empty {
+  min-height: 100%;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ss-empty span {
+  gap: 9px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ss-empty span svg {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+.ss-empty button.tonal {
+  font-size: 12px;
+  padding: 6px 12px;
+}
+.ss-options .ss-toggle {
+  cursor: pointer;
+  padding: 8px 0 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.ss-options .ss-toggle small,
+.ss-options p,
+.ss-report small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.ss-options p {
+  margin: 14px 0 18px;
+}
+.ss-report .ss-actions {
+  border-top: 1px solid var(--edge);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.ss-widget {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ss-widget .ss-values {
+  position: relative;
+  flex: 1;
+  align-content: center;
+  padding: 6px 0;
+}
+.ss-widget .ss-actions {
+  flex-shrink: 0;
+}
+.ss-widget .ss-metric {
+  padding-inline: clamp(10px, 4cqw, 20px);
+}
+.ss-widget .ss-metric strong {
+  font-size: clamp(18px, 6cqw, 25px);
+  font-weight: 650;
+}
+.ss-widget .ss-metric span {
+  line-height: 1.3;
+}
+.ss-letter {
+  position: absolute;
+  right: 5%;
+  width: min(30%, 96px);
+  height: 85%;
+  top: 7.5%;
+  color: var(--accent);
+}
+.ss-days {
+  display: none;
+  line-height: 24px;
+  margin: 2px 0;
+}
+.ss-days > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ss-days b {
+  font-weight: 550;
+  color: var(--ink);
+}
+@container widget (height >= 190px) {
+  .ss-days {
+    display: block;
+  }
+  .ss-days > div:nth-child(n + 3) {
+    display: none;
+  }
+}
+@container widget (height >= 250px) {
+  .ss-days > div:nth-child(n + 3) {
+    display: flex;
+  }
+}
+@container widget (height < 100px) {
+  .ss-mail {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+  .ss-mail .ss-values {
+    height: 100%;
+    padding: 0;
+    background: transparent;
+  }
+  .ss-mail .ss-metric {
+    display: flex;
+    align-items: center;
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0;
+  }
+  .ss-mail .ss-letter,
+  .ss-mail .ss-refresh span {
+    display: none;
+  }
+}
+@container widget (width < 275px) {
+  .ss-widget .ss-refresh span {
+    display: none;
+  }
+  .ss-widget .ss-refresh {
+    width: 25px;
+  }
+  .ss-widget .ss-metric strong {
+    font-size: 16px;
+  }
+  .ss-widget .ss-metric span {
+    font-size: 11px;
+  }
+  .ss-mail .ss-actions {
+    gap: 4px;
+  }
+  .ss-empty {
+    gap: 4px;
+  }
+}
+.ss-values {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border-radius: var(--action-radius, 9px);
+  background: var(--surface);
+  padding: 16px 0;
+}
+.ss-metric {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  gap: 3px;
+  padding-inline: 20px;
+}
+.ss-metric + .ss-metric {
+  border-inline-start: 1px solid var(--edge);
+}
+.ss-metric span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ss-metric strong {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ss-widget .ss-missing strong,
+.ss-report .ss-missing strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ss-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+  gap: 18px 36px;
+  margin: 12px 0 16px;
+}
+.ss-lists h4 {
+  color: var(--muted);
+  font-weight: 500;
+  margin: 0;
+  font-size: 12px;
+}
+.ss-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 7px 12px;
+  margin-top: 12px;
+}
+.ss-entry span {
+  overflow-wrap: anywhere;
+}
+.ss-entry strong {
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.ss-entry i {
+  grid-column: 1/-1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.ss-entry i::before {
+  content: "";
+  display: block;
+  height: 100%;
+  width: var(--share);
+  background: var(--accent);
+  border-radius: inherit;
+}
+@container (max-width:480px) {
+  .ss-report .ss-metric {
+    padding: 0 12px;
+  }
+  .ss-report .ss-metric strong {
+    font-size: 18px;
+  }
+}
+
+.ss-import {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.ss-import input {
+  width: 100%;
+  font: inherit;
+  color: var(--muted);
+}
+.ss-import input::file-selector-button {
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  margin-right: 10px;
+}
+#card-import:not(:empty) {
+  margin: 10px 0 16px;
+  overflow-wrap: anywhere;
+}
+#card-import .ss-lists {
+  max-height: 33vh;
+  overflow: auto;
+  padding-right: 5px;
+}

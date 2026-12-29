@@ -1,5 +1,9 @@
 use super::*;
 use reqwest::Url;
+mod atlas;
+pub(crate) mod prepaint;
+pub(super) use atlas::AtlasFlow;
+mod project;
 mod reader;
 
 fn login_site(url: &Url) -> Option<&'static str> {
@@ -16,6 +20,7 @@ fn login_site(url: &Url) -> Option<&'static str> {
         "oc.sjtu.edu.cn" => Some("canvas"),
         "i.sjtu.edu.cn" => Some("academics"),
         "latex.sjtu.edu.cn" | "latex-en.sjtu.edu.cn" => Some("latex"),
+        "atlas.gcers.org" => Some("atlas"),
         "jaccount.sjtu.edu.cn" => None,
         host if host.ends_with(".sjtu.edu.cn") => Some("other"),
         _ => None,
@@ -36,6 +41,7 @@ fn canvas(frame: &Frame, engine: &Engine) {
     let options = json!({
         "design": prefs.canvas_design,
         "dashboard": prefs.canvas_plus && prefs.canvas_dashboard && prefs.campus_consent == Some(true),
+        "archive": prefs.canvas_plus && prefs.canvas_design.file_archive && engine.campus_enabled(),
         "grades": prefs.canvas_plus && prefs.canvas_grades,
         "en": prefs.language == "en-US",
         "theme": prefs.theme,
@@ -48,13 +54,14 @@ fn canvas(frame: &Frame, engine: &Engine) {
     run(
         frame,
         &format!(
-            "({})({options},{},{},{},{},{})",
+            "({})({options},{},{},{},{},{},{})",
             include_str!("canvas/canvas.js"),
             include_str!("canvas/grades.js"),
             include_str!("canvas/dashboard.js"),
             json!(include_str!("canvas/canvas.css")),
             crate::appearance::palette(),
-            json!(include_str!("canvas/site.css"))
+            json!(include_str!("canvas/site.css")),
+            include_str!("canvas/archive.js")
         ),
     );
 }
@@ -75,13 +82,22 @@ fn booking(frame: &Frame, url: &Url, p: &Preferences, previous: Option<&Preferen
     match booking_enabled(url, p) {
         None => return,
         Some(false) => {
-            if previous.is_some_and(|old| booking_enabled(url, old) == Some(true)) {
-                run(frame, "window[Symbol.for('gesus.booking')]?.stop?.()");
+            if previous.is_none_or(|old| booking_enabled(url, old) == Some(true)) {
+                run(frame, "window[Symbol.for('gesus.booking.preload')]?.stop?.();window[Symbol.for('gesus.booking')]?.stop?.()");
             }
             return;
         }
         Some(true) => {}
     }
+    run(
+        frame,
+        &format!(
+            "({})({},{})",
+            include_str!("booking/preload.js"),
+            json!(p.theme),
+            p.language == "en-US"
+        ),
+    );
     let library = url.host_str() == Some("libseat.sjtu.edu.cn");
     let (adapter, styles, site_styles) = if library {
         (
@@ -139,22 +155,34 @@ pub(super) fn start(browser: Option<&mut Browser>, frame: &Frame) {
         {
             return;
         }
+        e.apply_questionnaire(browser.identifier(), frame, &url);
         let p = &e.prefs;
         if p.media_tools {
             run(frame, include_str!("media/detect.js"));
         }
+        project::apply(frame, &url, p, false);
         booking(frame, &url, p, None);
         reader::apply(frame, &url, p, None);
         let Some(site) = login_site(&url) else { return };
+        prepaint::release_if_disabled(frame, &url, p);
         if p.quick_login && p.quick_login_sites.iter().any(|s| s == site) {
-            run(
-                frame,
-                &format!("({})({})", include_str!("quick-login.js"), json!(site)),
-            );
+            let handler = if site == "atlas" {
+                include_str!("atlas-login.js")
+            } else {
+                include_str!("quick-login.js")
+            };
+            let mode = if site == "atlas" {
+                json!(p.atlas_auto_submit)
+            } else {
+                json!(site)
+            };
+            run(frame, &format!("({handler})({mode})"));
         }
         if site == "canvas"
             && p.canvas_plus
-            && (p.canvas_theme || p.canvas_grades || (p.canvas_dashboard && e.campus_enabled()))
+            && (p.canvas_theme
+                || p.canvas_grades
+                || ((p.canvas_dashboard || p.canvas_design.file_archive) && e.campus_enabled()))
         {
             canvas(frame, e);
         }
@@ -181,12 +209,13 @@ impl Engine {
         }
     }
 
-    pub(super) fn update_addons(&self, previous: &Preferences) {
+    pub(super) fn update_addons(&mut self, previous: &Preferences) {
         if self.bridge.private {
             return;
         }
         let p = &self.prefs;
-        if p.web_reader != previous.web_reader
+        if p.project_plus != previous.project_plus
+            || p.web_reader != previous.web_reader
             || p.theme != previous.theme
             || p.accent_color != previous.accent_color
             || p.appearance_style != previous.appearance_style
@@ -208,6 +237,12 @@ impl Engine {
         {
             self.refresh_canvas_addons();
         }
+        let refresh_project = p.project_plus != previous.project_plus
+            || (p.project_plus
+                && (p.theme != previous.theme
+                    || p.language != previous.language
+                    || p.accent_color != previous.accent_color
+                    || p.appearance_style != previous.appearance_style));
         let refresh_booking = p.booking_plus != previous.booking_plus
             || p.booking_rooms != previous.booking_rooms
             || p.booking_labs != previous.booking_labs
@@ -221,8 +256,19 @@ impl Engine {
             || p.appearance_style != previous.appearance_style
             || p.background != previous.background;
         let stop_login = previous.quick_login
-            && (!p.quick_login || previous.quick_login_sites != p.quick_login_sites);
-        if !refresh_booking && !stop_login && p.media_tools == previous.media_tools {
+            && (!p.quick_login
+                || previous.quick_login_sites != p.quick_login_sites
+                || previous.atlas_auto_submit != p.atlas_auto_submit);
+        if stop_login {
+            for tab in self.tabs.values_mut() {
+                tab.atlas_flow = Default::default();
+            }
+        }
+        if !refresh_project
+            && !refresh_booking
+            && !stop_login
+            && p.media_tools == previous.media_tools
+        {
             return;
         }
         for frame in self
@@ -237,6 +283,9 @@ impl Engine {
             };
             if !matches!(url.scheme(), "http" | "https") {
                 continue;
+            }
+            if refresh_project {
+                project::apply(&frame, &url, p, true);
             }
             if refresh_booking {
                 booking(&frame, &url, p, Some(previous));
@@ -349,7 +398,13 @@ mod tests {
     }
     #[test]
     fn only_secure_campus_origins_can_select_a_provider() {
+        assert_eq!(
+            login_site(&Url::parse("https://atlas.gcers.org/login").unwrap()),
+            Some("atlas")
+        );
         for address in [
+            "https://atlas.gcers.org.evil.org/login",
+            "http://atlas.gcers.org/login",
             "https://jaccount.sjtu.edu.cn/",
             "http://oc.sjtu.edu.cn/",
             "https://oc.sjtu.edu.cn:8080/",
