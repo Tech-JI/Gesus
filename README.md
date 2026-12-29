@@ -2,9 +2,11 @@
 
 A desktop browser for students at Shanghai Jiao Tong University's Global College. The new tab page brings GC and SJTU teaching weeks, Canvas deadlines and campus tools into the same view. Rust hosts Chromium through CEF. TypeScript renders the browser controls and dashboard.
 
-![Gesus dashboard with Longbin Hall, campus shortcuts, teaching weeks and local tasks](docs/screenshots/dashboard.png)
-
 [中文上手指南](docs/getting-started.zh-CN.md) · [Install](#install) · [Run from source](#running-from-source) · [Browser features and limitations](docs/BROWSER_COMPATIBILITY.md) · [Campus integrations](docs/campus.md) · [Privacy and automation](#privacy-and-automation) · [Contributing](CONTRIBUTING.md)
+
+![Gesus dashboard with sample teaching weeks, campus card spending, unread mail, study tasks and a weekly timetable](docs/screenshots/dashboard.png)
+
+_The dashboard above uses sample data. Campus card and SJTU Mail sync are off by default._
 
 ## Install
 
@@ -18,9 +20,10 @@ You can browse without signing in. To connect the dashboard, review the campus s
 
 ## Using the dashboard
 
+- Switch **My timetable** between day and week views. Add **Campus card** and **SJTU Mail** under **Customize home → Add widgets**, then use each widget’s settings to turn on sync.
 - Drag a header or hold a blank area for 350 ms. Drop onto a neighbor to reorder or into an open column to align with its edge. Pull the right edge, bottom edge or corner to resize. Escape cancels the gesture.
 - Adjust the divider between the progress ring and the task list with the mouse or arrow keys. Double-click it or press Enter to restore the original ratio. Narrow cards stack the controls.
-- Pick from 19 widgets under **Customize home**. Existing profiles retain their arrangement. Select **Choose a preset → Default layout** for the paired dashboard, or **Study** to include the planner and credit progress.
+- Pick from 22 widgets under **Customize home**. Existing profiles retain their arrangement. Select **Choose a preset → Default layout** for the paired dashboard, or **Study** to include the planner and credit progress.
 - **My timetable** shows the SJTU schedule. Add **Course planner** to see confirmed registrations for this round, compare GC sections by date, open Atlas reviews and save a local plan. Compare your GC report with the SJTU transcript in **Credit progress**.
 - Add **Second classroom** to see upcoming events and your labor hours. Use the gear to rank events by interests and availability. Select the hours chart to inspect the transcript by category and activity.
 - Check Minhang dining availability directly on the dashboard. Between meals, explore yesterday’s floor traffic and peak times.
@@ -38,6 +41,7 @@ Open the puzzle menu in a regular window.
 
 - [Canvas Plus](docs/built-ins.md#canvas-plus) adds course cards, a weekly planner and grade estimates when Canvas publishes a matching scale.
 - [Booking Plus](docs/built-ins.md#booking-plus) compares rooms, lab workstations and library seats. Review and submit reservations on the original site.
+- [Project Plus](docs/built-ins.md#project-plus) opens the workshop form for 3D printing or laser cutting. Choose the material and color or thickness, then review the quote on the workshop site.
 - Use [Media tools](docs/built-ins.md#media-tools) to change playback speed, download media or export frames as a ZIP.
 - **Manage built-ins** includes [quick sign-in](docs/built-ins.md#quick-sign-in). **Manage Chrome extensions** opens the extension manager. To install a trusted local CRX, see [Local Chrome extensions](docs/BROWSER_COMPATIBILITY.md#local-chrome-extensions).
 
