@@ -129,7 +129,7 @@ export function dayView(
 }
 
 function blockTitle(c: ClassSlot) {
-  const code = c.code?.replace(/\s/g, "");
+  const code = String(c.code ?? "").replace(/\s/g, "");
   return code && /^[a-z]/i.test(c.title) && c.title.length > 7
     ? code
     : c.title || code;

@@ -349,6 +349,10 @@ async function malformed({ page, replies }, url) {
   replies.set("second_class", reply({ result: { hours: 12 } }));
   replies.set("dining-all", reply({ result: "unexpected response" }));
   replies.set("registration", reply({}));
+  replies.set("schedule", (route, _, json) => {
+    json.result.classes[0].code = 101;
+    return route.fulfill({ json });
+  });
   await page.goto(url);
   await page
     .locator(".credit-widget")
@@ -363,6 +367,10 @@ async function malformed({ page, replies }, url) {
   await page.locator(".credit-report").filter({ hasText: "✓ A" }).waitFor();
   await page.keyboard.press("Escape");
   await page.locator(showWeek).click();
+  await page
+    .locator(".week-detail .tt-block b")
+    .filter({ hasText: /^101$/ })
+    .waitFor();
   await page.locator(".week-detail [data-study=log]").click();
   await page
     .locator(".gc-log")
