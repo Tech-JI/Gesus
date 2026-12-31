@@ -1,7 +1,7 @@
 import { campusOnly, campusRows } from "./campus-search";
 import { icon, escapeHTML as esc } from "./icons";
 import { locale, t, tr } from "./i18n";
-import { api, pageSignal } from "./native";
+import { api, mobile, pageSignal } from "./native";
 import { shortcuts, shortcutIcon } from "./shortcuts";
 import { applyTheme, appearance } from "./theme";
 import {
@@ -471,11 +471,13 @@ export async function siteInformation(
   const engine = esc(
     searchEngineName(prefs.search_engine, locale() === "en-US"),
   );
-  const search = !builtinSearch(prefs.search_engine)
-    ? `<p>${engine} · ${tr("自定义搜索引擎不使用联网搜索建议。", "Online suggestions are off for custom search engines.")}</p>`
-    : state.private
-      ? `<p>${tr("隐私窗口已停用联网搜索建议。", "Online search suggestions are off in private windows.")}</p>`
-      : `<label class="browser-setting"><span>${tr("联网搜索建议", "Online search suggestions")} · ${engine}</span><input type="checkbox" role="switch" data-pref="search_suggestions" ${prefs.search_suggestions ? "checked" : ""}></label>
+  const search = mobile
+    ? `<p>${tr("历史、书签和校园入口仅在本机匹配。", "History, bookmarks and campus shortcuts are matched on device.")}</p>`
+    : !builtinSearch(prefs.search_engine)
+      ? `<p>${engine} · ${tr("自定义搜索引擎不使用联网搜索建议。", "Online suggestions are off for custom search engines.")}</p>`
+      : state.private
+        ? `<p>${tr("隐私窗口已停用联网搜索建议。", "Online search suggestions are off in private windows.")}</p>`
+        : `<label class="browser-setting"><span>${tr("联网搜索建议", "Online search suggestions")} · ${engine}</span><input type="checkbox" role="switch" data-pref="search_suggestions" ${prefs.search_suggestions ? "checked" : ""}></label>
         <p class="micro">${tr(`开启后会在输入时向 ${engine} 发送搜索词。历史记录和书签仅在本机匹配。`, `When on, search terms go to ${engine} while you type. History and bookmarks are matched on this device.`)}</p>`;
   if (!/^https?:\/\//i.test(tab.url))
     return `<p>${tr("浏览器内部页面", "Internal browser page")}</p>${search}`;

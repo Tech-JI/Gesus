@@ -18,7 +18,7 @@ def gh(*args: str) -> dict:
     return json.loads(subprocess.check_output(["gh", "api", *args], text=True))
 
 
-def downloads(repo: str, tag: str, version: str) -> str:
+def downloads(repo: str, tag: str, version: str, *, android: bool = False) -> str:
     base = f"https://github.com/{repo}/releases/download/{tag}"
     mac = package_name(version, "macos", "arm64")
     rows = [
@@ -28,6 +28,9 @@ def downloads(repo: str, tag: str, version: str) -> str:
         "| --- | --- | --- |",
         f"| macOS | Apple Silicon | [DMG]({base}/{mac}.dmg) |",
     ]
+    if android:
+        apk = package_name(version, "android")
+        rows.append(f"| Android 8.0+ | ARM phones | [APK]({base}/{apk}.apk) |")
     for arch, label in (("x64", "Intel / AMD (x64)"), ("arm64", "ARM64")):
         linux = package_name(version, "linux", arch)
         windows = package_name(version, "windows", arch)
@@ -77,7 +80,7 @@ def main() -> None:
             "-f",
             "configuration_file_path=.github/release.yml",
         )["body"]
-    table = downloads(repo, tag, version.version)
+    table = downloads(repo, tag, version.version, android=os.environ.get("GESUS_ANDROID") == "true")
     # A rerun may resume a draft, but never touch a published release.
     if existing:
         release = existing

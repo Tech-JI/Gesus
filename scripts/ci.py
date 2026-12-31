@@ -14,7 +14,7 @@ from pathlib import Path
 
 from versioning import ROOT, ReleaseVersion, github_output
 
-CHECKS = ("frontend", "ui", "native", "addons", "scripts", "docs")
+CHECKS = ("frontend", "ui", "native", "addons", "android", "scripts", "docs")
 
 # Shared helpers and suites whose entry point cannot be inferred from the suffix.
 TEST_SUITES = {
@@ -42,6 +42,9 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
     """Select jobs and their expensive optional steps from the complete diff."""
     selected: set[str] = set()
     for name in paths:
+        if name == ".github/workflows/android.yml":
+            selected.update(("android", "scripts"))
+            continue
         if name.startswith((".github/workflows/", ".github/actions/", ".cargo/")) or name in {
             "rust-toolchain.toml",
             ".node-version",
@@ -50,8 +53,14 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
         }:
             force = True
             break
-        if name.startswith(("docs/", ".github/")) or name.endswith(".md") or name == "LICENSE":
+        if (
+            name.startswith(("docs/", ".github/", "app/screenshots/"))
+            or name.endswith(".md")
+            or name == "LICENSE"
+        ):
             selected.add("docs")
+        elif name.startswith("app/"):
+            selected.add("android")
         elif name.startswith("desktop/tests/"):
             selected.add("frontend")  # Formatting and Node tests require no browser.
             test = name.removeprefix("desktop/tests/")
@@ -81,6 +90,22 @@ def classify(paths: list[str], force: bool = False) -> dict[str, bool]:
             force = True
             break
 
+        # The mobile Vite build imports the desktop shell and bundled page scripts.
+        if name.startswith(
+            (
+                "desktop/src/",
+                "desktop/public/",
+                "desktop/tools/",
+                "crates/desktop/src/addons/",
+                "crates/desktop/src/student_sync/",
+            )
+        ) or name in {
+            "desktop/package.json",
+            "desktop/package-lock.json",
+            "desktop/tsconfig.json",
+            "desktop/vite.config.ts",
+        }:
+            selected.add("android")
         if name.startswith(
             ("crates/desktop/src/addons/", "desktop/src/booking", "desktop/src/media")
         ) or name in {
@@ -174,6 +199,9 @@ def check_repository(root: Path, paths: list[str]) -> None:
         "artifacts/",
         "desktop/dist/",
         "desktop/node_modules/",
+        "app/build/",
+        "app/.gradle/",
+        "app/.kotlin/",
         "docs/archive/",
         "profiles/",
         "profile/",
@@ -212,8 +240,23 @@ def check_repository(root: Path, paths: list[str]) -> None:
         path = root / name
         if (
             name.startswith(forbidden)
+            or name == "app/local.properties"
             or path.suffix.lower()
-            in {".har", ".dmp", ".crash", ".key", ".pem", ".p12", ".pfx", ".ics", ".log"}
+            in {
+                ".har",
+                ".dmp",
+                ".crash",
+                ".key",
+                ".pem",
+                ".p12",
+                ".pfx",
+                ".ics",
+                ".log",
+                ".apk",
+                ".aab",
+                ".jks",
+                ".keystore",
+            }
             or path.name.lower().endswith((".json.tmp", ".json.new", ".json.bak"))
             or name == "core"
             or re.fullmatch(r"core\.[0-9]+", path.name)

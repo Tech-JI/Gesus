@@ -18,18 +18,47 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       cq_passed: ${{ steps.version.outputs.cq_passed }}
+      android: ${{ steps.android.outputs.enabled }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: version
         run: python3 scripts/ci.py release
         env:
           GH_TOKEN: ${{ github.token }}
+      - id: android
+        name: Check Android signing configuration
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD != '' }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          case "$KEYSTORE $STORE_PASS $KEY_ALIAS $KEY_PASS" in
+            "true true true true") echo "enabled=true" >> "$GITHUB_OUTPUT" ;;
+            "false false false false")
+              echo "::notice::Android signing is not configured. Publishing desktop packages only."
+              echo "enabled=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Incomplete Android signing configuration"; exit 1 ;;
+          esac
   quality:
     needs: metadata
     if: needs.metadata.outputs.cq_passed != 'true'
     uses: ./.github/workflows/cq.yml
     with:
       force: true
+  android:
+    needs: [metadata, quality]
+    if: >-
+      !cancelled() && needs.metadata.result == 'success' && needs.metadata.outputs.android == 'true' &&
+      (needs.quality.result == 'success' || needs.metadata.outputs.cq_passed == 'true')
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.metadata.outputs.version }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
   frontend:
     needs: [metadata, quality]
     if: >-
@@ -138,8 +167,10 @@ jobs:
           retention-days: 5
           compression-level: 0
   publish:
-    needs: [metadata, build]
-    if: ${{ !cancelled() && needs.metadata.result == 'success' && needs.build.result == 'success' }}
+    needs: [metadata, build, android]
+    if: >-
+      !cancelled() && needs.metadata.result == 'success' && needs.build.result == 'success' &&
+      (needs.android.result == 'success' || needs.metadata.outputs.android == 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -148,6 +179,7 @@ jobs:
       attestations: write
     env:
       GESUS_VERSION: ${{ needs.metadata.outputs.version }}
+      GESUS_ANDROID: ${{ needs.metadata.outputs.android }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

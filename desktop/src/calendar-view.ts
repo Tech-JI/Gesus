@@ -20,14 +20,14 @@ import {
 
 export interface CalendarState {
   selected: string;
-  view: "month" | "week" | "list";
+  view: "month" | "week" | "list" | "schedule";
   filter: string;
   zoom: number;
 }
 
 export function stepCalendar(state: CalendarState, step: number) {
   state.selected =
-    state.view === "week"
+    state.view === "week" || state.view === "schedule"
       ? addDays(state.selected, step * 7)
       : shiftMonth(state.selected.slice(0, 7), step) + "-01";
 }

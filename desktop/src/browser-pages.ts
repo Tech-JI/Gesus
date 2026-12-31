@@ -1,3 +1,4 @@
+import { mobile } from "./native";
 import { transferPercent, transferStatus } from "./download-indicator";
 import { readerSettings } from "./web-reader";
 import { bookingPlus, bookingPreview } from "./booking-plus";
@@ -54,8 +55,8 @@ function searchSettings(p: Preferences) {
       <p id="search-error" role="alert" hidden>${tr("请输入有效的 HTTPS 地址，例如 https://example.org/search?q=%s。", "Enter a valid HTTPS URL such as https://example.org/search?q=%s.")}</p>
       <p class="micro" id="search-help">${tr("只允许一个查询参数，值为 %s。请勿包含账号、密码或固定参数。点击应用后，搜索词会在提交时发给该网站，联网建议将关闭。", "Use one query parameter with %s as its value. Credentials and extra parameters are not allowed. Apply to send submitted searches to this site and disable online suggestions.")}</p>
     </form>
-    ${builtin ? toggle(tr("联网搜索建议", "Online search suggestions"), "search_suggestions", p.search_suggestions) : ""}
-    <p class="micro">${builtin ? tr("开启后，地址栏会将输入的搜索词发给默认搜索引擎。隐私窗口始终关闭。历史和书签仅在本机匹配。", "Send search terms to your default search engine while typing. Always off in private windows. History and bookmarks stay on this device.") : tr("自定义搜索引擎不使用联网搜索建议。历史和书签仅在本机匹配。", "Online suggestions are off for custom search engines. History and bookmarks are matched on this device.")}</p>`;
+    ${mobile ? "" : builtin ? toggle(tr("联网搜索建议", "Online search suggestions"), "search_suggestions", p.search_suggestions) : ""}
+    <p class="micro">${mobile ? tr("历史、书签和校园入口仅在本机匹配。", "History, bookmarks and campus shortcuts are matched on device.") : builtin ? tr("开启后，地址栏会将输入的搜索词发给默认搜索引擎。隐私窗口始终关闭。历史和书签仅在本机匹配。", "Send search terms to your default search engine while typing. Always off in private windows. History and bookmarks stay on this device.") : tr("自定义搜索引擎不使用联网搜索建议。历史和书签仅在本机匹配。", "Online suggestions are off for custom search engines. History and bookmarks are matched on this device.")}</p>`;
 }
 
 export function settingsView(p: Preferences, s: BrowserState, section: string) {
@@ -68,13 +69,17 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
     ["gc", "calendar", "GC 首页"],
     ["addons", "extensions", "内置扩展"],
     ["extensions", "external", "扩展程序"],
-    ["advanced", "settings", "高级设置"],
+    ...(mobile ? [] : [["advanced", "settings", "高级设置"]]),
     ["about", "info", "关于 Gesus"],
   ];
   let content = "";
-  if (section === "appearance")
+  const custom = mobile?.settings(section);
+  if (custom) content = custom;
+  else if (section === "appearance") {
     content = `<h2>${tr("显示", "Display")}</h2>${row(tr("明暗模式", "Mode"), `<select id="theme"><option value="system" ${p.theme === "system" ? "selected" : ""}>${t("跟随系统")}</option><option value="light" ${p.theme === "light" ? "selected" : ""}>${t("浅色")}</option><option value="dark" ${p.theme === "dark" ? "selected" : ""}>${t("深色")}</option></select>`)}${fontSetting(p.font_size)}${toggle(tr("Canvas Plus 网页配色", "Canvas Plus site colours"), "canvas_theme", p.canvas_theme)}
-    ${readerSettings(s.tabs.find((tab) => tab.id === s.active)?.url === "gc://settings/appearance/reader")}<h2>${tr("工具栏与标签页", "Toolbar and tabs")}</h2>
+    ${readerSettings(s.tabs.find((tab) => tab.id === s.active)?.url === "gc://settings/appearance/reader")}`;
+    if (!mobile)
+      content += `<h2>${tr("工具栏与标签页", "Toolbar and tabs")}</h2>
     ${toggle("显示书签栏", "show_bookmarks_bar", p.show_bookmarks_bar)}${toolbarSettings()}<h2>${t("浏览器栏位置")}</h2>${(
       ["tabs", "toolbar", "sidebar"] as const
     )
@@ -99,19 +104,19 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
       .join(
         "",
       )}<button class="outlined" data-action="reset-chrome">${t("恢复默认栏布局")}</button>`;
-  else if (section === "startup")
+  } else if (section === "startup")
     content = `<h2>${t("启动时")}</h2>${toggle("启动时恢复网页标签", "restore_tabs", p.restore_tabs)}${searchSettings(p)}<p class="micro">${locale() === "en-US" ? "New tabs open your GC dashboard." : "新标签页默认打开 GC 首页。"}</p><p class="micro">${locale() === "en-US" ? "Type @gc and a space to find services or a course code locally." : "在地址栏输入 @校 加空格，查找空教室、校车或课程号。校园指令仅在本机匹配。"}</p>`;
   else if (section === "downloads")
     content = `<h2>${t("下载位置")}</h2><div class="download-location"><code data-user-content>${esc(p.download_directory || (s.native ? "" : "~/Downloads"))}</code><button class="outlined" data-action="choose-download-directory">${t("更改")}</button></div>${toggle("下载前询问每个文件的保存位置", "ask_download_location", p.ask_download_location)}${toggle("下载完成后显示提示", "show_download_notice", p.show_download_notice)}<button class="textbutton" data-action="open-download-directory">${t("打开下载文件夹")}${icon("external")}</button>`;
   else if (section === "languages")
     content = `<h2>${t("浏览器语言")}</h2>${row("浏览器语言", `<select id="language" aria-label="${t("浏览器语言")}"><option lang="zh-CN" value="zh-CN" ${p.language === "zh-CN" ? "selected" : ""}>简体中文</option><option lang="en-US" value="en-US" ${p.language === "en-US" ? "selected" : ""}>English</option></select>`)}
-      <p class="micro">${tr("界面立即切换。引擎内置对话框在重启后使用所选语言。网页、课程名称和个人内容保留原文。", "The interface changes immediately. Built-in engine dialogs use this language after restarting. Websites, course titles and your own content keep their original language.")}</p>
+      <p class="micro">${mobile ? tr("界面立即切换。系统对话框和隐私浏览跟随设备语言。网页、课程名称和个人内容保留原文。", "The interface changes immediately. System dialogs and private browsing follow your device language. Websites, course titles and your content keep their original language.") : tr("界面立即切换。引擎内置对话框在重启后使用所选语言。网页、课程名称和个人内容保留原文。", "The interface changes immediately. Built-in engine dialogs use this language after restarting. Websites, course titles and your own content keep their original language.")}</p>
       <p class="micro">${tr("校园日程和截止时间按上海时间（UTC+8）显示。时钟和浏览历史使用设备时区。时间采用 24 小时制。", "Campus events and deadlines use Shanghai time (UTC+8). The clock and history use your device time zone. Times use the 24-hour clock.")} · ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>
-      <div class="browser-setting"><span>Maple Mono NF CN</span><span class="micro" lang="zh-CN">Aa 中文 012345</span></div>`;
+      <div class="browser-setting"><span>${mobile ? "Android" : "Maple Mono NF CN"}</span><span class="micro" lang="zh-CN">Aa 中文 012345</span></div>`;
   else if (section === "privacy")
     content = `<h2>${t("隐私与安全")}</h2>${s.native ? row("校园服务", `<button class="outlined" data-action="campus-privacy">${t(p.campus_consent ? "已启用 · 管理授权" : "未启用 · 查看授权")}</button>`) : ""}<p>${t("校园会话保存在这台设备。")}</p>${campusScope()}<div class="browser-setting"><span>${t("浏览历史")}</span><button class="outlined" data-action="confirm-clear-history">${t("清除历史记录")}</button></div><p class="micro">${t("只移除本机浏览记录，保留网站登录和下载文件。")}</p><p class="micro">${locale() === "en-US" ? "Normal web pages use Chromium’s sandbox and origin protections. GC session collection is limited to SJTU domains." : "普通网页沿用 Chromium 沙箱与同源隔离，GC 会话收集仅限交大域名。"}</p>`;
   else if (section === "gc")
-    content = `<h2>${t("首页组件")}</h2><p>${locale() === "en-US" ? "Choose widgets, adjust their size and drag them into place on your home page." : "在首页选择组件、调整宽度和拖动排列。"}</p><div class="settings-actions"><button class="tonal" data-action="customize-home">${t("自定义首页")}</button><button class="outlined" data-action="library">${t("打开组件库")}</button><button class="outlined" data-action="presets">${t("布局预设")}</button><button class="outlined" data-action="export">${t("导出布局")}</button><label class="outlined filebutton">${t("导入布局")}<input type="file" id="import-layout" accept="application/json,.json" hidden></label></div>${toggle("自动同步 Canvas", "canvas_auto_sync", p.canvas_auto_sync)}
+    content = `<h2>${t("首页组件")}</h2><p>${mobile ? tr("在首页添加组件，用箭头调整顺序。", "Add widgets and use the arrows to reorder them.") : locale() === "en-US" ? "Choose widgets, adjust their size and drag them into place on your home page." : "在首页选择组件、调整宽度和拖动排列。"}</p><div class="settings-actions"><button class="tonal" data-action="customize-home">${t("自定义首页")}</button><button class="outlined" data-action="library">${t("打开组件库")}</button><button class="outlined" data-action="presets">${t("布局预设")}</button><button class="outlined" data-action="export">${t("导出布局")}</button><label class="outlined filebutton">${t("导入布局")}<input type="file" id="import-layout" accept="application/json,.json" hidden></label></div>${toggle("自动同步 Canvas", "canvas_auto_sync", p.canvas_auto_sync)}
     <h2>${tr("本机便签与待办", "Local notes and tasks")}</h2>
     <p class="micro">${tr("单独备份为明文 JSON，不含 Canvas 数据、登录信息或布局。导入前可预览合并数量。", "A separate plain-text JSON backup excludes Canvas data, sign-in details and layout. Review the merge count before importing.")}</p>
     <div class="settings-actions"><button class="outlined" data-action="export-local">${tr("导出便签与待办", "Export notes and tasks")}</button><label class="outlined filebutton">${tr("导入备份", "Import backup")}<input type="file" id="import-local" accept="application/json,.json" hidden></label></div>`;
@@ -149,6 +154,12 @@ export function settingsView(p: Preferences, s: BrowserState, section: string) {
   return `<div class="browser-settings ${["canvas", "booking", "appearance"].includes(section) ? "has-editor" : ""}">${compact}<aside class="settings-nav"><h1>${icon("settings")}${t("设置")}</h1>${sections.map(([id, ico, label]) => `<button data-settings-section="${id}" aria-current="${parent === id ? "page" : "false"}" class="${parent === id ? "active" : ""}">${icon(ico)}${t(label)}</button>`).join("")}</aside><section class="settings-detail"><h1>${heading}${addon || section === "appearance" ? `<button class="textbutton" data-action="undo-settings" title="${tr("还原进入本页时的设置，不恢复图片文件", "Restore settings from when this page opened. Image files are excluded.")}">${tr("撤销本页改动", "Undo page changes")}</button>` : ""}</h1><div class="settings-card">${content}</div></section>${section === "appearance" ? themeEditor() : section === "canvas" ? canvasPreview() : section === "booking" ? bookingPreview() : ""}</div>`;
 }
 export function privateInfo() {
+  if (mobile)
+    return `<section class="private-info">
+      <p>${tr("这里不记浏览历史，也不沿用普通标签页的登录状态。", "History is off. Sign-ins are separate from regular tabs.")}</p>
+      <p>${tr("切回普通标签页会保留本次会话。结束隐私浏览后，临时网站数据将被清理。", "Switching back keeps this session open. Ending it schedules temporary site data for removal.")}</p>
+      <p>${tr("校园同步、扩展、上传与下载已停用。网站和网络管理员仍可能看到你的访问。", "Campus sync, extensions, uploads and downloads are off. Sites and network administrators may still see your activity.")}</p>
+    </section>`;
   return `<section class="private-info">
     <p>${t("本窗口不记录浏览历史，不读取普通窗口的登录状态。")}</p>
     <p>${t("临时 Cookie 和网站存储仅供本窗口使用，关窗后清除。")}</p>
@@ -222,7 +233,7 @@ function timeLeft(d: Download) {
 }
 
 function isExtensionDownload(d: Download, state: BrowserState) {
-  return state.native && !state.private && /\.crx$/i.test(d.name);
+  return !mobile && state.native && !state.private && /\.crx$/i.test(d.name);
 }
 
 export function downloadNotice(state: BrowserState, id: string) {

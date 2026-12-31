@@ -1,0 +1,11 @@
+<resources>
+    <string name="update_webview">Gesus could not start. Tap to retry. If this persists, update Android System WebView.</string>
+    <string name="save_failed">Could not save the file. Retry from the original page.</string>
+    <string name="operation_failed">Could not complete the action.</string>
+    <string name="private_unavailable">Isolated private tabs require Android 9 or later.</string>
+    <string name="private_failed">Could not start a separate private session. Try again.</string>
+    <string name="private_files">File transfers are disabled in private tabs.</string>
+    <string name="return_after_login">Return to Gesus after confirming in My SJTU.</string>
+    <string name="use_web_login">Could not open My SJTU. You can still sign in on this page.</string>
+    <string name="retry_webview">WebView stopped. Tap to reopen Gesus</string>
+</resources>

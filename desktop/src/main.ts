@@ -49,7 +49,7 @@ import {
   syncDownloads,
 } from "./browser-pages";
 import { surfaceKind, startSurface, showMainMenu } from "./surface";
-import { api, readState, pageSignal, pollState } from "./native";
+import { api, mobile, readState, pageSignal, pollState } from "./native";
 import {
   availableWidget,
   catalog,
@@ -245,7 +245,7 @@ let noticeRevision = 0;
 let calendarRevision = 0;
 const calendar: CalendarState = {
   selected: shanghaiDay(),
-  view: "month",
+  view: mobile ? "week" : "month",
   filter: "",
   zoom: 100,
 };
@@ -254,7 +254,7 @@ function updateCalendar(selector: string) {
   render();
   $("#content").scrollTop = scroll;
   const target = document.querySelector<HTMLElement>(
-    ".calendar-month " + selector,
+    (mobile ? ".phone-agenda " : ".calendar-month ") + selector,
   );
   target?.focus({ preventScroll: true });
   target?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -320,6 +320,7 @@ async function command(method: string, params: unknown = {}) {
       (params as { action?: string }).action === "create" &&
       v.tab_id === state.active &&
       current().url === "gc://home" &&
+      !mobile &&
       prefs.toolbar.visible
     ) {
       const address = $("#address") as HTMLInputElement;
@@ -422,6 +423,7 @@ function dismissPanels() {
 }
 function placeDocks() {
   if (!prefs) return;
+  if (mobile) return mobile.update(state);
   const rect = {
     x: 0,
     y: sizes.title,
@@ -529,10 +531,12 @@ function publishTabBounds() {
 }
 function displayAddress() {
   const url = current()?.url || "gc://home";
+  if (mobile && url.startsWith("gc://")) return "";
   return state.private && url === "gc://home" ? "" : url;
 }
 function chrome() {
   if (isPointerTabDrag()) return;
+  mobile?.update(state);
   chromeSignature = JSON.stringify([
     state.tabs,
     state.active,
@@ -873,7 +877,7 @@ function widgetInputs(id: string) {
 }
 function home() {
   const positioned = pack(prefs.widgets);
-  return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : `<button class="theme-shortcut" data-settings-open="appearance" title="${t("外观")}" aria-label="${t("外观")}">${icon("palette")}</button>`}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? `<div class="edit-notice">拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。<button class="textbutton" data-action="presets">选择布局预设</button>${beforeEdit ? `<button class="textbutton" data-action="undo-edit">${tr("撤销本次布局编辑", "Undo layout edits")}</button>` : ""}</div>` : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
+  return `<div class="hero"><div><div class="eyebrow">${localNow.toLocaleDateString(locale(), { year: "numeric", month: "2-digit", day: "2-digit", weekday: "long" })}</div><h1>${locale() === "en-US" ? "Hello, " : "你好，"}<em>GCer</em>${locale() === "en-US" ? "." : "。"}</h1><div class="hero-actions"><button class="${editing ? "filled" : "tonal"}" data-action="edit">${editing ? "完成布局" : "自定义首页"}</button>${editing ? '<button class="outlined" data-action="library">添加组件 ＋</button>' : `<button class="theme-shortcut" data-settings-open="appearance" title="${t("外观")}" aria-label="${t("外观")}">${icon("palette")}</button>`}</div></div><div class="hall"><canvas aria-hidden="true"></canvas><span>龙宾楼 / LONGBIN HALL <button id="motion" type="button"></button></span></div></div>${editing ? `<div class="edit-notice">${mobile ? tr("用箭头调整组件顺序。", "Use the arrows to reorder widgets.") : "拖动标题调整位置，拖到底部红框移除，拉动边框调整大小。Esc 取消。"}<button class="textbutton" data-action="presets">选择布局预设</button>${beforeEdit ? `<button class="textbutton" data-action="undo-edit">${tr("撤销本次布局编辑", "Undo layout edits")}</button>` : ""}</div>` : ""}<div class="widget-grid ${editing ? "editing" : ""}">${prefs.widgets
     .filter((w) => w.enabled && availableWidget(w.id))
     .map(sizeWidget)
     .map(
@@ -993,7 +997,7 @@ function render() {
     : "";
   if (state.private && route !== "web" && route !== "downloads") {
     content.innerHTML = `<section class="private-start"><h1>${icon("shield")}${t("隐私浏览")}</h1>${privateInfo()}</section>`;
-    if (changed) $("#address").focus();
+    if (changed && !mobile) $("#address").focus();
   } else if (route === "web" && tab.crashed) {
     content.innerHTML = `<div class="empty-large" role="alert"><h1>${tr("此页面已崩溃", "This page crashed")}</h1><button class="filled" data-action="reload">${t("刷新")}</button></div>`;
   } else if (route === "web") {
@@ -1007,6 +1011,13 @@ function render() {
       home,
       widgetInputs,
       renderWidget,
+    );
+  else if (route === "calendar" && mobile)
+    content.innerHTML = mobile.agenda(
+      calendar,
+      shanghaiDay(localNow),
+      state,
+      prefs,
     );
   else if (route === "calendar")
     content.innerHTML = `<div class="page-content calendar-page">${calendarView(calendar, shanghaiDay(localNow), state.campus?.canvas?.data?.events || [], calendarConnection())}</div>`;
@@ -1033,7 +1044,7 @@ function render() {
 function library() {
   showDialog(
     "组件库",
-    `<p class="dialog-intro">选择你需要的信息，添加后可以拖动排列。</p><div class="catalog">${Object.entries(
+    `<p class="dialog-intro">${mobile ? tr("添加组件后，用箭头调整顺序。", "Add widgets and use the arrows to reorder them.") : "选择你需要的信息，添加后可以拖动排列。"}</p><div class="catalog">${Object.entries(
       catalog,
     )
       .filter(([id]) => availableWidget(id))
@@ -1132,7 +1143,9 @@ async function refreshCanvas() {
     route === "calendar"
       ? periodRange(
           calendar.selected,
-          calendar.view === "week" ? "week" : "month",
+          calendar.view === "week" || calendar.view === "schedule"
+            ? "week"
+            : "month",
         )
       : periodRange(todoState.day, todoState.mode);
   const v = await command("campus.refresh", {
@@ -1506,6 +1519,10 @@ async function openPopup(
   tab_id?: number,
   download_id?: string,
 ) {
+  if (mobile) {
+    await flush();
+    return mobile.popup(kind);
+  }
   if (
     ["tab", "tabs", "downloads", "extensions"].includes(kind) ||
     (kind === "menu" && state.native && route !== "web")
@@ -1637,11 +1654,13 @@ async function start() {
   updateDownloads = downloadIndicator($('[data-action="downloads-popup"]'));
   $("#addons-button").setAttribute("aria-haspopup", "dialog");
   window.__GC_OPEN_POPUP__ = openPopup;
+  mobile?.mount(refresh, flush);
   render();
   bind();
   if (
     state.native &&
     !state.private &&
+    !mobile &&
     prefs.campus_consent == null &&
     (state.window_id ?? 1) === 1
   )
@@ -1656,7 +1675,7 @@ async function start() {
     },
     toast,
   );
-  pollState(refresh, () => (document.hidden ? 2500 : 700));
+  pollState(refresh, () => (document.hidden ? 2500 : mobile ? 3000 : 700));
   if (state.private) return;
   // Campus reads have individual deadlines. Only a running focus timer
   // writes to the DOM every second.
@@ -1717,7 +1736,12 @@ async function start() {
     },
     { once: true },
   );
-  if (prefs.auto_update_check && prefs.release_repository && state.native)
+  if (
+    !mobile &&
+    prefs.auto_update_check &&
+    prefs.release_repository &&
+    state.native
+  )
     updateTimer = window.setTimeout(
       () =>
         void api("updates.check", { repository: prefs.release_repository })
@@ -1735,7 +1759,27 @@ async function start() {
     );
 }
 function bind() {
-  if (state.native && !state.private) {
+  if (mobile) {
+    document.addEventListener("segmented-button-set-selection", (e) => {
+      const view = (e as CustomEvent).detail.button?.dataset.view;
+      if (
+        route !== "calendar" ||
+        !["week", "month", "schedule"].includes(view) ||
+        calendar.view === view
+      )
+        return;
+      calendar.view = view;
+      render();
+      $("#content").scrollTop = 0;
+    });
+    window.addEventListener("gesus:schedule", () => {
+      if (route === "calendar")
+        queueMicrotask(() => {
+          if (route === "calendar") render();
+        });
+    });
+  }
+  if (!mobile && state.native && !state.private) {
     bindExtensionImport(showDialog);
     extensionPage = bindPermissionChecks(showDialog);
     extensionPage(current().url);
@@ -1869,56 +1913,58 @@ function bind() {
     navigate,
     () => state,
     command,
-    () => state.native && (route === "web" || route === "extensions"),
+    () =>
+      !mobile && state.native && (route === "web" || route === "extensions"),
   );
 
-  widgetBusy = installWidgetGestures(
-    $("#content"),
-    () => prefs.widgets,
-    (next, motion) => {
-      const old = new Map(
-        [...document.querySelectorAll<HTMLElement>("[data-widget]")].map(
-          (el) => [el.dataset.widget, el.getBoundingClientRect()],
-        ),
-      );
-      prefs.widgets = next;
-      save();
-      render();
-      if (motion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        for (const el of document.querySelectorAll<HTMLElement>(
-          "[data-widget]",
-        )) {
-          const before =
-              motion.id === el.dataset.widget
-                ? motion.box
-                : old.get(el.dataset.widget),
-            after = el.getBoundingClientRect();
-          if (!before || (before.x === after.x && before.y === after.y))
-            continue;
-          el.animate(
-            [
+  if (!mobile)
+    widgetBusy = installWidgetGestures(
+      $("#content"),
+      () => prefs.widgets,
+      (next, motion) => {
+        const old = new Map(
+          [...document.querySelectorAll<HTMLElement>("[data-widget]")].map(
+            (el) => [el.dataset.widget, el.getBoundingClientRect()],
+          ),
+        );
+        prefs.widgets = next;
+        save();
+        render();
+        if (motion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          for (const el of document.querySelectorAll<HTMLElement>(
+            "[data-widget]",
+          )) {
+            const before =
+                motion.id === el.dataset.widget
+                  ? motion.box
+                  : old.get(el.dataset.widget),
+              after = el.getBoundingClientRect();
+            if (!before || (before.x === after.x && before.y === after.y))
+              continue;
+            el.animate(
+              [
+                {
+                  transform: `translate(${before.x - after.x}px,${before.y - after.y}px)`,
+                },
+                ...(motion.id === el.dataset.widget
+                  ? [
+                      {
+                        transform: `translate(${motion.vx}px,${motion.vy}px)`,
+                        offset: 0.76,
+                      },
+                    ]
+                  : []),
+                { transform: "none" },
+              ],
               {
-                transform: `translate(${before.x - after.x}px,${before.y - after.y}px)`,
+                duration: motion.id === el.dataset.widget ? 320 : 220,
+                easing: "cubic-bezier(.19,.78,.25,1)",
               },
-              ...(motion.id === el.dataset.widget
-                ? [
-                    {
-                      transform: `translate(${motion.vx}px,${motion.vy}px)`,
-                      offset: 0.76,
-                    },
-                  ]
-                : []),
-              { transform: "none" },
-            ],
-            {
-              duration: motion.id === el.dataset.widget ? 320 : 220,
-              easing: "cubic-bezier(.19,.78,.25,1)",
-            },
-          );
+            );
+          }
         }
-      }
-    },
-  );
+      },
+    );
   document.addEventListener("auxclick", (e) => {
     if (e.button !== 1) return;
     const target = e.target as HTMLElement,
@@ -2117,6 +2163,22 @@ function bind() {
       if (b.dataset.calendarDay) {
         calendar.selected = b.dataset.calendarDay;
         updateCalendar('[data-calendar-day][aria-pressed="true"]');
+        if (mobile) {
+          const first = document.querySelector<HTMLElement>(
+            "#calendar-details :is(.plan-row,.plan-free)",
+          );
+          if (
+            first &&
+            first.getBoundingClientRect().bottom >
+              $("#content").getBoundingClientRect().bottom
+          )
+            first.scrollIntoView({
+              block: "nearest",
+              behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+                ? "instant"
+                : "smooth",
+            });
+        }
       } else if (b.dataset.calendarStep) {
         stepCalendar(calendar, Number(b.dataset.calendarStep));
         updateCalendar(`[data-calendar-step="${b.dataset.calendarStep}"]`);
@@ -2417,6 +2479,17 @@ function bind() {
         render();
         break;
       }
+      case "agenda-retry":
+        if (mobile) document.dispatchEvent(new Event("gesus:agenda-refresh"));
+        break;
+      case "agenda-add":
+        if (mobile && route === "calendar") {
+          showDialog(
+            tr("添加待办", "Add a task"),
+            `<form id="agenda-add-task"><label class="field-label">${tr("任务名称", "Task")}<input name="title" required maxlength="300" autofocus></label><label class="field-label">${tr("日期", "Date")}<input name="date" type="date" value="${calendar.selected}" required></label><button type="submit" class="filled">${t("保存")}</button></form>`,
+          );
+        }
+        break;
       case "canvas-add":
         todoState.adding = true;
         render();
@@ -2478,6 +2551,18 @@ function bind() {
       case "back":
       case "forward":
       case "reload":
+        if (mobile && b.dataset.action === "reload" && route === "home") {
+          if (document.querySelector('[data-widget="dining"]'))
+            void updateDining("refresh");
+          for (const id of ["schedule", "degree"] as const)
+            if (document.querySelector(`[data-widget="${id}"]`))
+              refreshStudy(id, true);
+          if (document.querySelector('[data-widget="activities"]'))
+            syncActivity(true);
+          if (prefs.campus_consent && state.auth?.status === "connected")
+            void refreshCanvas();
+          else toast(tr("首页已刷新", "Home refreshed"));
+        }
         void command("browser.navigate", {
           tab_id: state.active,
           action:
@@ -2713,7 +2798,7 @@ function bind() {
       render();
       return;
     }
-    if (form.id === "canvas-add-task") {
+    if (form.id === "canvas-add-task" || form.id === "agenda-add-task") {
       e.preventDefault();
       const values = new FormData(form),
         title = String(values.get("title") || "").trim(),
@@ -2727,6 +2812,10 @@ function bind() {
         done: false,
         ...(day ? { due_at: day + "T23:59:00+08:00" } : {}),
       });
+      if (mobile && route === "calendar") {
+        if (day) calendar.selected = day;
+        form.closest("dialog")?.close();
+      }
       todoState.adding = false;
       save();
       render();

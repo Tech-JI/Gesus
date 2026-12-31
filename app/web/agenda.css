@@ -1,0 +1,429 @@
+/* Calendar and timetable share a date selection and a single scrolling surface. */
+.phone-agenda {
+  --plan-gap: clamp(10px, 3vw, 18px);
+  --md-sys-color-on-surface: var(--ink);
+  --md-sys-color-outline: var(--edge);
+  --md-sys-color-secondary-container: color-mix(
+    in srgb,
+    var(--accent) 16%,
+    var(--card)
+  );
+  --md-sys-color-on-secondary-container: var(--accent);
+  --md-outlined-segmented-button-label-text-font: var(--font);
+  --md-outlined-segmented-button-container-height: 42px;
+  --md-outlined-segmented-button-label-text-size: 0.88rem;
+  max-width: 680px;
+  margin: auto;
+  padding: 8px 14px 28px;
+  font-variant-numeric: tabular-nums;
+}
+.phone-agenda header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 8px 0 18px;
+}
+.phone-agenda header > div {
+  flex: 1;
+  min-width: 0;
+}
+.phone-agenda h1 {
+  font-size: 1.46rem;
+  letter-spacing: -0.04em;
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 0 0 4px;
+}
+.phone-agenda small {
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-weight: 450;
+  line-height: 1.45;
+}
+.phone-agenda button {
+  touch-action: manipulation;
+}
+.phone-agenda header button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  min-width: 40px;
+  border-radius: 24px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.phone-agenda header button:active,
+.phone-agenda .plan-days button:active {
+  background: var(--soft);
+}
+.phone-agenda header [data-calendar-today] {
+  background: var(--card);
+  padding: 0 12px;
+  font-size: 0.85rem;
+}
+.phone-agenda md-outlined-segmented-button-set {
+  display: flex;
+  width: 100%;
+}
+.phone-agenda md-outlined-segmented-button {
+  flex: 1;
+  min-width: 0;
+}
+.phone-agenda .plan-dates {
+  background: var(--card);
+  border-radius: 24px;
+  padding: 14px 6px 10px;
+  margin: 14px 0 20px;
+}
+.plan-days,
+.plan-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  row-gap: 2px;
+}
+.plan-weekdays {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+.plan-weekdays span:nth-last-child(-n + 2) {
+  color: var(--accent);
+}
+.phone-agenda .plan-days button {
+  display: grid;
+  position: relative;
+  place-items: center;
+  font-size: 0.97rem;
+  min-width: 0;
+  height: 46px;
+  isolation: isolate;
+  padding: 0;
+  border-radius: 20px;
+}
+.phone-agenda .monthly .plan-days button {
+  height: clamp(38px, 5.5dvh, 48px);
+}
+.plan-days time {
+  margin-bottom: 4px;
+}
+.plan-days button:before {
+  content: "";
+  position: absolute;
+  inset: 1px auto;
+  width: min(100%, 41px);
+  border-radius: 40px;
+  z-index: -1;
+}
+.plan-days .faded {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.plan-days button[aria-current] {
+  color: var(--accent);
+  font-weight: 750;
+}
+.plan-days button[aria-current]:before {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.plan-days button[aria-pressed="true"]:before {
+  background: var(--accent);
+}
+.plan-days button[aria-pressed="true"] {
+  color: var(--on);
+  font-weight: 700;
+}
+.phone-agenda .plan-days .event-dot {
+  display: block;
+  position: absolute;
+  inset: auto auto 6px;
+  background: var(--accent);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+.phone-agenda .plan-days [aria-pressed="true"] .event-dot {
+  background: var(--on);
+}
+.phone-agenda #calendar-details {
+  padding: 0;
+  min-width: 0;
+}
+.phone-agenda #calendar-details header {
+  justify-content: space-between;
+  margin: 0 2px 12px;
+}
+.phone-agenda #calendar-details h2 {
+  font-size: 1.12rem;
+  font-weight: 650;
+  margin: 0;
+}
+.phone-agenda #calendar-details h2 small {
+  margin-left: 9px;
+}
+.phone-agenda [data-action="agenda-add"] {
+  display: flex;
+  gap: 5px;
+  font-size: 0.84rem;
+  padding: 0 14px;
+  color: var(--on);
+  background: var(--accent);
+}
+.phone-agenda [data-action="agenda-add"] svg {
+  width: 17px;
+}
+.phone-agenda .plan-row,
+.plan-free,
+.plan-connect {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  border-radius: 6px;
+  padding: 14px 13px;
+  margin: 3px 0;
+  min-height: 60px;
+}
+.plan-row:first-of-type {
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+}
+.plan-row:last-of-type {
+  border-bottom-left-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+.plan-row > span {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  color: var(--accent);
+}
+.plan-row.class > span {
+  background: #d7f5eb;
+  color: #155749;
+}
+.plan-row.canvas > span {
+  background: #f5e5ff;
+  color: #723995;
+}
+.plan-row > span svg {
+  width: 20px;
+  height: 20px;
+}
+.plan-row [data-user-content] {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-row b,
+.plan-row time,
+.plan-row small {
+  display: block;
+}
+.plan-row b {
+  font-weight: 600;
+  font-size: 0.96rem;
+  line-height: 1.45;
+}
+.plan-row time {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.plan-row small {
+  margin-top: 3px;
+}
+.plan-row.done b {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.plan-row input[type="checkbox"] {
+  width: 23px;
+  height: 23px;
+  margin: 6px;
+  accent-color: var(--accent);
+}
+.plan-row [data-delete-todo] {
+  height: 40px;
+  width: 38px;
+  color: var(--muted);
+}
+.plan-free {
+  justify-content: center;
+  min-height: 90px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  border-radius: 20px;
+}
+.phone-agenda .plan-connect,
+.phone-agenda .plan-hint {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 550;
+  padding: 10px 14px;
+  margin: 14px 0 6px;
+  background: var(--soft);
+  min-height: 50px;
+  border-radius: 18px;
+}
+.plan-connect span {
+  flex: 1;
+}
+.phone-agenda .plan-sources {
+  margin: 8px 5px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.plan-sources summary {
+  padding: 12px 0;
+}
+.plan-sources div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.plan-sources button,
+.plan-hint button {
+  min-height: 40px;
+  color: var(--accent);
+}
+.is-schedule .plan-dates:has(.plan-grid) :is(.plan-days, .plan-weekdays) {
+  margin-left: 21px;
+}
+.plan-grid {
+  display: grid;
+  grid-template-columns: 20px repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--periods), 31px);
+  gap: 2px;
+  margin-top: 8px;
+}
+.plan-grid small {
+  font-size: 0.66rem;
+  place-self: center;
+}
+.plan-grid i {
+  background: color-mix(in srgb, var(--accent) 4%, var(--card));
+  border-radius: 8px;
+}
+.plan-grid i.picked {
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+}
+.plan-grid button {
+  border-radius: 8px;
+  z-index: 1;
+  font-size: 0.68rem;
+  line-height: 1.25;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  padding: 2px;
+  min-height: 0;
+}
+.plan-grid button span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.plan-grid [data-tone="0"] {
+  color: #183d85;
+  background: #dceaff;
+}
+.plan-grid [data-tone="1"] {
+  color: #155749;
+  background: #d7f5eb;
+}
+.plan-grid [data-tone="2"] {
+  color: #613e92;
+  background: #f0e5ff;
+}
+.plan-grid [data-tone="3"] {
+  color: #884600;
+  background: #ffeacd;
+}
+[data-theme="dark"] .plan-grid [data-tone="0"] {
+  color: #c5dcff;
+  background: #243f66;
+}
+[data-theme="dark"] :is(.plan-grid [data-tone="1"], .plan-row.class > span) {
+  color: #a4f1d7;
+  background: #18443d;
+}
+[data-theme="dark"] :is(.plan-grid [data-tone="2"], .plan-row.canvas > span) {
+  color: #e6ceff;
+  background: #483162;
+}
+[data-theme="dark"] .plan-grid [data-tone="3"] {
+  color: #ffdca4;
+  background: #50381f;
+}
+@media (max-width: 350px) {
+  .phone-agenda {
+    padding-inline: 9px;
+    --md-outlined-segmented-button-label-text-size: 0.8rem;
+  }
+  .phone-agenda h1 {
+    font-size: 1.24rem;
+  }
+}
+@media (max-height: 480px) and (min-width: 600px) {
+  .phone-agenda {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+    align-items: start;
+  }
+  .phone-agenda :is(header, md-outlined-segmented-button-set, .plan-dates) {
+    grid-column: 1;
+  }
+  .phone-agenda #calendar-details {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-row,
+  .plan-free {
+    animation: reveal-plan 0.19s cubic-bezier(0.2, 0, 0, 1);
+  }
+  @keyframes reveal-plan {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+}
+.plan-dates {
+  touch-action: pan-y pinch-zoom;
+}
+.plan-grid button span {
+  text-wrap: balance;
+}
+.phone-agenda .plan-grid button {
+  padding-inline: 4px;
+}
+.phone-agenda button[aria-pressed="true"] {
+  transition: color 0.18s ease;
+}
+.phone-agenda .plan-hint {
+  justify-content: space-between;
+  margin-top: 6px;
+}
+@media (max-height: 480px) and (min-width: 600px) {
+  .phone-agenda > .plan-connect,
+  .phone-agenda > .plan-hint {
+    grid-column: 1;
+  }
+}

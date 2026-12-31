@@ -174,6 +174,13 @@ class QualityPolicy(unittest.TestCase):
                 "profile/control.json",
                 "copy/.env.local",
                 "canvas-cache.json",
+                "app/local.properties",
+                "app/build/outputs/mapping.txt",
+                "app/.gradle/cache",
+                "release.apk",
+                "upload.aab",
+                "android.jks",
+                "backup/debug.keystore",
             ]:
                 with self.assertRaises(SystemExit):
                     check_repository(root, [bad])
@@ -238,11 +245,15 @@ class QualityPolicy(unittest.TestCase):
     def test_paths_avoid_unrelated_checks(self):
         self.assertEqual(
             classify(["README.md"]),
-            dict(frontend=False, native=False, scripts=False, docs=True, ui=False, addons=False),
+            dict(
+                frontend=False, native=False, scripts=False, docs=True, ui=False, addons=False, android=False
+            ),
         )
         self.assertEqual(
             classify(["crates/core/src/lib.rs"]),
-            dict(frontend=False, native=True, scripts=False, docs=False, ui=False, addons=False),
+            dict(
+                frontend=False, native=True, scripts=False, docs=False, ui=False, addons=False, android=False
+            ),
         )
         self.assertTrue(classify(["desktop/src/main.ts"])["frontend"])
         self.assertTrue(classify(["scripts/prepare_cef.py"])["native"])
@@ -283,6 +294,24 @@ class QualityPolicy(unittest.TestCase):
         self.assertTrue(all(classify([".github/workflows/cq.yml"]).values()))
         self.assertTrue(all(classify([], force=True).values()))
         self.assertTrue(all(classify(["unknown-config"]).values()))
+
+    def test_android_and_shared_shell_inputs(self):
+        for path in ("app/web/home.ts", "app/src/main/AndroidManifest.xml", "app/build.gradle.kts"):
+            self.assertEqual({key for key, value in classify([path]).items() if value}, {"android"})
+        for path in ("app/README.md", "app/screenshots/home.png"):
+            self.assertEqual(classify([path]), classify(["README.md"]))
+        for path in (
+            "desktop/package-lock.json",
+            "desktop/vite.config.ts",
+            "desktop/src/main.ts",
+            "desktop/tools/build-media.mjs",
+            "desktop/public/gesus.svg",
+            "crates/desktop/src/addons/booking/library.js",
+            "crates/desktop/src/student_sync/profile.js",
+        ):
+            self.assertTrue(classify([path])["android"], path)
+        self.assertFalse(classify(["desktop/tests/model.test.mjs"])["android"])
+        self.assertFalse(classify(["crates/desktop/src/engine.rs"])["android"])
 
     def test_only_exact_successful_push_is_reused(self):
         with patch(
@@ -484,6 +513,17 @@ class Packaging(unittest.TestCase):
             rows = inventory(folder, "0.0.1-beta2")
             self.assertEqual(len(rows), 7)
             self.assertEqual(rows[0]["sha256"], hashlib.sha256(b"test").hexdigest())
+            self.assertNotIn(".apk", notes)
+            with self.assertRaisesRegex(ValueError, "Missing release packages"):
+                inventory(folder, "0.0.1-beta2", android=True)
+            apk = "Gesus_0.0.1-beta2_android.apk"
+            (folder / apk).write_bytes(b"android")
+            with self.assertRaisesRegex(ValueError, "Unrelated artifact"):
+                inventory(folder, "0.0.1-beta2")
+            android_rows = inventory(folder, "0.0.1-beta2", android=True)
+            self.assertEqual({row["name"] for row in android_rows}, {*names, apk})
+            self.assertIn(f"/{apk})", downloads("Tech-JI/Gesus", "v0.0.1-beta2", "0.0.1-beta2", android=True))
+            (folder / apk).unlink()
             (folder / names[0]).unlink()
             with self.assertRaises(ValueError):
                 inventory(folder, "0.0.1-beta2")

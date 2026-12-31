@@ -2,14 +2,16 @@ import { longbin, depth, frontage, elevationScale } from "./longbin";
 import { nameplate } from "./nameplate";
 const letters = nameplate.map((path) => new Path2D(path));
 const geometry = longbin();
+// Phone tabs share the same fixed viewpoint. Keep at most two colour variants.
+const phoneFrames = new Map<string, HTMLCanvasElement>();
 let manual: boolean | undefined;
 export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
   const events = new AbortController();
   const { signal } = events;
 
-  const buffer = document.createElement("canvas");
-  const c = buffer.getContext("2d")!,
-    screen = canvas.getContext("2d")!;
+  const phone = document.documentElement.hasAttribute("data-phone");
+  let buffer = document.createElement("canvas");
+  const screen = canvas.getContext("2d")!;
   const button = content.querySelector<HTMLButtonElement>("#motion")!;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const { strokes, leaves, dust } = geometry;
@@ -72,14 +74,9 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
     if (signal.aborted || !visible || !width || !height) return;
     const w = Math.round(width * ratio),
       h = Math.round(height * ratio);
-    if (
-      canvas.width !== w ||
-      canvas.height !== h ||
-      buffer.width !== w ||
-      buffer.height !== h
-    ) {
-      buffer.width = canvas.width = w;
-      buffer.height = canvas.height = h;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
       dirty = true;
     }
     const mobile = width < 450;
@@ -116,6 +113,24 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
       const style = getComputedStyle(canvas);
       ink = style.getPropertyValue("--accent").trim();
       base = style.getPropertyValue("--bg").trim();
+      if (phone) {
+        const key = [w, h, ratio, ink, base].join("/");
+        const cached = phoneFrames.get(key);
+        if (cached) {
+          buffer = cached;
+          dirty = false;
+        } else {
+          if (phoneFrames.size === 2)
+            phoneFrames.delete(phoneFrames.keys().next().value!);
+          buffer = document.createElement("canvas");
+          phoneFrames.set(key, buffer);
+        }
+      }
+    }
+    if (dirty) {
+      if (buffer.width !== w) buffer.width = w;
+      if (buffer.height !== h) buffer.height = h;
+      const c = buffer.getContext("2d", { willReadFrequently: phone })!;
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       c.clearRect(0, 0, width, height);
       c.strokeStyle = ink;
@@ -183,12 +198,14 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
     offset = Math.min(1, Math.max(0, content.scrollTop / 360));
     request();
   }
-  content.addEventListener("scroll", scroll, { passive: true, signal });
-  scroll();
+  if (!phone) {
+    content.addEventListener("scroll", scroll, { passive: true, signal });
+    scroll();
+  }
   canvas.addEventListener(
     "pointermove",
     (e) => {
-      if (e.pointerType !== "mouse" || paused) return;
+      if (phone || e.pointerType !== "mouse" || paused) return;
       hover = (e.offsetX / width) * 2 - 1;
       tilt = (e.offsetY / height) * 2 - 1;
       request();
@@ -240,5 +257,6 @@ export function mountHall(canvas: HTMLCanvasElement, content: HTMLElement) {
     visibility.disconnect();
     theme.disconnect();
     cancelAnimationFrame(frame);
+    if (phone) canvas.width = 0;
   };
 }

@@ -1,0 +1,1017 @@
+@import "./agenda.css";
+html[data-phone] {
+  --font: system-ui, sans-serif;
+  --mono: ui-monospace, monospace;
+  --top: 68px;
+  --bottom: 72px;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Neutral graphite lets the app icons and the active destination stand out.
+   Keep the shared custom palettes and photo backgrounds intact. */
+html[data-phone][data-accent="#275ec5"] {
+  --bg: #f2f5fb;
+  --chrome: #e7ecf4;
+  --ink: #171f30;
+  --muted: #516079;
+  --accent: #1263cf;
+  --edge: #dce3ed;
+}
+html[data-phone][data-accent="#9abfff"] {
+  --bg: #121318;
+  --chrome: #191a20;
+  --card: #212228;
+  --surface: #2d2f36;
+  --ink: #f6f7fb;
+  --muted: #b5bac7;
+  --edge: #393b44;
+  --accent: #80bbff;
+  --soft: #263b56;
+  --on: #071831;
+}
+html[data-phone][data-incognito] {
+  --bg: #191821;
+  color-scheme: dark;
+}
+body {
+  font-family: var(--font);
+}
+#app :is(.titlebar, #tabs, #sidebar, #bookmark-bar),
+#toolbar
+  > :is(
+    #back,
+    #forward,
+    [data-route],
+    [data-quick],
+    [data-action="downloads-popup"],
+    [data-action="menu"]
+  ),
+#app #address-provider,
+#app #slow-reload,
+#app #bookmark-button {
+  display: none;
+}
+#app #toolbar {
+  position: fixed;
+  inset: 0 0 auto;
+  width: 100%;
+  height: var(--top);
+  padding: 8px clamp(12px, 4vw, 24px);
+  touch-action: pan-y pinch-zoom;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg);
+  border: 0;
+  z-index: 5;
+}
+#toolbar.loading:after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent);
+}
+#app #toolbar > button {
+  display: none;
+}
+#app #content {
+  touch-action: pan-y pinch-zoom;
+  position: fixed;
+  inset: var(--top) 0 var(--bottom);
+  overflow: auto;
+  scroll-padding: 12px;
+  width: auto;
+  height: auto;
+}
+#phone-nav,
+#findbar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 5;
+  height: var(--bottom);
+  width: 100%;
+  background: var(--card);
+  box-shadow: 0 -1px 0 color-mix(in srgb, var(--edge) 60%, transparent);
+}
+#phone-nav {
+  --md-sys-color-on-secondary-container: var(--accent);
+  --md-sys-color-on-surface: var(--ink);
+  --md-navigation-bar-container-color: var(--card);
+  --md-navigation-bar-container-height: var(--bottom);
+  --md-navigation-bar-active-icon-color: var(--accent);
+  --md-navigation-bar-active-label-text-color: var(--ink);
+  --md-navigation-bar-active-indicator-color: color-mix(
+    in srgb,
+    var(--accent) 18%,
+    var(--card)
+  );
+  --md-navigation-bar-inactive-icon-color: var(--muted);
+  --md-navigation-bar-inactive-label-text-color: var(--muted);
+  --md-navigation-bar-label-text-font: var(--font);
+  --md-navigation-bar-label-text-size: 0.78rem;
+  --md-navigation-bar-active-indicator-width: 64px;
+  --md-navigation-bar-active-indicator-height: 32px;
+  --md-navigation-bar-active-label-text-weight: 700;
+  --md-navigation-bar-container-elevation: 0;
+}
+#phone-nav [slot] {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+#phone-nav svg {
+  width: 23px;
+  height: 23px;
+}
+#phone-nav b {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  font: 650 11px/1 var(--font);
+}
+#findbar:not([hidden]) {
+  display: flex;
+  align-items: center;
+}
+#findbar {
+  z-index: 6;
+  padding: 6px;
+}
+#findbar button {
+  width: 44px;
+}
+#findbar input {
+  flex: 1;
+  min-width: 0;
+}
+#app
+  :is(input:not([type]), input[type="text"], textarea, input[type="search"]) {
+  font-size: max(1rem, 16px);
+}
+#app
+  :is(
+    .filled,
+    .tonal,
+    .outlined,
+    select,
+    .widget-settings,
+    .bc-settings,
+    .textbutton
+  ) {
+  min-height: 38px;
+}
+#app :is(button, input, select, textarea, fieldset) {
+  min-width: 0;
+  max-width: 100%;
+}
+#app :is(.micro, .manager-entry small, .widget-marker) {
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+#app .home-content {
+  padding: 0 12px 20px;
+  max-width: 760px;
+}
+#app .hero {
+  min-height: 136px;
+  padding: 12px 4px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+#app .hero h1 {
+  font-size: 1.72rem;
+  margin: 5px 0 9px;
+  line-height: 1.2;
+}
+#app .hero .eyebrow {
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+}
+#app .hero-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+#app .hero-actions button {
+  font-size: 0.78rem;
+  min-height: 36px;
+  padding: 4px 13px;
+}
+#app .hero-actions .theme-shortcut {
+  padding: 0;
+  width: 36px;
+}
+#app .hall {
+  display: block;
+  position: absolute;
+  right: 0;
+  width: 55%;
+  height: 100%;
+  top: 0;
+  opacity: 1;
+}
+#app .hall canvas {
+  width: 100%;
+  height: 100%;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 28%,
+    black 90%,
+    transparent
+  );
+}
+#app .hall span {
+  font-size: 0;
+  bottom: 6px;
+  right: 8%;
+}
+#app #motion {
+  width: 32px;
+  height: 32px;
+}
+#app .widget-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+#app .widget-grid > .widget {
+  width: 100%;
+  container: widget / inline-size;
+  height: auto;
+  min-height: 0;
+  padding: 12px 14px;
+  gap: 0;
+  background: var(--card);
+}
+#app .widget-head,
+#app .bc-header {
+  touch-action: pan-y;
+  cursor: auto;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+#app .widget-head h2,
+#app .bc-header h2 {
+  font: 700 1rem/1.35 var(--font);
+}
+#app .widget-grid .widget-body {
+  flex: auto;
+  overflow: auto;
+  max-height: min(72vh, 620px);
+}
+#app .widget-grid [data-widget="links"] .widget-body {
+  max-height: none;
+}
+#app .widget [data-resize],
+#app .widget-controls :is([data-width], .drag-handle),
+#app .task-divider {
+  display: none;
+}
+#app .editing .widget-head {
+  flex-wrap: wrap;
+}
+#app .editing .widget-head h2 {
+  display: block;
+  flex: 1 0 100%;
+}
+#app .editing .widget-controls {
+  max-width: 100%;
+  justify-content: start;
+}
+#app .editing .widget-controls > button {
+  width: 40px;
+  height: 40px;
+}
+#app .widget-remove {
+  width: 40px;
+  height: 40px;
+}
+#app [data-widget]:not([data-widget="notes"]) .widget-controls [data-height] {
+  display: none;
+}
+#app .widget-controls [data-move] {
+  transform: rotate(90deg);
+}
+#app .edit-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.85rem;
+  margin-bottom: 12px;
+}
+#app .edit-notice button {
+  font-size: 0.85rem;
+}
+#app
+  :is(
+    .teaching-weeks,
+    .upcoming-list,
+    .bc-task-list,
+    .study-list,
+    .activity-list
+  ) {
+  flex: auto;
+  height: auto;
+  max-height: 42vh;
+}
+#app .teaching-row {
+  min-height: 52px;
+  font-size: 0.82rem;
+}
+#app .upcoming-list > button {
+  min-height: 44px;
+}
+#app .widget-grid [data-sync-info] {
+  width: 100%;
+  font-size: 0.74rem;
+  min-height: 32px;
+}
+#app .widget-body #notes {
+  min-height: calc(var(--rows) * 42px);
+  width: 100%;
+  line-height: 1.6;
+}
+#app :is(.better-todo, .bc-task-list) {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  overflow: visible;
+}
+#app .better-todo {
+  gap: 8px;
+}
+#app .better-todo > * {
+  flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
+}
+#app .better-todo .bc-period {
+  display: flex;
+  gap: 2px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#app .bc-period span {
+  flex: 1;
+  white-space: normal;
+  font-size: 0.84rem;
+}
+#app .better-todo :is(button, select) {
+  min-height: 38px;
+}
+#app .bc-period button {
+  width: 36px;
+}
+#app .bc-tabs button small,
+#app .bc-task .task-details b {
+  font-size: 0.85rem;
+}
+#app .bc-task-list {
+  max-height: 36vh;
+  overflow: auto;
+}
+#app .bc-task :is(.task-edit, .task-delete) {
+  width: 36px;
+  flex: none;
+}
+#app .better-todo .todo-rings {
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+  min-height: 76px;
+  width: auto;
+  margin: 0;
+}
+#app .todo-rings svg {
+  width: 76px;
+  height: 76px;
+}
+#app #canvas-add-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 5px;
+}
+#app #canvas-add-task [name="title"] {
+  grid-column: 1/-1;
+  width: 100%;
+}
+#app #canvas-add-task input {
+  min-height: 40px;
+}
+#app :is(.bc-upcoming, .bc-feedback, .bc-connection) {
+  max-height: none;
+  overflow: visible;
+}
+#app
+  :is(
+    .tt-tools,
+    .ss-actions,
+    .focus-options,
+    .calendar-nav,
+    .calendar-personal-status
+  ) {
+  flex-wrap: wrap;
+}
+#app .widget[data-widget="schedule"] .widget-head {
+  flex-wrap: wrap;
+}
+#app .widget-grid .widget[data-widget="schedule"] .widget-body {
+  min-height: 150px;
+}
+#app .widget-grid .widget[data-widget="dining"] .widget-body {
+  min-height: 135px;
+}
+#app .page-content {
+  padding: 16px 12px 32px;
+  width: 100%;
+  min-width: 0;
+}
+#app .page-content h1 {
+  font-size: 1.32rem;
+  letter-spacing: -0.02em;
+}
+#app :is(.pagehead, .browser-manager > header) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+#app .pagehead > * {
+  min-width: 0;
+}
+#app
+  :is(
+    .academic-calendar,
+    .browser-settings,
+    .browser-settings.has-editor,
+    .calendar-agenda
+  ) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 0;
+  min-width: 0;
+}
+#app :is(.calendar-page .panel, .settings-card, .theme-panel) {
+  padding: 14px;
+  min-width: 0;
+}
+#app .browser-manager {
+  padding: 0;
+}
+#app .browser-manager .manager-search {
+  order: 5;
+  flex: 1 1 100%;
+  min-height: 44px;
+}
+#app .manager-columns {
+  display: block;
+}
+#app .bookmark-folders {
+  width: 100%;
+  flex-direction: row;
+  overflow: auto;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+#app .bookmark-folders > button {
+  flex: none;
+}
+#app
+  :is(
+    .manager-items,
+    .manager-entry,
+    .settings-detail,
+    .addon span,
+    .settings-card > *,
+    .canvas-editor,
+    .theme-panel,
+    .addon-detail button,
+    .setting-row
+  ) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#app .settings-nav {
+  display: none;
+}
+#app .settings-compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#app #settings-section {
+  flex: 1;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  padding-inline: 12px;
+  min-height: 44px;
+}
+#app .settings-detail > h1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+#app .browser-setting {
+  font-size: 0.9rem;
+  gap: 10px;
+}
+#app .browser-setting select {
+  max-width: 52%;
+  font-size: 0.85rem;
+  min-height: 42px;
+}
+#app .font-setting {
+  grid-template-columns: auto minmax(40px, 1fr) auto auto;
+}
+#app .browser-setting small {
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+#app .settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+#app .settings-actions > * {
+  min-height: 42px;
+}
+#app :is(.theme-panel, .canvas-editor) {
+  position: static;
+  max-height: none;
+  width: 100%;
+  margin: 0;
+  grid-column: 1;
+  grid-row: auto;
+}
+#app .theme-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#app .canvas-editor {
+  display: block;
+}
+#app :is(.extension-actions, .canvas-swatches, .theme-segments) {
+  flex-wrap: wrap;
+}
+#app .canvas-swatches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+#app .canvas-swatches button {
+  min-height: 40px;
+}
+#app :is(#login-sites, .tool-options) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#app .script-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+}
+#app .script-row span {
+  flex: 1;
+  min-width: 0;
+}
+#app .script-row small {
+  display: block;
+  color: var(--muted);
+}
+dialog#dialog,
+dialog#campus-consent,
+dialog#phone-panel {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: min(100%, 580px);
+  max-width: 100%;
+  min-width: 0;
+  max-height: 94dvh;
+  border-radius: 22px 22px 0 0;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--edge);
+}
+dialog::backdrop {
+  background: rgb(8 24 48 / 0.42);
+}
+#dialog #dialog-body {
+  max-height: none;
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+#dialog
+  :is(
+    .catalog,
+    .presets,
+    .shortcut-grid,
+    .activity-options,
+    .credit-groups,
+    .ss-lists
+  ) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#dialog .dialog-head,
+#phone-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  position: sticky;
+  top: -16px;
+  background: var(--card);
+  z-index: 5;
+  padding-block: 6px;
+  margin-bottom: 8px;
+}
+#dialog .dialog-head h2,
+#phone-panel > header h2 {
+  font-size: 1.15rem;
+}
+#app
+  dialog
+  :is(.iconbutton, button:not(.textbutton, .filled, .tonal, .outlined)),
+#phone-panel button {
+  min-height: 40px;
+}
+#campus-consent :is(header, .surface-actions),
+#dialog :is(.surface-actions, .ss-actions, .ss-toggle) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#campus-consent .surface-actions button {
+  min-height: 44px;
+}
+#dialog
+  :is(
+    .ss-toggle > span,
+    .field-label,
+    form,
+    fieldset,
+    .planner,
+    .planner-main
+  ) {
+  min-width: 0;
+}
+#dialog input:not([type="checkbox"], [type="radio"]),
+#phone-panel input {
+  max-width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+}
+#dialog :is(.ss-report, .week-detail, .planner, .planner-detail) {
+  max-width: 100%;
+  overflow: auto;
+}
+#phone-panel .phone-menu {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 6px;
+  padding-bottom: 16px;
+}
+#phone-panel .phone-menu button {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+  font: 0.8rem/1.3 var(--font);
+  overflow-wrap: anywhere;
+}
+#phone-panel .phone-menu svg {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  background: var(--soft);
+  color: var(--accent);
+  padding: 11px;
+}
+#phone-panel .tab-actions {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 8px;
+  border-top: 1px solid var(--edge);
+  padding-top: 8px;
+}
+#phone-panel .tab-actions button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 0.86rem;
+  min-height: 44px;
+}
+#phone-panel .iconbutton {
+  width: 42px;
+  flex: none;
+}
+#phone-panel #phone-bookmark input {
+  width: 100%;
+  border-radius: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  margin-bottom: 10px;
+}
+#phone-panel .extension-row {
+  width: 100%;
+  padding: 11px 6px;
+  min-height: 54px;
+}
+#phone-panel :is(.extension-row, #phone-bookmark small, .media) {
+  overflow-wrap: anywhere;
+}
+#phone-panel .media {
+  width: 100%;
+  max-height: none;
+  padding: 0;
+}
+#phone-panel
+  :is(.media header, .media-controls, .media-settings, .media-source) {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#toast {
+  bottom: calc(var(--bottom) + 14px);
+  max-width: 90vw;
+  white-space: normal;
+}
+@media (max-width: 365px) {
+  #app .hero h1 {
+    font-size: 1.44rem;
+  }
+  #app .widget-grid > .widget {
+    padding: 11px;
+  }
+  #app .calendar-page .panel {
+    padding: 10px;
+  }
+  #phone-panel .phone-menu {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-height: 480px) {
+  html[data-phone] {
+    --top: 48px;
+    --bottom: 52px;
+  }
+  #phone-nav {
+    --md-navigation-bar-active-indicator-height: 26px;
+    --md-navigation-bar-label-text-line-height: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+#app .widget-grid [data-widget="calendar"] .section-link {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+#app [data-widget="upcoming"] .upcoming-list {
+  max-height: 180px;
+}
+#app .widget-grid .widget[data-widget="dining"] .widget-body,
+#app .widget-grid .widget[data-widget="schedule"] .widget-body {
+  min-height: 0;
+}
+#app .tt-tools button {
+  min-width: 30px;
+  min-height: 36px;
+}
+#app .tt-tools {
+  gap: 4px;
+}
+#app .tt-strip .tt-date {
+  min-height: 40px;
+}
+#app .browser-settings .settings-compact {
+  order: -3;
+}
+#app .browser-settings .settings-detail {
+  order: -2;
+  grid-column: 1;
+  grid-row: auto;
+}
+#app .browser-settings .canvas-editor {
+  order: -1;
+}
+#app .browser-settings .theme-panel {
+  order: -1;
+}
+#phone-panel .phone-profile .phone-menu {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 18px 0;
+}
+#phone-panel .profile-login,
+#phone-panel .profile-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 12px;
+  text-align: left;
+  min-height: 60px;
+}
+#phone-panel .profile-login {
+  background: var(--soft);
+  border-radius: 24px;
+  padding: 18px 14px;
+}
+#phone-panel .profile-login span:first-child {
+  background: var(--accent);
+  color: var(--on);
+  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+}
+#phone-panel .profile-login span:first-child svg {
+  width: 27px;
+  height: 27px;
+}
+#phone-panel .phone-profile button span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#phone-panel .profile-row {
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--card));
+  margin: 3px 0;
+}
+#phone-panel .profile-row > svg:first-child {
+  color: var(--accent);
+  width: 24px;
+  height: 24px;
+}
+#phone-panel .phone-profile small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+  font-size: 0.79rem;
+  line-height: 1.35;
+}
+#phone-panel .phone-profile .web-actions {
+  padding-bottom: 8px;
+}
+#phone-panel .phone-profile button:active {
+  background: var(--edge);
+}
+#app #toolbar:has(#address:focus) {
+  z-index: 10;
+}
+#dialog #agenda-add-task {
+  display: grid;
+  gap: 14px;
+}
+#dialog #agenda-add-task input {
+  width: 100%;
+}
+
+.phone-themes {
+  display: flex;
+  width: 100%;
+  margin-block: 0 16px;
+  --md-sys-color-on-surface: var(--ink);
+  --md-sys-color-outline: var(--edge);
+  --md-sys-color-secondary-container: var(--soft);
+  --md-sys-color-on-secondary-container: var(--accent);
+  --md-outlined-segmented-button-label-text-font: var(--font);
+  --md-outlined-segmented-button-label-text-size: 0.85rem;
+  --md-outlined-segmented-button-container-height: 44px;
+}
+.phone-themes md-outlined-segmented-button {
+  flex: 1;
+  min-width: 0;
+}
+.phone-themes svg {
+  width: 18px;
+  height: 18px;
+}
+#app .private-start {
+  margin: clamp(16px, 9vh, 84px) auto;
+  max-width: 420px;
+  padding: 0 28px;
+}
+#app .private-start h1 {
+  flex-direction: column;
+  color: var(--ink);
+  font-size: 1.7rem;
+  gap: 18px;
+}
+#app .private-start h1 svg {
+  width: 88px;
+  height: 88px;
+  border-radius: 32px;
+  padding: 20px;
+  color: var(--accent);
+  background: linear-gradient(150deg, #584d88, #332d49);
+  box-shadow:
+    inset 0 1px #ffffff24,
+    0 10px 32px #131021;
+}
+#app .private-info {
+  font-size: 0.95rem;
+  color: var(--muted);
+  gap: 18px;
+}
+#app .private-info p {
+  margin: 0;
+}
+
+#history-hint,
+#pull-hint {
+  position: absolute;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  color: var(--on);
+  background: var(--accent);
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  opacity: 0;
+  transition: opacity 0.13s;
+}
+#history-hint[data-direction] {
+  opacity: var(--progress);
+  scale: calc(0.75 + 0.25 * var(--progress));
+}
+#history-hint[data-direction="back"] {
+  left: 18px;
+}
+#history-hint[data-direction="forward"] {
+  right: 18px;
+}
+#history-hint svg,
+#pull-hint svg {
+  width: 25px;
+  height: 25px;
+}
+#pull-hint {
+  --pull: 0;
+  position: fixed;
+  top: var(--top);
+  z-index: 4;
+  left: calc(50% - 20px);
+  opacity: var(--pull);
+  transform: translateY(calc(36px * var(--pull) - 24px));
+  box-shadow: 0 3px 12px #10254930;
+}
+#pull-hint svg {
+  transform: rotate(calc(270deg * var(--pull)));
+}
+#pull-hint[data-refreshing] {
+  opacity: 1;
+  transform: translateY(12px);
+}
+#phone-panel[data-profile="true"] > header::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--edge);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #pull-hint[data-refreshing] svg {
+    animation: pull-refresh 0.55s ease-out;
+  }
+  @keyframes pull-refresh {
+    from {
+      transform: rotate(-90deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

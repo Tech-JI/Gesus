@@ -2,6 +2,8 @@
 
 A desktop browser for students at Shanghai Jiao Tong University's Global College. The new tab page brings GC and SJTU teaching weeks, Canvas deadlines and campus tools into the same view. Rust hosts Chromium through CEF. TypeScript renders the browser controls and dashboard.
 
+The [Android preview](app/README.en.md) uses Android System WebView, supports My SJTU sign-in and offers a phone layout for the dashboard, calendar and Canvas. [安卓使用指南](app/README.md)
+
 [中文上手指南](docs/getting-started.zh-CN.md) · [Install](#install) · [Run from source](#running-from-source) · [Browser features and limitations](docs/BROWSER_COMPATIBILITY.md) · [Campus integrations](docs/campus.md) · [Privacy and automation](#privacy-and-automation) · [Contributing](CONTRIBUTING.md)
 
 ![Gesus dashboard with sample teaching weeks, campus card spending, unread mail, study tasks and a weekly timetable](docs/screenshots/dashboard.png)

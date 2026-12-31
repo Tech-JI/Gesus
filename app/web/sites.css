@@ -1,0 +1,84 @@
+/* Limit native Canvas overrides to its mobile layout. Preserve user-authored
+   content, scroll large tables locally and leave rich text editors alone. */
+@media (max-width: 680px) {
+  html
+    :is(
+      body,
+      #application,
+      #wrapper,
+      #main,
+      #content-wrapper,
+      #content,
+      .ic-Layout-contentMain,
+      #not_right_side,
+      .ic-Layout-columns
+    ) {
+    box-sizing: border-box;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  html :is(#wrapper, #main, #content-wrapper, .ic-Layout-columns) {
+    margin-inline: 0 !important;
+    padding-inline: 0 !important;
+  }
+  html #content {
+    padding: 12px !important;
+  }
+  html
+    :is(.ic-Layout-columns, .ic-Layout-contentWrapper, .ic-Layout-contentMain) {
+    display: block !important;
+    width: 100% !important;
+  }
+  html :is(#right-side-wrapper, #right-side, .ic-Layout-contentSecondary) {
+    width: auto !important;
+    float: none !important;
+    margin: 8px !important;
+    padding: 0 !important;
+  }
+  html :is(h1, h2, h3, .ig-title, .assignment-title, .module-item-title) {
+    overflow-wrap: anywhere;
+    white-space: normal !important;
+  }
+  html #content h1 {
+    font-size: 1.45rem;
+    line-height: 1.35;
+  }
+  html #content :is(img, video, iframe, pre, input, select, textarea) {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  html
+    :is(
+      #grades_summary,
+      .student_assignment,
+      .user_content,
+      .ic-Table,
+      #syllabusContainer,
+      .modules,
+      .files,
+      .ig-list
+    ) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  html #content table:not([role="presentation"]) {
+    display: block;
+    overflow-x: auto;
+    max-width: 100% !important;
+  }
+  html
+    :is(
+      .header-bar,
+      .ig-row,
+      .item-group-container .ig-info,
+      .assignment-buttons,
+      .student_assignment .details,
+      .ic-Action-header
+    ) {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  html :is(.btn, .Button, select, input[type="text"]) {
+    min-height: 40px;
+  }
+}

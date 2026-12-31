@@ -1,5 +1,5 @@
 import palette from "./palette.js";
-import { api, pageSignal } from "./native";
+import { api, mobile, pageSignal } from "./native";
 import type { Preferences } from "./types";
 
 type Appearance = Pick<
@@ -17,7 +17,10 @@ let sheet: CSSStyleSheet | undefined;
 let requested = "";
 export function applyTheme(p: Appearance, privateWindow = false) {
   const html = document.documentElement;
-  const dark = p.theme === "system" ? system.matches : p.theme === "dark";
+  const dark =
+    p.theme === "system"
+      ? (mobile?.systemDark() ?? system.matches)
+      : p.theme === "dark";
   const key = [
     dark,
     p.accent_color,
