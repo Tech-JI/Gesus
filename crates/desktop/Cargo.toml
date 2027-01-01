@@ -21,7 +21,7 @@ gesus-core = { path = "../core" }
 cef = { version = "=158.1.1", default-features = false, features = ["build-util", "resources"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 anyhow.workspace = true
 reqwest.workspace = true
 tiny_http = "0.12"
@@ -29,14 +29,14 @@ uuid = { version = "1", features = ["v4"] }
 directories = "6"
 cookie = "0.18.4"
 regex = "1"
-scraper = { version="0.24", default-features=false }
+scraper = { version="0.29", default-features=false }
 tempfile = "3.27"
-base64 = "0.22"
+base64 = "0.23"
 crx3 = "2.0.1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 arboard = "3.6.1"
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_LibraryLoader"] }
 cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
