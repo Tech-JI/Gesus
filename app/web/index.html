@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN" data-phone>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    />
+    <link rel="icon" href="../../desktop/public/gesus-small.svg" />
+    <style>
+      html:not([data-ready]) {
+        background: #f2f5fb;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-ready]) {
+          background: #121318;
+        }
+      }
+      html[data-theme="dark"]:not([data-ready]),
+      html[data-incognito]:not([data-ready]) {
+        background: #121318;
+      }
+      html:not([data-ready]) body {
+        visibility: hidden;
+      }
+    </style>
+    <title>Gesus</title>
+  </head>
+  <body>
+    <div id="app">Gesus</div>
+    <script type="module" src="./phone.ts"></script>
+  </body>
+</html>

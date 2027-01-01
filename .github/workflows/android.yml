@@ -1,0 +1,127 @@
+name: Android APK
+on:
+  push:
+    branches: [dev-app]
+    paths-ignore: ['**/*.md', 'app/screenshots/**']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Validated release version, empty for a preview
+        type: string
+        default: ""
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_STORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.version }}
+      # The tag's release job owns packaging. A forced CQ runs just the checks.
+      CHECK_ONLY: ${{ github.event_name == 'push' && github.ref_type == 'tag' && !inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.ref == 'refs/heads/dev-app' && github.event_name == 'push'
+        run: python3 scripts/ci.py policy
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            app/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('app/gradle/wrapper/gradle-wrapper.properties', 'app/*.gradle.kts', 'app/gradle.properties') }}
+      - name: Prepare Android SDK and JDK
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          fi
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Type-check mobile shell
+        run: |
+          npm ci --prefix desktop --no-audit --no-fund
+          npm ci --prefix app --no-audit --no-fund
+          npm run check --prefix app
+      - name: Unit tests and optimized APK
+        working-directory: app
+        run: |
+          tasks=(testDebugUnitTest)
+          if [[ -n "$VERSION" ]]; then
+            tasks+=(checkApkSize)
+          elif [[ "$CHECK_ONLY" != true ]]; then
+            tasks+=(assemblePreview)
+          fi
+          ./gradlew --no-daemon "${tasks[@]}" -PAPP_VERSION_CODE="$GITHUB_RUN_NUMBER" \
+            -PAPP_VERSION_NAME="${VERSION:-0.0.0-ci.$GITHUB_RUN_NUMBER}"
+      - name: Offline mobile browser checks
+        if: inputs.version == ''
+        run: npm test --prefix app -- --quick
+      - name: Sign tagged release
+        if: inputs.version != '' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          key=$(mktemp "$RUNNER_TEMP/gesus-signing.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$key"
+          apksigner sign --ks "$key" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_STORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v4-signing-enabled false --out "Gesus_${VERSION}_android.apk" \
+            app/build/outputs/apk/release/Gesus-release-unsigned.apk
+      - name: Validate the signed phone APK
+        id: package
+        if: env.CHECK_ONLY != 'true'
+        run: |
+          package=org.techji.gesus
+          if [[ -n "$VERSION" ]]; then
+            apk="Gesus_${VERSION}_android.apk"
+          else
+            package+=.preview
+            apk="Gesus_${GITHUB_SHA:0:12}_android_preview.apk"
+            cp app/build/outputs/apk/preview/Gesus-preview.apk "$apk"
+          fi
+          apksigner verify "$apk"
+          aapt dump badging "$apk" | grep -F "package: name='$package' versionCode='$GITHUB_RUN_NUMBER'"
+          unzip -Z1 "$apk" | awk -F/ '
+            $1 == "lib" && $NF ~ /[.]so$/ && $2 != "arm64-v8a" && $2 != "armeabi-v7a" {
+              print "::error::Unexpected native ABI in phone APK"; exit 1
+            }'
+          bytes=$(stat -c %s "$apk")
+          echo "$apk · $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
+          if (( bytes > 1536 * 1024 )); then
+            echo "::error::Signed Android APK exceeds 1.5 MiB"
+            exit 1
+          fi
+          echo "file=$apk" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.CHECK_ONLY != 'true'
+        with:
+          name: ${{ inputs.version && 'release-android' || 'android-preview' }}
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0

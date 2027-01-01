@@ -1,4 +1,4 @@
-import { api } from "./native";
+import { api, mobile } from "./native";
 import { t, tr } from "./i18n";
 import { icon } from "./icons";
 import type { BrowserState } from "./types";
@@ -23,6 +23,7 @@ export function campusSession(s: BrowserState) {
 }
 
 export function campusScope() {
+  if (mobile) return mobile.scope();
   const services = [
     [
       "jaccount.sjtu.edu.cn · *.sjtu.edu.cn",

@@ -9,7 +9,7 @@ import { paintSources, type SyncState } from "./sync-status";
 import { paintWidget } from "./dashboard-render";
 import { WidgetData, minute, objectRows } from "./widget-data";
 import { campusSession, canReadCampus } from "./campus-account";
-import { api } from "./native";
+import { api, mobile } from "./native";
 import { tr } from "./i18n";
 import { escapeHTML as esc } from "./icons";
 import type { BrowserState, Preferences } from "./types";
@@ -139,7 +139,7 @@ export function activityBody(s: BrowserState, p: Preferences) {
     return `<div class="campus-state">${tr("近期活动与劳动教育成绩", "Events and labor education")}${s.native ? button("login", tr("登录 jAccount", "Sign in")) : tr(" · 桌面版", " · Desktop app")}</div>`;
   const report = hours.value;
   return `<section class="activity-card">${!canReadCampus(s) ? button("login", tr("登录查看校级活动与学时", "Sign in for SJTU events and hours")) : report ? `<button data-action="activity-report">${chart(report)}<span>${tr("成绩单", "Transcript")} →</span></button>` : `<small>${hours.busy ? tr("读取劳动学时…", "Loading hours…") : tr("成绩单暂不可用", "Transcript unavailable")}</small>`}
- ${rows(p.activity_filters)}<div class="activity-actions">${button("list", tr("近期活动", "Browse events") + " ↗")}${events.failed || hours.failed ? button("login", tr("重新登录", "Sign in")) : ""}${button("refresh", gc.busy || events.busy || hours.busy ? tr("更新中…", "Loading…") : tr("刷新", "Refresh"))}</div></section>`;
+ ${rows(p.activity_filters)}<div class="activity-actions">${mobile ? `<button class="textbutton" data-open="https://activity.sjtu.edu.cn/">${tr("校级活动", "SJTU events")} ↗</button>` : ""}${button("list", mobile ? tr("学院活动", "GC events") : tr("近期活动", "Browse events") + " ↗")}${events.failed || hours.failed ? button("login", tr("重新登录", "Sign in")) : ""}${button("refresh", gc.busy || events.busy || hours.busy ? tr("更新中…", "Loading…") : tr("刷新", "Refresh"))}</div></section>`;
 }
 type Host = {
   state: () => BrowserState;
@@ -154,20 +154,26 @@ export function activitySources() {
     { name: tr("GC 活动", "GC events"), ...gc, partial: gc.value?.partial },
   ];
   if (canReadCampus(host.state())) {
-    sources.unshift({
-      name: tr("交大活动", "SJTU events"),
-      ...events,
-      partial: events.value?.partial,
-    });
+    if (!mobile)
+      sources.unshift({
+        name: tr("交大活动", "SJTU events"),
+        ...events,
+        partial: events.value?.partial,
+      });
     sources.push({ name: tr("二课成绩单", "Transcript"), ...hours });
   }
   paintSources(
     "activities",
     sources,
-    tr(
-      "交大与 GC 活动列表每 15 分钟刷新。劳动学时为二课成绩单每日总览中的官方合计，分布按记录分类，报名请到原站。",
-      "SJTU and GC events refresh every 15 minutes. The daily transcript supplies total labor hours. Categories sum individual records. Register on the official site.",
-    ),
+    mobile
+      ? tr(
+          "GC 活动每 15 分钟刷新，二课成绩单每日更新。校级活动与报名请到原站查看。",
+          "GC events refresh every 15 minutes and transcripts daily. Visit the SJTU site to browse and register.",
+        )
+      : tr(
+          "交大与 GC 活动列表每 15 分钟刷新。劳动学时为二课成绩单每日总览中的官方合计，分布按记录分类，报名请到原站。",
+          "SJTU and GC events refresh every 15 minutes. The daily transcript supplies total labor hours. Categories sum individual records. Register on the official site.",
+        ),
     activitySession(host.state()) ? "" : tr("请登录", "Sign in"),
   );
 }
@@ -228,11 +234,11 @@ export function syncActivity(force = false) {
     return { result, checked };
   };
   const tasks = [gc.load(() => read("gc_events"), 15 * minute, force)];
-  if (canReadCampus(s))
-    tasks.push(
-      events.load(() => read("activities"), 15 * minute, force),
-      hours.load(() => read("second_class"), "daily", force),
-    );
+  if (canReadCampus(s)) {
+    if (!mobile)
+      tasks.push(events.load(() => read("activities"), 15 * minute, force));
+    tasks.push(hours.load(() => read("second_class"), "daily", force));
+  }
   if (!tasks.some(Boolean)) {
     if (Date.now() >= paintAt && (events.value || gc.value)) {
       paintAt = Date.now() + minute;

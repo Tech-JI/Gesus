@@ -1,0 +1,247 @@
+html[data-phone] {
+  --search-fill: #fff;
+  --search-hint: #485669;
+  --search-line: #bbc8d9;
+  --search-shadow: 0 2px 6px #20365614, 0 6px 16px #20365608;
+}
+html[data-phone][data-theme="dark"] {
+  --search-fill: #393e47;
+  --search-hint: #d5dbe6;
+  --search-line: #59606d;
+  --search-shadow: inset 0 1px #ffffff0c, 0 2px 8px #0003;
+}
+#app #toolbar {
+  gap: 10px;
+}
+#app #address-form,
+#app #toolbar #search-cancel {
+  border: 1px solid var(--search-line);
+  border-radius: 40px;
+  background: var(--search-fill);
+  box-shadow: var(--search-shadow);
+  height: clamp(44px, calc(var(--top) - 8px), 50px);
+}
+#app #address-form {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex: 1;
+  min-width: 0;
+  padding: 0 2px;
+  margin: 0;
+}
+#app #address-form:has(#address:focus) {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+[data-incognito] #app #address-form {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--search-fill));
+}
+#app #address-form #address {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font-size: max(16px, 1rem);
+  text-overflow: ellipsis;
+  color: var(--ink);
+  caret-color: var(--accent);
+}
+#app #address::placeholder {
+  color: var(--search-hint);
+  opacity: 1;
+}
+#app #address-form :where(#reload, .site-indicator, #search-clear),
+#app #toolbar #search-cancel {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  color: var(--search-hint);
+  border-radius: 50%;
+  flex: none;
+}
+#app #address-form :where(#reload, .site-indicator, #search-clear) {
+  width: 46px;
+  height: 46px;
+}
+#app #toolbar #search-cancel {
+  width: clamp(44px, calc(var(--top) - 8px), 50px);
+}
+#app #toolbar #search-cancel svg {
+  width: 24px;
+  height: 24px;
+}
+#app #search-clear svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2.8;
+  padding: 2px;
+  color: var(--search-fill);
+  background: var(--search-hint);
+  border-radius: 50%;
+}
+#app #address-form.internal .site-indicator,
+#app #address-form:has(#address:focus) #reload,
+#app #address-form:not(:has(#address:focus)) #search-clear,
+#app #address:placeholder-shown ~ #search-clear,
+#app #toolbar:not(:has(#address:focus)) #search-cancel,
+#app #address-form #phone-prompt {
+  display: none;
+}
+#app #address-form.internal #address {
+  padding-inline-start: 44px;
+}
+#app #address-form.internal #phone-prompt {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  inset: 0 auto 0 2px;
+  width: 44px;
+  color: var(--search-hint);
+  font-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#app #phone-prompt svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+  stroke-width: 2.2;
+}
+#app #address-form.internal:not(:has(#address:focus)) #address::placeholder {
+  color: transparent;
+}
+#app #address-form.internal:not(:has(#address:focus)) #phone-prompt {
+  inset: 0 46px;
+  width: auto;
+  gap: 9px;
+  font-size: min(1rem, 5vw);
+  font-weight: 500;
+}
+#phone-search-sheet {
+  position: fixed;
+  inset: var(--top) 0 0;
+  padding: 8px 16px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 9;
+}
+body:not(:has(#address:focus)) #phone-search-sheet,
+body:has(#address-form[data-suggestions]) #phone-search-sheet > *,
+[data-incognito] #address-results {
+  display: none;
+}
+#phone-search-sheet h2,
+#phone-search-sheet p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 6px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+#phone-search-sheet button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  color: inherit;
+  font-size: 1rem;
+  text-align: start;
+}
+#phone-search-sheet button > svg:first-child {
+  --search-icon-size: calc(26px * clamp(0.75, var(--shortcut-scale, 1), 1.5));
+  width: var(--search-icon-size);
+  height: var(--search-icon-size);
+  flex: none;
+  color: var(--accent);
+}
+#phone-search-sheet small {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+#phone-search-sheet button .ui-icon {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+#phone-search-sheet button:active,
+#app #toolbar button:active {
+  background: var(--soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #phone-search-sheet,
+  #app #toolbar #search-cancel {
+    animation: search-reveal 140ms ease-out;
+  }
+  @keyframes search-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}
+/* The shared list positions itself from desktop toolbar coordinates.
+   Keep it beneath the pill even as the IME resizes the WebView. */
+#address-results[data-edge] {
+  top: var(--top) !important;
+  left: 0 !important;
+  width: 100% !important;
+  max-height: calc(100% - var(--top)) !important;
+  padding: 6px 12px;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--surface);
+}
+#address-results [role="option"] {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 14px;
+  min-height: 56px;
+}
+#address-results [aria-selected="true"]::before {
+  display: none;
+}
+#address-results [role="option"] > :is(svg, small, button) {
+  grid-row: 1 / 3;
+}
+#address-results [role="option"] > :is(.suggestion-detail, .suggestion-title) {
+  grid-column: 3;
+  max-width: 100%;
+  margin-right: 4px;
+}
+#address-results [role="option"]:has([data-activate]) .suggestion-title {
+  max-width: 100%;
+}
+#address-results .suggestion-title {
+  font-size: 1rem;
+}
+#address-results .suggestion-detail {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+#address-results .suggestion-detail::before {
+  display: none;
+}
+#address-results [role="option"] > button {
+  grid-column: 4;
+  min-width: 44px;
+  min-height: 44px;
+  visibility: visible;
+}

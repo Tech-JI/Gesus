@@ -44,6 +44,29 @@ export function pollState(
 }
 
 const boot = window.__GC_BOOT__;
+// The Android shell shares the local profile and tab model. Only the trusted
+// UI installs a host, before main.ts starts. Site WebViews never load this.
+export interface MobileHost {
+  api: typeof api;
+  systemDark(): boolean | undefined;
+  mount(refresh: () => Promise<void>, flush: () => Promise<unknown>): void;
+  update(state: BrowserState): void;
+  popup(kind: string): void;
+  settings(section: string): string | undefined;
+  scope(): string;
+  agenda(
+    model: import("./calendar-view").CalendarState,
+    today: string,
+    state: BrowserState,
+    prefs: BrowserState["prefs"],
+  ): string;
+  download(name: string, type: string, contents: string): void;
+}
+export let mobile: MobileHost | undefined;
+export function installMobile(host: MobileHost) {
+  mobile = host;
+  return preview;
+}
 let preview: BrowserState = {
   version: "0.0.0-dev",
   prefs: defaults(),
@@ -64,11 +87,25 @@ let preview: BrowserState = {
   recently_closed: [],
   events: [],
 };
-if (!boot) {
+// Android's default resources are English, with a Chinese translation.
+// Seed the new profile before merging the user's saved language below.
+if (!boot && window.document?.documentElement?.hasAttribute("data-phone")) {
+  if (!/^zh(?:-|$)/i.test(navigator.language)) {
+    preview.prefs.language = "en-US";
+    const academics = preview.prefs.bookmarks.find(
+      (link) => link.url === "https://i.sjtu.edu.cn/",
+    );
+    if (academics) academics.title = "SJTU Academics";
+  }
+}
+if (
+  !boot &&
+  !window.document?.documentElement?.hasAttribute("data-incognito")
+) {
   try {
     preview.photo_id = localStorage.getItem("gesus-photo-id") || "";
     preview.prefs = {
-      ...defaults(),
+      ...preview.prefs,
       ...JSON.parse(
         localStorage.getItem("gesus-preview") ||
           localStorage.getItem("gc-browser-preview") ||
@@ -136,6 +173,7 @@ export async function api(
   params: unknown = {},
   signal?: AbortSignal,
 ): Promise<any> {
+  if (mobile) return mobile.api(method, params, signal);
   if (
     !boot &&
     window.parent !== window &&
@@ -197,6 +235,13 @@ export async function api(
       clearTimeout(timer);
     }
   }
+  return localApi(method, params);
+}
+
+export async function localApi(
+  method: string,
+  params: unknown = {},
+): Promise<any> {
   if (method === "state") return structuredClone(preview);
   const p = params as Record<string, any>;
   if (method === "ui.popup.open") {
@@ -402,7 +447,9 @@ export async function api(
     if (!tab) throw Error("标签页不存在");
     const stack = navigation.get(tab.id) ?? { back: [], forward: [] };
     navigation.set(tab.id, stack);
-    if (p.action === "back" && stack.back.length) {
+    if (p.action === "clear-forward") {
+      stack.forward = [];
+    } else if (p.action === "back" && stack.back.length) {
       stack.forward.push(tab.url);
       tab.url = stack.back.pop()!;
     } else if (p.action === "forward" && stack.forward.length) {

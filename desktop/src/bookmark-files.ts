@@ -1,7 +1,9 @@
 import type { Link, Preferences } from "./types";
 import { escapeHTML } from "./icons";
+import { mobile } from "./native";
 
 export function downloadText(name: string, type: string, contents: string) {
+  if (mobile) return mobile.download(name, type, contents);
   const url = URL.createObjectURL(new Blob([contents], { type }));
   const a = document.createElement("a");
   a.href = url;

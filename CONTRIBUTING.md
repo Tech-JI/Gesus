@@ -16,9 +16,10 @@ Run `npm ci --prefix desktop` again after a lockfile change. To use a separate p
 | Change                            | Commands                                                                                                                                                                           |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Desktop UI or injected JS and CSS | `npm --prefix desktop run format:check` · `npm --prefix desktop run check` · `npm --prefix desktop test`                                                                           |
+| Android or shared UI              | Follow the [Android build and test instructions](app/README.en.md#build-and-test). Run the full mobile suite for layout and gesture changes.                                       |
 | Rust                              | `cargo fmt --all --check` · `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo test --workspace --locked`                                                   |
 | Python or packaging               | `python3 -m pip install -r requirements-dev.txt` · `python3 -m ruff check scripts` · `python3 -m ruff format --check scripts` · `python3 -m unittest discover -s scripts/tests -v` |
-| Documentation                     | `desktop/node_modules/.bin/prettier --check '*.md' 'docs/**/*.md' '.github/*.md'`                                                                                                  |
+| Documentation                     | `desktop/node_modules/.bin/prettier --check '*.md' 'app/*.md' 'docs/**/*.md' '.github/*.md'`                                                                                       |
 
 Before the first Rust build or after changing UI inputs, run `npm --prefix desktop run build` and `python3 scripts/prepare_cef.py`. A plain Vite build omits two scripts required by the native host. Keep `CEF_PATH` consistent between SDK preparation, Cargo and packaging.
 

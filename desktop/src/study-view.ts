@@ -763,6 +763,19 @@ export function studyClick(b: HTMLElement) {
   }
 }
 
+// The mobile planner is visible even when the timetable widget is hidden.
+export function requestSchedule(days: string[], force = false) {
+  if (!canReadCampus(options.state())) return "signed-out";
+  const targets = new Map(
+    days.flatMap(teachingTerms).map((t) => [t.year + "-" + t.term, t]),
+  );
+  for (const t of targets.values()) loadTerm(t, force);
+  const resources = [...targets.keys()].map((k) => timetable(k));
+  if (resources.some((r) => r.busy)) return "loading";
+  if (resources.some((r) => r.failed)) return "unavailable";
+  return targets.size ? "ready" : "break";
+}
+
 export function classesOn(day: string): ClassSlot[] | undefined {
   const all: ClassSlot[] = [];
   let total = 0;

@@ -1,0 +1,13 @@
+{
+  "name": "gesus-android",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node ../desktop/node_modules/typescript/bin/tsc --noEmit",
+    "test": "node tests/mobile.mjs"
+  },
+  "dependencies": {
+    "@material/web": "2.5.0"
+  }
+}

@@ -1,0 +1,104 @@
+/* The dashboard, course planner and estimates live in separate shadow roots. */
+@media (max-width: 640px) {
+  :host {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .board {
+    padding: 12px;
+  }
+  .layout,
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .layout {
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  #gesus-plan {
+    order: -1;
+    border: 0;
+    padding: 0;
+  }
+  header,
+  .week,
+  .task,
+  .summary,
+  form {
+    min-width: 0;
+    gap: 6px;
+  }
+  header,
+  .week {
+    flex-wrap: wrap;
+  }
+  header h2 {
+    font-size: 18px;
+    flex: 1 1 auto;
+  }
+  header .search {
+    order: 3;
+    width: 100%;
+    background: var(--wash);
+    border-color: color-mix(in srgb, var(--blue) 27%, var(--line));
+    color: var(--blue);
+    border-radius: 24px;
+    padding-inline: 14px;
+  }
+  header .search input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  .canvas .task,
+  .canvas .copy {
+    font-size: 15px;
+  }
+  .canvas .task input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    min-height: 20px;
+    accent-color: var(--blue);
+  }
+  :is(.filters, .week, header, .task, form, .pack) button,
+  .add,
+  .refresh {
+    min-height: 40px;
+  }
+  button,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+  input,
+  select,
+  form input,
+  form select {
+    min-height: 42px;
+    font-size: 16px;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .tasks {
+    max-height: 48dvh;
+    overflow: auto;
+  }
+  .task,
+  .copy,
+  .result,
+  .week h3 {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .cover {
+    height: 78px;
+  }
+  form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  :host(#gesus-pack) .pack {
+    max-width: 94vw;
+    flex-wrap: wrap;
+  }
+}

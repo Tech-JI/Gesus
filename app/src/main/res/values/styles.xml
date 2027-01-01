@@ -1,0 +1,13 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#275ec5</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#f2f5fb</item>
+    </style>
+    <style name="PrivateTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#b9acff</item>
+        <item name="android:windowBackground">#191821</item>
+    </style>
+</resources>

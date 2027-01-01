@@ -21,6 +21,7 @@ jobs:
     outputs:
       frontend: ${{ steps.paths.outputs.frontend }}
       native: ${{ steps.paths.outputs.native }}
+      android: ${{ steps.paths.outputs.android }}
       scripts: ${{ steps.paths.outputs.scripts }}
       docs: ${{ steps.paths.outputs.docs }}
       addons: ${{ steps.paths.outputs.addons }}
@@ -72,6 +73,10 @@ jobs:
           path: ${{ runner.temp }}/gesus-ui/*.png
           retention-days: 3
           if-no-files-found: ignore
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    uses: ./.github/workflows/android.yml
   native:
     needs: changes
     if: needs.changes.outputs.native == 'true'
@@ -161,11 +166,11 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci --prefix desktop --no-audit --no-fund
-      - run: desktop/node_modules/.bin/prettier --check '*.md' 'docs/**/*.md' '.github/*.md'
+      - run: desktop/node_modules/.bin/prettier --check '*.md' 'app/*.md' 'docs/**/*.md' '.github/*.md'
   gate:
     name: CQ Gate
     if: always()
-    needs: [changes, frontend, native, scripts, docs]
+    needs: [changes, frontend, native, android, scripts, docs]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -177,7 +182,7 @@ jobs:
           import json, os
           jobs = json.loads(os.environ['NEEDS_JSON'])
           assert jobs['changes']['result'] == 'success', jobs
-          for name in ('frontend', 'native', 'docs', 'scripts'):
+          for name in ('frontend', 'native', 'android', 'docs', 'scripts'):
               required = jobs['changes']['outputs'][name] == 'true'
               expected = 'success' if required else 'skipped'
               if jobs[name]['result'] != expected:

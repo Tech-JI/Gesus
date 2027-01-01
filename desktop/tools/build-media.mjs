@@ -25,5 +25,8 @@ const output = (Array.isArray(result) ? result[0] : result).output;
 if (output.length !== 1 || output[0].type !== "chunk")
   throw Error("Expected one local media remuxer");
 const script = `/*! Mediabunny 1.66.8 · MPL-2.0 · https://github.com/Vanilagy/mediabunny/tree/v1.66.8 */\n(()=>{${output[0].code}\nreturn GesusRemux;})()`;
-await writeFile(new URL("dist/gesus-remux.js", root), script);
+await writeFile(
+  process.argv[2] || new URL("dist/gesus-remux.js", root),
+  script,
+);
 console.log("Media remuxer:", Buffer.byteLength(script), "bytes");

@@ -7,12 +7,16 @@ CQ runs on pull requests and pushes to `main`. Standalone pushes to `dev` do not
 | Changes                                               | Checks                                                            |
 | ----------------------------------------------------- | ----------------------------------------------------------------- |
 | Documentation or issue templates                      | Documentation formatting and policy                               |
+| Android code only                                     | Android type checks, unit tests, quick UI checks and preview APK  |
 | Node unit tests only                                  | Formatting, type checking and Node tests                          |
 | UI tests only                                         | Frontend checks and the extended Playwright suite                 |
 | Shell UI or scripts injected into web pages           | Frontend, Playwright and Linux native checks                      |
 | Rust                                                  | Linux formatting, Clippy, unit tests and native regression suites |
 | Release or packaging scripts                          | Python lint, formatting, unit tests and actionlint                |
-| Workflow, toolchain, manual run or full release check | All jobs                                                          |
+| Android workflow only                                 | Android and script checks                                         |
+| Other workflows, toolchain, manual CQ or full release | All jobs                                                          |
+
+Shared UI and bundled page script changes also select Android. Code pushes to `dev-app` run the standalone [Android APK workflow](../.github/workflows/android.yml) to avoid duplicating the desktop suites on pull requests. The `android-preview` artifact contains a single debug-signed APK and expires after five days.
 
 The native job builds one complete UI bundle, then runs up to two isolated suites at a time. Changes to built-ins, media or booking also run the FFmpeg and booking fixtures. Native test harness and SDK preparation changes run both script and native checks. [scripts/ci.py](../scripts/ci.py) combines these rules for mixed changes.
 
@@ -36,14 +40,17 @@ Apple bundle fields use the numeric base version. The full version is recorded i
 
 1. Validate the tag and look for a successful push CQ on the same commit. Run a full CQ if no reusable run exists.
 2. Build the shell, Dark Reader and remuxer together. Distribute that bundle to all five targets. Each target checks the packaged MCP version and opens a local page in both Chinese and English profiles.
-3. Build the x64 and arm64 Windows installers in parallel from the staging ZIPs. Verify the seven release packages and generate `SHA256SUMS.txt`, `release-manifest.json` and provenance attestations.
+3. Build the x64 and arm64 Windows installers in parallel from the staging ZIPs. Verify the seven desktop packages and the Android APK when enabled. Generate `SHA256SUMS.txt`, `release-manifest.json` and provenance attestations.
 4. Upload the assets to a draft, verify the server digests and publish. Retries resume a matching draft. Conflicting assets or an existing public release stop publication.
 
-| Platform     | Architectures | Release files |
-| ------------ | ------------- | ------------- |
-| Ubuntu 24.04 | x64, arm64    | DEB, tar.gz   |
-| Windows      | x64, arm64    | Setup.exe     |
-| macOS        | arm64         | DMG           |
+| Platform     | Architectures | Release files  |
+| ------------ | ------------- | -------------- |
+| Ubuntu 24.04 | x64, arm64    | DEB, tar.gz    |
+| Windows      | x64, arm64    | Setup.exe      |
+| macOS        | arm64         | DMG            |
+| Android 8.0+ | ARM phones    | APK (optional) |
+
+To publish `Gesus_<version>_android.apk`, configure all four [Android signing secrets](../app/README.en.md#github-actions). With none set, the tag publishes desktop packages only. Incomplete configuration fails before packaging. The signed APK must be at most 1.5 MiB.
 
 File names use the tag without the leading `v`, for example `Gesus_0.0.1_macOS_arm64.dmg`. On macOS, drag `Gesus.app` to `Applications`. On Windows, run the installer for your processor.
 

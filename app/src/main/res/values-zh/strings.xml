@@ -1,0 +1,11 @@
+<resources>
+    <string name="update_webview">页面未能启动。点按重试，若仍无法打开，请更新 Android 系统 WebView。</string>
+    <string name="save_failed">保存失败，请从原页面重试。</string>
+    <string name="operation_failed">操作未完成</string>
+    <string name="private_unavailable">独立隐私标签需要 Android 9 或更高版本</string>
+    <string name="private_failed">未能开启独立隐私浏览，请重试</string>
+    <string name="private_files">隐私标签已停用文件传输</string>
+    <string name="return_after_login">请在交我办确认登录，然后返回 Gesus</string>
+    <string name="use_web_login">未能打开交我办，请留在当前页面登录</string>
+    <string name="retry_webview">WebView 已停止，点按重新打开 Gesus</string>
+</resources>
